@@ -10,7 +10,7 @@ ROS 2 Humble + RViz2 + Gazebo Ignition Fortress, running in a VS Code Dev Contai
 
 ## First time setup
 
-1. Open this folder in VS Code.
+1. Open ws folder in VS Code.
 2. `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**. This builds the image and installs everything (ROS tools, RViz2, Gazebo).
 3. On your **host** (not inside the container), run:
    ```bash
