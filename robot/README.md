@@ -1,4 +1,4 @@
-# ROS 2 Dev Container — Robot Component
+# ROS 2 Dev Container - Robot Component
 
 
 ROS 2 Humble dev environment: RViz2, Gazebo Classic, Nav2, SLAM Toolbox, and Unitree Go2 (CHAMP controller) dependencies. Running in a VS Code Dev Container with GUI support.
