@@ -23,6 +23,7 @@ RUN apt-get install -y \
     python3-pip \
     python3-rosdep \
     python3-colcon-common-extensions \
+    python3-vcstool \
     build-essential \
     git \
     lsb-release \
@@ -33,18 +34,36 @@ RUN apt-get install -y \
 # --- Bootstrap rosdep (must run as root, before switching USER) ---
 RUN rosdep init && rosdep update --rosdistro $ROS_DISTRO
 
+# --- ROS base (rclcpp, rclpy, launch, common msgs, CLI tools) ---
+RUN apt-get install -y ros-${ROS_DISTRO}-ros-base
+
 # --- RViz2 ---
 RUN apt-get install -y ros-${ROS_DISTRO}-rviz2
 
-# --- Gazebo (Ignition Fortress) ---
-RUN curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null \
-    && apt-get update \
-    && apt-get install -y ignition-fortress
+# --- Gazebo Classic + Go2 (CHAMP controller) dependencies ---
+# On Ubuntu 22.04 (Jammy), Gazebo Classic ships from Ubuntu's own repos as "gazebo" (not "gazebo11")
+RUN apt-get install -y \
+    gazebo \
+    ros-${ROS_DISTRO}-gazebo-ros-pkgs \
+    ros-${ROS_DISTRO}-gazebo-ros2-control \
+    ros-${ROS_DISTRO}-xacro \
+    ros-${ROS_DISTRO}-robot-localization \
+    ros-${ROS_DISTRO}-ros2-controllers \
+    ros-${ROS_DISTRO}-ros2-control \
+    ros-${ROS_DISTRO}-velodyne \
+    ros-${ROS_DISTRO}-velodyne-gazebo-plugins \
+    ros-${ROS_DISTRO}-velodyne-description
 
 RUN rm -rf /var/lib/apt/lists/*
 
-ENV SHELL /bin/bash
+# --- Nav2 + SLAM (navigation stack + mapping) ---
+RUN apt-get update && apt-get install -y \
+    ros-${ROS_DISTRO}-navigation2 \
+    ros-${ROS_DISTRO}-nav2-bringup \
+    ros-${ROS_DISTRO}-slam-toolbox \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV SHELL=/bin/bash
 
 # ********************************************************
 # * Anything else you want to do like clean up goes here *

@@ -25,9 +25,7 @@
     "containerEnv": {
         "DISPLAY": "unix:0",
         "ROS_LOCALHOST_ONLY": "1",
-        "ROS_DOMAIN_ID": "42",
-        "GZ_IP": "127.0.0.1",
-        "IGN_IP": "127.0.0.1"
+        "ROS_DOMAIN_ID": "42"
     },
     "runArgs": [
         "--net=host",
