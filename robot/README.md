@@ -1,7 +1,5 @@
 # ROS 2 Dev Container - Robot Component
 
-> Lives at `robot/README.md`. The main repo root needs its own `README.md` per project requirements (build/run instructions, coding conventions declared, etc.) that covers both `robot/` and `website/`. This file documents the robot/simulation devcontainer specifically.
-
 ROS 2 Humble dev environment: RViz2, Gazebo Classic, Nav2, SLAM Toolbox, and Unitree Go2 (CHAMP controller) dependencies. Running in a VS Code Dev Container with GUI support.
 
 ## Requirements
