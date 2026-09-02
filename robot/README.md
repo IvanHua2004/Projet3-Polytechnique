@@ -1,5 +1,6 @@
 # ROS 2 Dev Container - Robot Component
 
+> Lives at `robot/README.md`. The main repo root needs its own `README.md` per project requirements (build/run instructions, coding conventions declared, etc.) that covers both `robot/` and `website/`. This file documents the robot/simulation devcontainer specifically.
 
 ROS 2 Humble dev environment: RViz2, Gazebo Classic, Nav2, SLAM Toolbox, and Unitree Go2 (CHAMP controller) dependencies. Running in a VS Code Dev Container with GUI support.
 
@@ -72,12 +73,36 @@ ros2 pkg create --build-type ament_cmake go2_autonomy --dependencies rclcpp geom
 
 ## Day-to-day commands
 
+First build after cloning a new package into `src/` (or first time setting up):
 ```bash
 cd /home/ws
-colcon build --packages-select go2_autonomy   # build just what changed
-source install/setup.bash                      # once per new terminal
-ros2 launch go2_bringup sim.launch.py           # run the simulation
+colcon build
+source install/setup.bash
+ros2 launch go2_config gazebo.launch.py           # run the Go2 simulation
 ```
+
+After that, once things are built, you can build just what changed instead of the whole workspace:
+```bash
+cd /home/ws
+colcon build --packages-select <your_package>   # faster than rebuilding everything
+source install/setup.bash                        # only needed in a fresh terminal
+ros2 launch go2_config gazebo.launch.py
+```
+
+`go2_config` comes from the cloned `unitree-go2-ros2` package — this works today.
+
+### Future state (once planned packages exist)
+
+`go2_autonomy`, `go2_nav`, `go2_sim_world`, and `go2_bringup` don't exist yet — see Folder structure above. Once built, the workflow becomes:
+
+```bash
+cd /home/ws
+colcon build --packages-select go2_autonomy      # build just what changed
+source install/setup.bash                         # only needed in a fresh terminal
+ros2 launch go2_bringup sim.launch.py              # single command: world + robots + autonomy + Nav2
+```
+
+`go2_bringup` is meant to be the single entry point tying the random world (`go2_sim_world`), Go2 spawning (`unitree-go2-ros2`), autonomy (`go2_autonomy`), and navigation (`go2_nav`) together — this is also what satisfies R.C.2 (single-command launch) once it exists. Update this section with the real command as soon as it's built, and move it up to replace the "today" block above.
 
 ## Naming conventions
 
