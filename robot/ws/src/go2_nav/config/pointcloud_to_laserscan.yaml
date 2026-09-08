@@ -1,0 +1,30 @@
+# Flattens the Velodyne VLP-16 point cloud into a 2D LaserScan.
+#
+# slam_toolbox only accepts sensor_msgs/LaserScan, and the Nav2 obstacle layer
+# is configured for the same, but the Go2's Velodyne is a gpu_lidar bridged to
+# a PointCloud2 on /velodyne_points/points. Nothing upstream bridges that gap.
+#
+# min_height and max_height are measured in target_frame, base_footprint, which
+# sits on the ground. They are the parameters most likely to need tuning:
+#   too low  -> the ground plane is scanned as a wall of obstacles
+#   too high -> low obstacles are missed, or ceilings appear indoors
+# range_min has to clear the robot's own legs, otherwise it maps itself.
+pointcloud_to_laserscan:
+  ros__parameters:
+    use_sim_time: true
+
+    target_frame: base_footprint
+    transform_tolerance: 0.05
+
+    min_height: 0.10
+    max_height: 0.75
+
+    angle_min: -3.14159    # -180 degrees
+    angle_max: 3.14159     # +180 degrees
+    angle_increment: 0.0087  # 0.5 degrees
+    scan_time: 0.1         # matches the Velodyne's 10 Hz update rate
+    range_min: 0.45        # clears the legs and the trunk
+    range_max: 90.0
+
+    use_inf: true
+    inf_epsilon: 1.0

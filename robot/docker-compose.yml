@@ -1,0 +1,45 @@
+services:
+  robot:
+    build:
+      context: .
+      args:
+        USER_UID: "${UID:-1000}"
+        USER_GID: "${GID:-1000}"
+        # Only used to give the host's render gid a name inside the image,
+        # so shells do not warn about an unnamed group.
+        RENDER_GID: "${RENDER_GID:-992}"
+    image: inf3995-102/robot:jazzy
+    container_name: go2_robot
+    stdin_open: true
+    tty: true
+
+    # host networking keeps DDS discovery simple between this container and
+    # anything else on the machine.
+    network_mode: host
+    ipc: host
+
+    volumes:
+      - ./ws:/home/ws
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+
+    environment:
+      DISPLAY: "${DISPLAY}"
+      # Gazebo transport discovers peers over UDP multicast. With host
+      # networking it picks a host interface, and on a machine whose loopback
+      # has no MULTICAST flag nothing can find the simulation server: the
+      # server starts and runs, but `gz topic -l` is empty, ros_gz_sim's
+      # create times out "getting world names", /clock never ticks and no
+      # controller_manager appears. Pinning discovery to loopback fixes it,
+      # and is correct here because every node runs inside this container.
+      GZ_IP: "127.0.0.1"
+      ROS_DOMAIN_ID: "42"
+      # ROS_LOCALHOST_ONLY was removed in Jazzy and is silently ignored.
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      # Software rendering by default so this works without GPU drivers.
+      # Use docker-compose.gpu.yml to turn it off.
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: llvmpipe
+      QT_X11_NO_MITSHM: "1"
+
+    # Stay up so you can `docker compose exec robot bash`.
+    command: sleep infinity
