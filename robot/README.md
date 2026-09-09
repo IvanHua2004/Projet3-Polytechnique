@@ -744,3 +744,6 @@ nothing at all, which is the quickest way to confirm it.
 `GZ_IP=127.0.0.1` in `docker-compose.yml` pins discovery to loopback. That is
 correct here because every node runs inside the one container. If you ever split
 nodes across containers or machines, this needs revisiting.
+
+If the defaul render engine is slow, you can try ogre engine (work better on pc with no GPU)
+`export GZ_SIM_RENDER_ENGINE=ogre` and launch the simulation `ros2 launch go2_bringup sim.launch.py`
