@@ -38,9 +38,9 @@ FORWARDED_ARGUMENTS = (
 
 def generate_launch_description():
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
-    unitree_go2_description = get_package_share_directory("unitree_go2_description")
+    go2_sim_world = get_package_share_directory("go2_sim_world")
 
-    default_world = os.path.join(unitree_go2_description, "worlds", "default.sdf")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -61,7 +61,11 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,
-            description="Path to the Gazebo world file.",
+            description="Path to the Gazebo world file. Defaults to the "
+                        "project's bounded arena. The vendored open-plane "
+                        "world is still reachable with "
+                        "world:=$(ros2 pkg prefix --share "
+                        "unitree_go2_description)/worlds/default.sdf",
         ),
         DeclareLaunchArgument(
             "robot_name", default_value="go2",

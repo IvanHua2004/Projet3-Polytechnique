@@ -24,9 +24,9 @@ from launch.substitutions import LaunchConfiguration
 def generate_launch_description():
     go2_bringup = get_package_share_directory("go2_bringup")
     go2_nav = get_package_share_directory("go2_nav")
-    unitree_go2_description = get_package_share_directory("unitree_go2_description")
+    go2_sim_world = get_package_share_directory("go2_sim_world")
 
-    default_world = os.path.join(unitree_go2_description, "worlds", "default.sdf")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
 
     declared_arguments = [
         DeclareLaunchArgument(
