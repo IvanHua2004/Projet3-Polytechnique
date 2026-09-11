@@ -13,6 +13,15 @@ services:
     stdin_open: true
     tty: true
 
+    # Run an init (tini) as PID 1 so it reaps orphans. Without it the command
+    # below is PID 1, and `sleep` never calls wait(): every node left behind by
+    # a Ctrl-C'd `ros2 launch` is reparented to it and stays in the process
+    # table as a zombie forever. They hold no memory and no DDS participation,
+    # but they make the README's own check, `pgrep -c -f "gz sim"`, report
+    # processes that are not running, which is exactly the diagnostic you reach
+    # for when the simulation misbehaves.
+    init: true
+
     # host networking keeps DDS discovery simple between this container and
     # anything else on the machine.
     network_mode: host

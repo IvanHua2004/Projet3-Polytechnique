@@ -225,7 +225,7 @@ already starts the simulator:
 ```bash
 ros2 launch go2_bringup sim.launch.py     # simulation only
 ros2 launch go2_bringup slam.launch.py    # simulation plus live mapping
-ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
+ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml
 ```
 
 These arguments work on all three:
@@ -234,7 +234,7 @@ These arguments work on all three:
 |---|---|---|
 | `rviz` | `false` on `sim`, `true` on `slam` and `nav` | Open RViz |
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
-| `world` | `default.sdf` | Path to the Gazebo world |
+| `world` | `go2_sim_world/worlds/arena.sdf` | Path to the Gazebo world |
 | `disable_d455` | `true` | Leave out the RealSense depth camera |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
@@ -242,6 +242,18 @@ These arguments work on all three:
 Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
 unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
 takes the physics server down with it.
+
+The default world is `go2_sim_world/worlds/arena.sdf`, a bounded 12 m by 10 m
+room with three interior walls and four free-standing obstacles. The vendored
+`default.sdf` is an open 100 by 100 m ground plane with five obstacles and no
+walls; SLAM has nothing to match scans against there, AMCL cannot localise in
+the resulting map, and frontier exploration would never terminate because the
+boundary between free and unknown space never closes. It is still reachable:
+
+```bash
+ros2 launch go2_bringup sim.launch.py \
+  world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
+```
 
 ### Driving the robot
 
@@ -277,6 +289,222 @@ ros2 topic echo /odom/ground_truth --once   # has it fallen? z 0.30 up, 0.10 dow
 A `z` near 0.10 means the robot is lying on the ground, where it still twitches
 its legs and drifts slowly, which reads as nothing moving.
 
+### Navigating
+
+Nav2 was run end to end for the first time on 11 September 2026, on the arena
+world with hardware rendering at a real time factor near 0.95. Before that it had
+only been written, and `nav.launch.py` could not run at all because no map
+existed. The numbers here are the baseline to compare a later failure against.
+
+**The global planner is A\***: `nav2_smac_planner::SmacPlanner2D`, cost-aware.
+It previously ran `NavfnPlanner` with `use_astar: false`, which is Dijkstra, so
+the stack was not doing A\* at all. The old block is kept commented under its
+replacement in `nav2_params.yaml`.
+
+**Wait for the robot to settle before sending anything.** CHAMP needs about ten
+seconds after the controllers activate. Driving before it has settled puts the
+robot on its back, and every symptom after that points somewhere other than the
+cause.
+
+```bash
+ros2 control list_controllers    # both "active" first
+ros2 topic echo /odom/ground_truth --once --field pose.pose.position
+#   z ~0.24 standing,  z ~0.10 on its back
+```
+
+Then send a goal. Prefer this over the RViz click while debugging: it prints the
+result and the error code instead of leaving you to guess.
+
+```bash
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  "{pose: {header: {frame_id: map}, pose: {position: {x: 3.0, y: 0.0, z: 0.0}, \
+   orientation: {w: 1.0}}}}" --feedback
+```
+
+Goals worth trying in the arena, all with at least 0.7 m of clearance:
+
+| Target | What it exercises |
+|---|---|
+| `(3.0, 0.0)` | a straight line, the easy case |
+| `(-1.0, 3.5)` | the opening into the north-west room |
+| `(-5.0, 4.0)` | **going around `wall_inner_3`**, the real A\* test |
+| `(0.0, -3.5)` | a crossing to the south |
+
+### Watching it work
+
+```bash
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz \
+      --ros-args -p use_sim_time:=true
+```
+
+Fixed Frame `map`, then add these displays:
+
+| Display | Topic | Shows |
+|---|---|---|
+| Map | `/map` | the SLAM map, growing live |
+| Map | `/global_costmap/costmap` | the *inflated* map, what the planner may use |
+| LaserScan | `/scan` | live lidar hits, the flattened 2D scan |
+| Path | `/plan` | the A\* route |
+| TF | | `map` -> `odom` -> `base_footprint` |
+| PointCloud2 | `/velodyne_points/points` | the raw 3D lidar cloud, 8.6 Hz |
+| MarkerArray | `/trajectories` | MPPI's candidate trajectories, 5 Hz |
+| MarkerArray | `/slam_toolbox/graph_visualization` | the SLAM pose graph, 0.5 Hz |
+
+Showing `/map` and `/global_costmap/costmap` together is the single most useful
+view: it is the difference between what the robot knows and where the planner
+will let it go.
+
+The last two rows make the theory visible. `/trajectories` is the bundle of
+candidate paths MPPI samples and scores every cycle, which is why the robot
+sometimes commits to a curve that looks wrong at first. The pose graph is the
+structure described under "How slam_toolbox actually builds it": watch it snap
+into a new shape when a loop closure fires. Both are silent unless something is
+running, which is normal and not a symptom.
+
+`/local_costmap/voxel_grid` does publish a genuine 3D voxel grid at 5 Hz, but
+Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
+and the viewer is not.
+
+### Checking it is healthy
+
+Run these in order. The first one that is wrong tells you where to stop looking,
+because everything downstream of a broken stage lies.
+
+```bash
+ros2 topic echo /odom/ground_truth --once --field pose.pose.position  # 1. upright?
+ros2 topic hz /clock                      # 2. ~950 Hz, 1 ms steps
+ros2 control list_controllers             # 2. both active
+ros2 topic hz /scan                       # 3. ~10 Hz
+ros2 topic echo /scan --once --full-length | head -3   # 3. not all .inf
+ros2 run tf2_ros tf2_echo map base_footprint           # 4. give it 2-3 s
+
+# 5. every server must be "active".
+#    map_server and amcl only exist on the nav.launch.py path; under
+#    slam.launch.py they are absent and the call would hang forever waiting
+#    for a service that will never appear, hence the timeout.
+for n in map_server amcl planner_server controller_server bt_navigator \
+         behavior_server velocity_smoother collision_monitor; do
+  printf "%-20s " $n
+  s=$(timeout 5 ros2 service call /$n/get_state lifecycle_msgs/srv/GetState \
+        2>/dev/null | grep -o "label=.[a-z]*." | tail -1)
+  echo "${s:-absent}"
+done
+
+# 6. the velocity chain, WHILE a goal is running.
+#    ros2 topic hz takes one topic at a time, so measure them in parallel:
+#    done in sequence, the goal finishes before the last one is sampled and
+#    you get a false "no messages".
+for t in /plan /cmd_vel_nav /cmd_vel_smoothed /cmd_vel; do
+  ( r=$(timeout 8 ros2 topic hz $t 2>&1 | grep -m1 "average rate" \
+        || echo "SILENT")
+    printf "%-20s %s\n" "$t" "$r" ) &
+done
+wait
+ros2 topic echo /cmd_vel --once           # non-zero while moving
+ros2 topic echo /plan --once | head -5    # /plan is only 1 Hz, see below
+```
+
+Expected rates:
+
+| Topic | Rate | Meaning |
+|---|---|---|
+| `/scan` | ~10 Hz, ~98% of bins finite | the converter feeds SLAM and the costmaps |
+| `/plan` | 1 Hz | `planner_server` is producing a path |
+| `/cmd_vel_nav` | 10 Hz | `controller_server`, matches `controller_frequency` |
+| `/cmd_vel_smoothed` | 20 Hz | `velocity_smoother` |
+| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, what CHAMP consumes |
+
+Two traps in that table.
+
+A fresh `tf2_echo` prints "unconnected trees" for a couple of seconds while its
+buffer fills. That is not a fault, it is a cold TF listener.
+
+`/plan` at 1 Hz is too slow for an eight second `hz` window to be reliable; it
+reports `SILENT` often enough to mislead you. Confirm it with
+`ros2 topic echo /plan --once` instead, which either prints a path or does not.
+
+And the whole chain is **silent unless a goal is active**: with nothing running,
+`/cmd_vel_smoothed` and `/cmd_vel` publish nothing at all, which is correct, not
+a symptom. During a goal they run at 20 Hz *whether or not the robot is actually
+moving*, because the smoother publishes zeros too. So the rate alone tells you
+nothing either way. 20 Hz of zeros during an active goal is the signature of
+"Nav2 thinks it is driving and the robot is not", which is a different bug from
+silence.
+
+### When a goal fails
+
+The action result gives you a number and nothing else:
+
+| Code | Name | What it really means |
+|---|---|---|
+| `205` | `START_OCCUPIED` | the robot's own cell is lethal or inscribed, often a costmap just cleared by a recovery and not yet repopulated |
+| `206` | `GOAL_OCCUPIED` | your goal is within 0.35 m of an obstacle |
+| `208` | `NO_VALID_PATH` | no route, typically speckle in the map |
+
+```bash
+ros2 interface show nav2_msgs/action/ComputePathToPose    # the full list
+```
+
+**The comparison that settles it.** Read `/map` and `/global_costmap/costmap` at
+the same cell, in RViz or from a script:
+
+- map `0` (free) but costmap `99` — that is **inflation**, so there is an
+  occupied cell within 0.35 m. Hunt for speckle, not for a planner bug.
+- map `0` but costmap `-1` (unknown) — a recovery just cleared the costmap and
+  the static layer has not caught up. Wait two seconds.
+
+### What was measured
+
+- `slam.launch.py`, four goals in sequence: all reached, final position error
+  against ground truth 0.12 m to 0.22 m, body tilt peaking at 8.8 degrees, no
+  falls.
+- `nav.launch.py`, three goals: all reached, but error against ground truth grows
+  to 0.40 m to 0.74 m. Nav2 believes it is inside its own 0.25 m tolerance in the
+  map frame, so roughly 0.3 to 0.5 m of that is AMCL localisation error. Worth
+  remembering for R.F.6, which allows 1 m on the physical robot.
+- Not yet 100% over long runs. A ten-goal tour aimed deliberately at corners and
+  near-wall positions reached seven. Goals in open floor are reliable; goals
+  tucked into corners are not. That is why exploration should pick frontier
+  centroids in open space rather than points hard against a wall.
+
+### Settings that navigation depends on, and why
+
+Four values are set the way they are for reasons that are not obvious from the
+value alone. Changing any of them back will break navigation in a way that does
+not point at the setting.
+
+**`yaw_goal_tolerance: 3.15`**, in `general_goal_checker`. Anything at or above
+pi accepts any final heading, which is what R.F.6 asks for in so many words. At
+the Nav2 default of 0.25 rad the robot reaches a goal to within 0.15 m, cannot
+settle the last few degrees of heading, and turns on the spot until the action
+times out, then stays wedged for every goal sent afterwards.
+
+**`set_initial_pose: true`** with `initial_pose` at the origin, in `amcl`.
+Without it `nav.launch.py` cannot finish starting. AMCL will not publish
+`map`->`odom` until it has a pose, the global costmap runs in the map frame and
+blocks activating while that transform is missing, and the lifecycle manager
+gives `planner_server` 60 s before aborting the whole bringup. Setting the pose
+from RViz afterwards does not help, because bringup has already failed.
+
+**`min_height: 0.30`** in `pointcloud_to_laserscan.yaml`. Standing still the
+transform is excellent, 0.16 degrees of real body tilt against 0.22 in TF.
+Trotting, the body reaches 7 degrees at about 4 Hz, and the transform used to
+project the cloud carries a 0.045 s offset, so it is out of phase with the real
+attitude. Ground returns then land above z=0. Because the converter keeps the
+*minimum* range in each output bin, one leaked ground point at 2 m overwrites
+the real wall at 5 m, and the SLAM map fills with isolated occupied cells on open
+floor. Nav2 inflates each one into a 0.35 m disc of untraversable cost, which is
+how you end up with the planner reporting no valid path from the middle of an
+empty room.
+
+**Velocity limits below the gait ceiling.** `gait.yaml` allows 0.3 m/s forward,
+0.25 m/s sideways and 0.5 rad/s. MPPI and the velocity smoother are set to 0.2,
+0.15 and 0.35, with accelerations halved. Driving at the ceiling, especially
+with strafe and yaw applied together, topples the robot. There is no get-up
+behaviour, and a robot on its back points the Velodyne at the sky, so `/scan`
+goes to nonsense and every downstream symptom points somewhere other than the
+cause.
+
 ## Development
 
 ### Folder structure
@@ -294,7 +522,8 @@ robot/
     │   ├── go2_bringup/         top level launch files
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration
     │   ├── go2_autonomy/        exploration and obstacle avoidance, not written yet
-    │   └── go2_sim_world/       random world generation, not written yet
+    │   └── go2_sim_world/       Gazebo worlds; the arena exists, the random
+    │                            generator for R.C.3 does not yet
     ├── build/                   generated by colcon
     ├── install/                 generated by colcon
     └── log/                     generated by colcon
@@ -315,7 +544,7 @@ services and actions, never by including each other's headers.
 | `go2_bringup` | top level launch files, the single entry point | exists |
 | `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps | exists |
 | `go2_autonomy` | exploration, frontier selection, obstacle avoidance | to write |
-| `go2_sim_world` | random world generation | to write |
+| `go2_sim_world` | Gazebo worlds, and later their random generation | `arena.sdf` exists |
 
 `go2_bringup` is the single command that ties everything together, which is
 what satisfies R.C.2. When you add a package, it gets composed in there rather
@@ -589,6 +818,81 @@ otherwise return-to-base and obstacle avoidance have nothing to run on. Later it
 becomes the reference: map a world by hand, then check whether an autonomous run
 produces something comparable.
 
+### How slam_toolbox actually builds it
+
+SLAM is a chicken-and-egg problem: you need a pose to place a measurement on a
+map, and you need a map to work out a pose. Odometry alone will not do, because
+it drifts. Ours drifts badly: the EKF counted 2.85 m over a stretch the robot
+really walked 4.26 m, a 33% shortfall, because a trotting gait slips.
+
+slam_toolbox solves both at once with two pieces.
+
+**Scan matching**, which is the localisation half. Odometry gives a starting
+guess, then the matcher tries poses around it and keeps the one that makes the
+current scan line up best with what is already known. It is brute force over a
+window, not gradient descent:
+
+```yaml
+correlation_search_space_dimension: 0.5     # a 0.5 m window, so +/- 0.25 m
+correlation_search_space_resolution: 0.01   # 1 cm steps
+```
+
+That window is a hard limit worth understanding. If odometry is wrong by more
+than 0.25 m between two processed scans, the correct answer is outside the search
+and the match fails silently. With `minimum_travel_distance: 0.3` (of *odometry*,
+so about 0.45 m of real travel) our 33% error accumulates about 0.15 m per
+segment, leaving only 0.10 m of margin. That is why the map degrades on long fast
+runs, and lowering `minimum_travel_distance` to 0.15 is the first lever to pull.
+
+**A pose graph**, which is the mapping half. Every processed scan becomes a node
+holding a pose and that scan; edges hold the measured movement between nodes plus
+its uncertainty. A Ceres solver finds the set of poses that best satisfies every
+edge at once.
+
+The payoff is **loop closure**. Drive a lap and come back: odometry says you are
+1.5 m from where you started, but the lidar sees the same place. slam_toolbox
+adds an edge between the first and last node, re-runs the solver, and the error
+is spread back over the whole lap instead of piling up at the end. In RViz you
+see the walls jump and straighten. The thresholds are deliberately strict,
+because a false loop closure folds the map in half and is unrecoverable:
+
+```yaml
+do_loop_closing: true
+loop_search_maximum_distance: 3.0       # only look for loops within 3 m
+loop_match_minimum_chain_size: 10       # ten consistent scans, not one
+loop_match_minimum_response_fine: 0.45  # 45% agreement minimum
+```
+
+**The occupancy grid is a by-product**, rebuilt from the graph every
+`map_update_interval` (2.0 s here, so `/map` publishes at 0.5 Hz). For each node,
+every lidar ray is traced: cells along the way become free, the hit cell becomes
+occupied, cells never crossed stay unknown. Two consequences we hit for real:
+
+- an `inf` ray *clears* everything along its length, which is why the scan
+  aliasing bug erased obstacles its neighbours had just marked;
+- a bad scan stays in the graph, so its speckle reappears at every rebuild. It
+  does not fade.
+
+**Why `map` -> `odom` exists.** slam_toolbox never corrects odometry directly. It
+lets `odom` -> `base_footprint` drift freely, because local controllers need that
+edge smooth and continuous, and publishes the accumulated error as `map` ->
+`odom`, which is free to jump on every loop closure. Measured at one instant:
+
+| Transform | y | Published by |
+|---|---|---|
+| `odom` -> `base_footprint` | -2.85 m | the EKF, drifting |
+| `map` -> `odom` | -1.32 m | slam_toolbox, the correction |
+| `map` -> `base_footprint` | -4.15 m | the sum, the real pose |
+| Gazebo ground truth | -4.26 m | |
+
+This is also why the simulator's own static `map` -> `odom` publisher has to be
+switched off: two publishers on one edge make the tree flicker.
+
+**AMCL is the other half of the pair.** It is a particle filter, 500 to 2000 pose
+hypotheses scored against a map it cannot build, so it needs one. That is exactly
+why it refuses to publish `map` -> `odom` without an initial pose: with no
+starting point the particles are scattered and their mean is meaningless.
+
 ### How
 
 Start the mapping stack, drive around with teleop until the map in RViz looks
@@ -606,15 +910,47 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map
 ```
 
-That writes `my_map.pgm` and `my_map.yaml`. Commit both. You can then navigate
-on it:
+That writes `my_map.pgm` and `my_map.yaml`. Commit both, then rebuild `go2_nav`
+so the new files are installed, and navigate on it:
 
 ```bash
+colcon build --packages-select go2_nav
 ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
 ```
 
-Set the initial pose in RViz with the "2D Pose Estimate" tool before giving a
-goal. AMCL does not know where the robot is until you do.
+`arena.yaml` is already committed, recorded on the default world, so you do not
+have to do any of this to try navigation. Redo it when the world changes.
+
+AMCL is seeded at the spawn pose by `set_initial_pose` in `nav2_params.yaml`, so
+you can send a goal straight away. Use RViz's "2D Pose Estimate" only to correct
+it, not to start it. See "Settings that navigation depends on, and why" for what
+happens without that parameter.
+
+**Two traps when saving.** The `colcon build` above is not optional:
+`--symlink-install` links the files that existed when the package was last built,
+so a map written afterwards sits in `src/` and is invisible to
+`$(find-pkg-share go2_nav)`. Passing a path relative to `/home/ws`, as above,
+works either way. And check the `image:` field in the saved `.yaml` is the bare
+filename, not an absolute container path, or the map breaks on every other
+machine.
+
+### Looking at a saved map
+
+```bash
+eog robot/ws/src/go2_nav/maps/arena.pgm     # on the host, any viewer will do
+```
+
+White is free, black occupied, mid-grey unknown. Judging a map is a visual
+comparison against the world it was recorded in, which is all R.F.8 asks for.
+Two things to look for, both of which are normal:
+
+- **Occlusion shadows.** Grey wedges trailing away from pillars and corners, on
+  the far side from wherever the robot stood. No ray ever crossed them, so they
+  stay unknown.
+- **Unvisited regions.** `arena.pgm` as committed still has the south-west pocket
+  and part of the north-east room unknown, because the run that produced it never
+  went there. A map only fills in where the robot has actually been, which is the
+  whole point of R.F.4.
 
 ## Rendering and performance
 
@@ -722,6 +1058,15 @@ If you update the vendored copy, reapply all three and update the commit above.
 | `ros2 control list_controllers` is empty or inactive | Gazebo started too slowly. Raise the `TimerAction` periods in `unitree_go2_launch.py` |
 | The robot collapses instead of standing | The effort controller did not activate. Same fix as above |
 | Nav2 reports a valid path but the robot does not move | Something in the `cmd_vel` chain above is misconfigured. Check each topic with `ros2 topic hz` |
+| `nav.launch.py` aborts with "Failed to bring up all requested nodes" and AMCL repeats "Please set the initial pose" | AMCL has no pose, so nothing publishes `map`->`odom` and the global costmap cannot activate. Confirm `set_initial_pose: true` is in the `amcl` section of `nav2_params.yaml` |
+| Goal returns `error_code 208` (`NO_VALID_PATH`) from the middle of an open room | Isolated occupied cells in the SLAM map, each inflated into a 0.35 m disc. Check `min_height` in `pointcloud_to_laserscan.yaml` is 0.30, not 0.10 |
+| Goal returns `error_code 205` (`START_OCCUPIED`) and repeats forever | The robot is in inflated space, or a recovery has just cleared the global costmap and the static layer has not repopulated it yet. Compare `/map` against `/global_costmap/costmap` at the robot's cell before blaming the planner |
+| Robot reaches the goal position but the action never succeeds, then ignores every goal afterwards | The goal checker is still gating on heading. `yaw_goal_tolerance` must be >= pi |
+| Robot falls over seconds after the first goal | It was driven before CHAMP had settled into a stable stand. Wait until `/odom/ground_truth` shows z ~0.24 and tilt under 5 degrees for a few seconds |
+| Robot navigates for a while, then everything downstream goes strange at once | Check it is not on its back: `ros2 topic echo /odom/ground_truth --once`. Upside down, the Velodyne sees sky and floor, so `/scan`, the map and the planner all fail together and none of them is the cause |
+| A freshly saved map is "not found" through `$(find-pkg-share go2_nav)` | `--symlink-install` only links files that existed at build time. Run `colcon build --packages-select go2_nav` |
+| `pgrep -c -f "gz sim"` reports processes but nothing is running | Zombies left by a previous launch. `ps -eo pid,stat,comm` shows them as `Z`. Fixed by `init: true` in `docker-compose.yml`, which needs the container recreated to take effect |
+| `docker compose stop` or `restart` says "permission denied" | Docker installed from snap; its confinement blocks signalling the container. Kill the processes inside the container instead, or run the compose command from an unconfined shell |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
 | slam_toolbox never produces a map | Check `/scan` is publishing. If empty, the converter is not seeing `/velodyne_points/points` |
 | `/scan` publishes but every range is `inf` | The height band in `pointcloud_to_laserscan.yaml` is wrong for your world |
