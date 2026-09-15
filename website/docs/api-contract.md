@@ -1,177 +1,131 @@
 # API Contract
 
-Defines the interfaces between:
-
-- **Frontend ↔ Backend** — dashboard/UI consuming robot and mission data.
-- **Robot ↔ Backend** — onboard robot client reporting state and receiving commands.
+Interfaces between:
+- **Frontend ↔ Backend** — Angular dashboard consuming robot/mission data.
+- **Robot ↔ Backend** — onboard client (sim or physical) reporting state and receiving mission commands. WebSocket only — no HTTP on this side.
 
 Base URL (HTTP): `http://<backend-host>:5050`
 Base URL (WebSocket): `ws://<backend-host>:5050`
 
-All request/response bodies are JSON unless noted otherwise.
+All bodies are JSON unless noted.
 
 ---
 
 ## Conventions
 
-### `RobotState` (enum)
+### `RobotState`
 
-| Value      | Meaning                                  |
-|------------|-------------------------------------------|
-| `IDLE`     | Connected, not executing a mission        |
-| `MOVING`   | Actively navigating to a goal             |
-| `MAPPING`  | Performing SLAM / mapping                 |
-| `ERROR`    | Robot reported a fault                    |
-| `OFFLINE`  | No recent heartbeat from the robot        |
-
+| Value | Meaning |
+|---|---|
+| `IDLE` | Connected, no mission running |
+| `MOVING` | Navigating / mission in progress |
+| `RETURNING` | Heading back to start position |
+| `ERROR` | Robot reported a fault |
+| `OFFLINE` | No recent heartbeat |
 
 ### `Point`
-
 ```json
 { "x": 0.0, "y": 0.0 }
 ```
 
 ---
 
-## HTTP Routes
+## HTTP Routes (Frontend ↔ Backend)
 
-### `/api/robots`
+### Robots
 
-#### `POST /api/robots/:id/goto`
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/robots` | List connected robots with state/battery |
+| POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1) |
+| POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
+| GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
+| POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
-Sends the robot a path to follow.
+```jsonc
+// POST goto
+{ "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
+// → 202 { "id": "robot-1", "status": "accepted" }
 
-**Request**
-```json
+// GET paths?x=1&y=2
+// → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
+
+// POST geofence
+{ "min": { "x": 0, "y": 0 }, "max": { "x": 3, "y": 2 } }
+```
+
+### Missions
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/missions/start` | Start a new mission |
+| POST | `/api/missions/end` | End the active mission |
+| POST | `/api/missions/return-to-base` | Send every active robot back to start (R.F.6) |
+| POST | `/api/missions/save` | Persist a completed mission's summary |
+| GET | `/api/missions` | List past missions, sortable by any saved attribute (R.F.12) |
+| GET | `/api/missions/:id` | Mission detail |
+| GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
+| GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
+| GET | `/api/missions/analysis` | Aggregated analysis across missions (R.F.16, shape TBD) |
+
+```jsonc
+// POST save
 {
-  "points": [
-    { "x": 1.0, "y": 2.0 },
-    { "x": 3.5, "y": -1.2 }
-  ]
+  "date": "2026-09-11", "time": "14:30:00", "duration": 1234,
+  "robots": ["robot-1", "robot-2"], "platform": "web", "distance": 42.7
 }
+// → 201 { "missionId": "mission-123", "status": "saved" }
 ```
 
-**Response `202`** — command accepted. The resulting state transition (e.g. to `MOVING`) is reported over `/ws/robots`, not in this response.
-```json
-{ "id": "robot-1", "status": "accepted" }
-```
+### Config
+
+| Method | Path | Description |
+|---|---|---|
+| GET / PUT | `/api/config/battery-threshold` | Auto return-to-base threshold, default 30% (R.F.7) |
 
 ---
 
-### `/api/missions`
+## WebSocket Routes (Frontend ↔ Backend)
 
-#### `POST /api/missions/start`
+### `/ws/robots`
+One connection, all robots, multiplexed by `type` + `id`.
 
-Starts a new mission.
+| Type | Payload | Notes |
+|---|---|---|
+| `state_update` | `{ id, state }` | On every state change |
+| `battery_update` | `{ id, battery }` | On every battery change |
+| `position_update` | `{ id, position }` | On every position change |
+| `obstacle_added` | `{ position }` | Only if implementing R.F.18 |
 
-**Response `200`**
-```json
-{ "missionId": "mission-123", "status": "started" }
-```
+### `/ws/map`
+One shared map per mission (not per-robot).
 
-#### `POST /api/missions/end`
-
-Ends the active mission.
-
-**Response `200`**
-```json
-{ "missionId": "mission-123", "status": "ended" }
-```
-
-#### `POST /api/missions/save`
-
-Persists a completed mission's summary.
-
-**Request**
-```json
-{
-  "date": "2026-09-11",
-  "time": "14:30:00",
-  "duration": 1234,
-  "robots": ["robot-1", "robot-2"],
-  "platform": "web",
-  "distance": 42.7
-}
-```
-
-| Field      | Type       | Notes                                  |
-|------------|------------|------------------------------------------|
-| `date`     | `string`   | ISO 8601 date (`YYYY-MM-DD`)             |
-| `time`     | `string`   | ISO 8601 time (`HH:MM:SS`)               |
-| `duration` | `number`   | Seconds                                  |
-| `robots`   | `string[]` | Robot IDs that took part in the mission  |
-| `platform` | `string`   | Originating platform (e.g. `web`, `sim`) |
-| `distance` | `number`   | Total distance traveled (meters)         |
-
-**Response `201`**
-```json
-{ "missionId": "mission-123", "status": "saved" }
-```
-
-#### `GET /api/missions/analysis`
-
-Returns aggregated analysis data across saved missions.
-
-**Response `200`** — shape TBD, sketch below pending analysis requirements:
-```json
-{
-  "missions": [
-    {
-      "missionId": "mission-123",
-      "date": "2026-09-11",
-      "duration": 1234,
-      "distance": 42.7
-    }
-  ]
-}
-```
+| Type | Payload | Notes |
+|---|---|---|
+| `map_update` | `{ data }` | Encoded occupancy grid or delta — shape TBD |
 
 ---
 
-## WebSocket Routes
+## WebSocket Routes (Robot ↔ Backend) — `/ws/robots/:id`
 
-> **Draft.** No websocket behavior was specified yet; the routes below are a proposed starting contract for live updates, to be confirmed before implementation.
+Every mission command travels here — there is no HTTP side for the robot.
 
-Frontend ↔ backend live data is split into two channels: a lightweight multiplexed feed for state/battery/position, and a separate channel for map data since map frames are larger and bursty and shouldn't share backpressure with the small, frequent robot updates.
+**Client (robot) → Server**
 
-### Frontend ↔ Backend — `/ws/robots`
+| Type | Payload | Notes |
+|---|---|---|
+| `register` | `{ id, platform }` | Sent once on connect |
+| `telemetry` | `{ state, position, battery, sensors }` | Periodic, ≥1Hz. `sensors` (e.g. distances) feeds the R.C.1 log |
+| `map_update` | `{ data }` | This robot's contribution; backend merges and republishes on `/ws/map` |
 
-Frontend opens one connection to receive live state, battery, and position updates for all robots during a mission. Messages are multiplexed by `type`; the `id` field identifies which robot a message is about.
+**Server → Client**
 
-**Server → Client** (pushed on every state change)
-```json
-{ "type": "state_update", "id": "robot-1", "state": "MOVING" }
-```
-
-**Server → Client** (pushed on every battery change)
-```json
-{ "type": "battery_update", "id": "robot-1", "battery": 87 }
-```
-
-**Server → Client** (pushed on every position change)
-```json
-{ "type": "position_update", "id": "robot-1", "position": { "x": 1.2, "y": 0.4 } }
-```
-
-### Frontend ↔ Backend — `/ws/map`
-
-Pushes map updates as the robot(s) build/update the map (SLAM). One shared map per mission, not per-robot.
-
-**Server → Client** — shape TBD, sketch below pending mapping requirements:
-```json
-{ "type": "map_update", "data": "<encoded occupancy grid or delta>" }
-```
-
-### Robot ↔ Backend — `/ws/robots/:id`
-
-Robot opens a connection on boot to stream telemetry and receive its current state.
-
-**Client (robot) → Server** (telemetry, sent periodically)
-```json
-{
-  "type": "telemetry",
-  "state": "MOVING",
-  "position": { "x": 1.2, "y": 0.4 },
-  "battery": 87
-}
-```
+| Type | Payload | Notes |
+|---|---|---|
+| `mission_start` | `{ missionId }` | |
+| `mission_end` | — | Robot must be fully stopped in <1s (R.F.2) — treat as highest priority |
+| `identify` | — | R.F.1 |
+| `goto` | `{ points }` | R.F.13 |
+| `return_to_base` | — | R.F.6 / auto-triggered for R.F.7 |
+| `set_geofence` | `{ min, max }` | R.F.19 |
+| `set_battery_threshold` | `{ value }` | R.F.7 |
