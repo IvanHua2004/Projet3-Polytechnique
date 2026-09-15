@@ -1,0 +1,91 @@
+:host {
+  display: contents;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.5rem 2rem;
+  border-bottom: 2px solid var(--cyan);
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.team-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85em;
+}
+
+.team-logo {
+  height: 2.75em;
+  width: auto;
+}
+
+.team-name-text {
+  font-size: 1.3em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-shadow: 0 0 16px var(--cyan-dim);
+}
+
+.status-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--green);
+}
+
+.status-dot {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0.4em var(--green);
+  animation: status-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    animation: none;
+  }
+}
+
+.tabs {
+  display: flex;
+  justify-content: center;
+  font-size: 1.3rem;
+  gap: 1em;
+  padding: 3rem 2rem 1rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.tab-btn {
+  border: 2px solid var(--border);
+  border-radius: 999px;
+  padding: 0.9em 2.5em;
+  font-size: 1em;
+  color: var(--text-muted);
+  background: transparent;
+  text-decoration: none;
+  font-weight: 600;
+  transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.tab-btn:hover {
+  border-color: var(--cyan-dim);
+  transform: translateY(-2px);
+}
+
+.tab-btn.active {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.14);
+  color: var(--cyan);
+}

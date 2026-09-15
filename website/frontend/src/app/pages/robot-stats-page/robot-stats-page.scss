@@ -1,0 +1,120 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.75rem;
+  margin-bottom: 2rem;
+  font-size: 0.95rem;
+}
+
+.summary-item strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.robots {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: 1.75rem;
+}
+
+.robot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 2rem;
+  font-size: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.robot-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+}
+
+.robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
+.robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
+.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
+.robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
+
+.robot-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 700;
+}
+
+.dot {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-online .dot { background: var(--green); }
+.status-mission .dot { background: var(--blue); }
+.status-maintenance .dot { background: var(--amber); }
+.status-offline .dot { background: var(--red); }
+
+.robot-status {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.battery {
+  margin-top: 0.2rem;
+}
+
+.battery-label {
+  margin: 0 0 0.3rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.battery-value {
+  margin: 0 0 0.4rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-online .battery-value { color: var(--green); }
+.status-mission .battery-value { color: var(--blue); }
+.status-maintenance .battery-value { color: var(--amber); }
+
+.battery-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.battery-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.status-online .battery-fill { background: var(--green); }
+.status-mission .battery-fill { background: var(--blue); }
+.status-maintenance .battery-fill { background: var(--amber); }
+.status-offline .battery-fill { background: var(--text-muted); }
+
+.mission-line {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}

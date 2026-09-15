@@ -1,0 +1,16 @@
+<header class="topbar">
+  <span class="team-name">
+    <img src="/homble-logo.webp" alt="Homble logo" class="team-logo" />
+    <span class="team-name-text">HOMBLE</span>
+  </span>
+  <span class="status">
+    Status&nbsp;:
+    <strong class="status-live"><span class="status-dot"></span>LIVE</strong>
+  </span>
+</header>
+
+<nav class="tabs">
+  @for (tab of tabs; track tab.route) {
+    <a class="tab-btn" [routerLink]="tab.route" routerLinkActive="active">{{ tab.label }}</a>
+  }
+</nav>
