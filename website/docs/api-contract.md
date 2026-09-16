@@ -19,6 +19,7 @@ All bodies are JSON unless noted.
 |---|---|
 | `IDLE` | Connected, no mission running |
 | `MOVING` | Navigating / mission in progress |
+| `IDENTIFYING` | Identifying itself |
 | `RETURNING` | Heading back to start position |
 | `ERROR` | Robot reported a fault |
 | `OFFLINE` | No recent heartbeat |
