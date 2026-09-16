@@ -34,10 +34,7 @@ def _build_single_file_tar(local_path: Path) -> bytes:
 
 
 def _ensure_daemon_running(container) -> None:
-    """Copies mission_daemon.py into the robot container and starts it if it
-    isn't already running. Safe to call on every request - cheap once the
-    module-level flag confirms it's up, since it skips the pgrep check.
-    """
+
     global _daemon_confirmed_running
     if _daemon_confirmed_running:
         return
