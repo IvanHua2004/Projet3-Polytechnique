@@ -5,7 +5,8 @@
     <!-- Include the RealSense D455 URDF macro from realsense2_description -->
     <xacro:include filename="$(find realsense2_description)/urdf/_d455.urdf.xacro"/>
 
-    <xacro:macro name="d455_camera">
+    <!-- INF3995-102 patch 4: prefix carries the per robot namespace, empty by default. -->
+    <xacro:macro name="d455_camera" params="prefix:=''">
 
         <!-- Mount the D455 on top of the trunk, in front of the velodyne lidar -->
         <xacro:sensor_d455 parent="trunk" name="d455_camera" use_nominal_extrinsics="true">
@@ -30,8 +31,8 @@
                 <always_on>1</always_on>
                 <update_rate>15</update_rate>
                 <visualize>true</visualize>
-                <topic>d455</topic>
-                <gz_frame_id>d455_camera_link</gz_frame_id>
+                <topic>${prefix}d455</topic>
+                <gz_frame_id>${prefix}d455_camera_link</gz_frame_id>
             </sensor>
         </gazebo>
 
