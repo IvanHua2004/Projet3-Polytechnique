@@ -1,1 +1,36 @@
 <app-dashboard-header />
+
+<app-page-shell title="Carte combinée de l'exploration">
+  <div class="combined-map">
+    @for (obstacle of obstacles; track obstacle.label + obstacle.x) {
+      <div class="marker obstacle" [style.left.%]="obstacle.x" [style.top.%]="obstacle.y">
+        <span class="marker-label">{{ obstacle.label }}</span>
+      </div>
+    }
+
+    @for (robot of robots; track robot.id) {
+      <a
+        class="marker robot-marker"
+        [routerLink]="['/robot-stats', robot.id]"
+        [style.left.%]="robot.position.x"
+        [style.top.%]="robot.position.y"
+      >
+        <span [class]="'marker-dot status-' + robot.status + '-bg'"></span>
+        <span class="marker-text">
+          <span class="marker-name">{{ robot.name }}</span>
+          <span class="marker-zone">{{ robot.zone }}</span>
+        </span>
+      </a>
+    }
+
+    <div class="legend">
+      <div class="legend-title">Légende</div>
+      @for (entry of legendEntries; track entry[0]) {
+        <div class="legend-item">
+          <span [class]="'legend-dot status-' + entry[0] + '-bg'"></span>
+          <span>{{ entry[1] }}</span>
+        </div>
+      }
+    </div>
+  </div>
+</app-page-shell>

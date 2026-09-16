@@ -12,9 +12,20 @@
   <div class="robots">
     @for (robot of robots; track robot.id) {
       <a [class]="'robot-card status-' + robot.status" [routerLink]="['/robot-stats', robot.id]">
-        <div class="robot-name">
-          <span class="dot"></span>
-          {{ robot.name }}
+        <div class="card-top">
+          <div class="robot-name">
+            <span class="dot"></span>
+            {{ robot.name }}
+          </div>
+          <input
+            type="checkbox"
+            class="select-checkbox"
+            [checked]="isSelected(robot.id)"
+            [disabled]="!isSelectable(robot)"
+            [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+            (click)="$event.stopPropagation()"
+            (change)="toggleSelect(robot.id)"
+          />
         </div>
         <p class="robot-status">Statut: {{ statusLabel[robot.status] }}</p>
 
@@ -29,5 +40,32 @@
         <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
       </a>
     }
+  </div>
+
+  <div class="mission-action">
+    <span class="mission-action-hint">
+      @if (selectedCount() < 2) {
+        Sélectionnez au moins 2 robots disponibles pour lancer une mission commune.
+      } @else {
+        {{ selectedCount() }} robots sélectionnés&nbsp;: {{ selectedNames().join(', ') }}
+      }
+      @switch (actionStatus()) {
+        @case ('starting') { <span class="stop-status">— démarrage…</span> }
+        @case ('moving') { <span class="stop-status stop-ok">— la mission est en cours</span> }
+        @case ('stopping') { <span class="stop-status">— arrêt en cours…</span> }
+        @case ('stopped') { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
+        @case ('error') { <span class="stop-status stop-error">— échec de la connexion au backend</span> }
+      }
+    </span>
+    <div class="mission-action-buttons">
+      <button class="start-mission-btn" [disabled]="selectedCount() < 2" (click)="startMission()">
+        Lancer la mission
+      </button>
+      @if (missionActive()) {
+        <button class="stop-mission-btn" (click)="stopMission()">
+          Terminer la mission
+        </button>
+      }
+    </div>
   </div>
 </app-page-shell>

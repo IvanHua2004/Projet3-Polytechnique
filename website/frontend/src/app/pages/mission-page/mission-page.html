@@ -13,11 +13,11 @@
         </tr>
       </thead>
       <tbody>
-        @for (mission of missions; track mission.id) {
+        @for (mission of missions(); track mission.id) {
           <tr>
             <td class="mission-id">#{{ mission.id }}</td>
             <td>{{ mission.name }}</td>
-            <td>{{ mission.robot }}</td>
+            <td>{{ mission.robots.length ? mission.robots.join(', ') : '-' }}</td>
             <td [class]="'status-' + mission.status">{{ statusLabel[mission.status] }}</td>
             <td>
               @if (mission.progress !== null) {
