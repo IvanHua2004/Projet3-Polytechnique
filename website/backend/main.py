@@ -7,6 +7,8 @@ from docker.errors import APIError, NotFound
 from flask import Flask, jsonify
 from flask_cors import CORS
 
+from socket_server import socketio
+
 ROBOT_CONTAINER_NAME = "go2_robot"
 DAEMON_LOCAL_PATH = Path(__file__).parent / "mission_daemon.py"
 DAEMON_REMOTE_DIR = "/tmp"
@@ -16,6 +18,7 @@ STOP_TRIGGER_FILE = "/tmp/mission_stop_trigger"
 
 app = Flask(__name__)
 CORS(app)
+socketio.init_app(app)
 
 docker_client = docker.from_env()
 
@@ -97,4 +100,4 @@ def stop_mission():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5050)
+    socketio.run(app, host="0.0.0.0", port=5050)
