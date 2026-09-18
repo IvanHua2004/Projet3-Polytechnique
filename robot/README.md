@@ -225,8 +225,11 @@ already starts the simulator:
 ```bash
 ros2 launch go2_bringup sim.launch.py     # simulation only
 ros2 launch go2_bringup slam.launch.py    # simulation plus live mapping
-ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
+ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml
 ```
+
+Each of those is a world plus one robot. For more than one robot you start the
+two halves yourself; see "Running more than one robot".
 
 These arguments work on all three:
 
@@ -234,7 +237,8 @@ These arguments work on all three:
 |---|---|---|
 | `rviz` | `false` on `sim`, `true` on `slam` and `nav` | Open RViz |
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
-| `world` | `default.sdf` | Path to the Gazebo world |
+| `world` | `go2_sim_world/worlds/arena.sdf` | Path to the Gazebo world |
+| `namespace` | *empty* | Put the robot under `/robot1` and so on. Empty reproduces the un-namespaced graph exactly. See "Running more than one robot" |
 | `disable_d455` | `true` | Leave out the RealSense depth camera |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
@@ -242,6 +246,18 @@ These arguments work on all three:
 Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
 unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
 takes the physics server down with it.
+
+The default world is `go2_sim_world/worlds/arena.sdf`, a bounded 12 m by 10 m
+room with three interior walls and four free-standing obstacles. The vendored
+`default.sdf` is an open 100 by 100 m ground plane with five obstacles and no
+walls; SLAM has nothing to match scans against there, AMCL cannot localise in
+the resulting map, and frontier exploration would never terminate because the
+boundary between free and unknown space never closes. It is still reachable:
+
+```bash
+ros2 launch go2_bringup sim.launch.py \
+  world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
+```
 
 ### Driving the robot
 
@@ -277,6 +293,370 @@ ros2 topic echo /odom/ground_truth --once   # has it fallen? z 0.30 up, 0.10 dow
 A `z` near 0.10 means the robot is lying on the ground, where it still twitches
 its legs and drifts slowly, which reads as nothing moving.
 
+## Navigating
+
+Nav2 was run end to end for the first time on 11 September 2026, on the arena
+world with hardware rendering at a real time factor near 0.95. Before that it had
+only been written, and `nav.launch.py` could not run at all because no map
+existed. The numbers here are the baseline to compare a later failure against.
+
+**The global planner is A\***: `nav2_smac_planner::SmacPlanner2D`, cost-aware.
+It previously ran `NavfnPlanner` with `use_astar: false`, which is Dijkstra, so
+the stack was not doing A\* at all. The old block is kept commented under its
+replacement in `nav2_params.yaml`.
+
+**Wait for the robot to settle before sending anything.** CHAMP needs about ten
+seconds after the controllers activate. Driving before it has settled puts the
+robot on its back, and every symptom after that points somewhere other than the
+cause.
+
+```bash
+ros2 control list_controllers    # both "active" first
+ros2 topic echo /odom/ground_truth --once --field pose.pose.position
+#   z ~0.24 standing,  z ~0.10 on its back
+```
+
+Then send a goal. Prefer this over the RViz click while debugging: it prints the
+result and the error code instead of leaving you to guess.
+
+```bash
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  "{pose: {header: {frame_id: map}, pose: {position: {x: 3.0, y: 0.0, z: 0.0}, \
+   orientation: {w: 1.0}}}}" --feedback
+```
+
+Goals worth trying in the arena, all with at least 0.7 m of clearance:
+
+| Target | What it exercises |
+|---|---|
+| `(3.0, 0.0)` | a straight line, the easy case |
+| `(-1.0, 3.5)` | the opening into the north-west room |
+| `(-5.0, 4.0)` | **going around `wall_inner_3`**, the real A\* test |
+| `(0.0, -3.5)` | a crossing to the south |
+
+### Watching it work
+
+```bash
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz \
+      --ros-args -p use_sim_time:=true
+```
+
+Fixed Frame `map`, then add these displays:
+
+| Display | Topic | Shows |
+|---|---|---|
+| Map | `/map` | the SLAM map, growing live |
+| Map | `/global_costmap/costmap` | the *inflated* map, what the planner may use |
+| LaserScan | `/scan` | live lidar hits, the flattened 2D scan |
+| Path | `/plan` | the A\* route |
+| TF | | `map` -> `odom` -> `base_footprint` |
+| PointCloud2 | `/velodyne_points/points` | the raw 3D lidar cloud, 8.6 Hz |
+| MarkerArray | `/trajectories` | MPPI's candidate trajectories, 5 Hz |
+| MarkerArray | `/slam_toolbox/graph_visualization` | the SLAM pose graph, 0.5 Hz |
+
+Showing `/map` and `/global_costmap/costmap` together is the single most useful
+view: it is the difference between what the robot knows and where the planner
+will let it go.
+
+The last two rows make the theory visible. `/trajectories` is the bundle of
+candidate paths MPPI samples and scores every cycle, which is why the robot
+sometimes commits to a curve that looks wrong at first. The pose graph is the
+structure described under "How slam_toolbox actually builds it": watch it snap
+into a new shape when a loop closure fires. Both are silent unless something is
+running, which is normal and not a symptom.
+
+`/local_costmap/voxel_grid` does publish a genuine 3D voxel grid at 5 Hz, but
+Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
+and the viewer is not.
+
+### Checking it is healthy
+
+Run these in order. The first one that is wrong tells you where to stop looking,
+because everything downstream of a broken stage lies.
+
+```bash
+ros2 topic echo /odom/ground_truth --once --field pose.pose.position  # 1. upright?
+ros2 topic hz /clock                      # 2. ~950 Hz, 1 ms steps
+ros2 control list_controllers             # 2. both active
+ros2 topic hz /scan                       # 3. ~10 Hz
+ros2 topic echo /scan --once --full-length | head -3   # 3. not all .inf
+ros2 run tf2_ros tf2_echo map base_footprint           # 4. give it 2-3 s
+
+# 5. every server must be "active".
+#    map_server and amcl only exist on the nav.launch.py path; under
+#    slam.launch.py they are absent and the call would hang forever waiting
+#    for a service that will never appear, hence the timeout.
+for n in map_server amcl planner_server controller_server bt_navigator \
+         behavior_server velocity_smoother collision_monitor; do
+  printf "%-20s " $n
+  s=$(timeout 5 ros2 service call /$n/get_state lifecycle_msgs/srv/GetState \
+        2>/dev/null | grep -o "label=.[a-z]*." | tail -1)
+  echo "${s:-absent}"
+done
+
+# 6. the velocity chain, WHILE a goal is running.
+#    ros2 topic hz takes one topic at a time, so measure them in parallel:
+#    done in sequence, the goal finishes before the last one is sampled and
+#    you get a false "no messages".
+for t in /plan /cmd_vel_nav /cmd_vel_smoothed /cmd_vel; do
+  ( r=$(timeout 8 ros2 topic hz $t 2>&1 | grep -m1 "average rate" \
+        || echo "SILENT")
+    printf "%-20s %s\n" "$t" "$r" ) &
+done
+wait
+ros2 topic echo /cmd_vel --once           # non-zero while moving
+ros2 topic echo /plan --once | head -5    # /plan is only 1 Hz, see below
+```
+
+Expected rates:
+
+| Topic | Rate | Meaning |
+|---|---|---|
+| `/scan` | ~10 Hz, ~98% of bins finite | the converter feeds SLAM and the costmaps |
+| `/plan` | 1 Hz | `planner_server` is producing a path |
+| `/cmd_vel_nav` | 10 Hz | `controller_server`, matches `controller_frequency` |
+| `/cmd_vel_smoothed` | 20 Hz | `velocity_smoother` |
+| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, what CHAMP consumes |
+
+Two traps in that table.
+
+A fresh `tf2_echo` prints "unconnected trees" for a couple of seconds while its
+buffer fills. That is not a fault, it is a cold TF listener.
+
+`/plan` at 1 Hz is too slow for an eight second `hz` window to be reliable; it
+reports `SILENT` often enough to mislead you. Confirm it with
+`ros2 topic echo /plan --once` instead, which either prints a path or does not.
+
+And the whole chain is **silent unless a goal is active**: with nothing running,
+`/cmd_vel_smoothed` and `/cmd_vel` publish nothing at all, which is correct, not
+a symptom. During a goal they run at 20 Hz *whether or not the robot is actually
+moving*, because the smoother publishes zeros too. So the rate alone tells you
+nothing either way. 20 Hz of zeros during an active goal is the signature of
+"Nav2 thinks it is driving and the robot is not", which is a different bug from
+silence.
+
+### When a goal fails
+
+The action result gives you a number and nothing else:
+
+| Code | Name | What it really means |
+|---|---|---|
+| `205` | `START_OCCUPIED` | the robot's own cell is lethal or inscribed, often a costmap just cleared by a recovery and not yet repopulated |
+| `206` | `GOAL_OCCUPIED` | your goal is within 0.35 m of an obstacle |
+| `208` | `NO_VALID_PATH` | no route, typically speckle in the map |
+
+```bash
+ros2 interface show nav2_msgs/action/ComputePathToPose    # the full list
+```
+
+**The comparison that settles it.** Read `/map` and `/global_costmap/costmap` at
+the same cell, in RViz or from a script:
+
+- map `0` (free) but costmap `99` — that is **inflation**, so there is an
+  occupied cell within 0.35 m. Hunt for speckle, not for a planner bug.
+- map `0` but costmap `-1` (unknown) — a recovery just cleared the costmap and
+  the static layer has not caught up. Wait two seconds.
+
+### What was measured
+
+- `slam.launch.py`, four goals in sequence: all reached, final position error
+  against ground truth 0.12 m to 0.22 m, body tilt peaking at 8.8 degrees, no
+  falls.
+- `nav.launch.py`, three goals: all reached, but error against ground truth grows
+  to 0.40 m to 0.74 m. Nav2 believes it is inside its own 0.25 m tolerance in the
+  map frame, so roughly 0.3 to 0.5 m of that is AMCL localisation error. Worth
+  remembering for R.F.6, which allows 1 m on the physical robot.
+- Not yet 100% over long runs. A ten-goal tour aimed deliberately at corners and
+  near-wall positions reached seven. Goals in open floor are reliable; goals
+  tucked into corners are not. That is why exploration should pick frontier
+  centroids in open space rather than points hard against a wall.
+
+### Settings that navigation depends on, and why
+
+Four values are set the way they are for reasons that are not obvious from the
+value alone. Changing any of them back will break navigation in a way that does
+not point at the setting.
+
+**`yaw_goal_tolerance: 3.15`**, in `general_goal_checker`. Anything at or above
+pi accepts any final heading, which is what R.F.6 asks for in so many words. At
+the Nav2 default of 0.25 rad the robot reaches a goal to within 0.15 m, cannot
+settle the last few degrees of heading, and turns on the spot until the action
+times out, then stays wedged for every goal sent afterwards.
+
+**`set_initial_pose: true`** with `initial_pose` at the origin, in `amcl`.
+Without it `nav.launch.py` cannot finish starting. AMCL will not publish
+`map`->`odom` until it has a pose, the global costmap runs in the map frame and
+blocks activating while that transform is missing, and the lifecycle manager
+gives `planner_server` 60 s before aborting the whole bringup. Setting the pose
+from RViz afterwards does not help, because bringup has already failed.
+
+**`min_height: 0.30`** in `pointcloud_to_laserscan.yaml`. Standing still the
+transform is excellent, 0.16 degrees of real body tilt against 0.22 in TF.
+Trotting, the body reaches 7 degrees at about 4 Hz, and the transform used to
+project the cloud carries a 0.045 s offset, so it is out of phase with the real
+attitude. Ground returns then land above z=0. Because the converter keeps the
+*minimum* range in each output bin, one leaked ground point at 2 m overwrites
+the real wall at 5 m, and the SLAM map fills with isolated occupied cells on open
+floor. Nav2 inflates each one into a 0.35 m disc of untraversable cost, which is
+how you end up with the planner reporting no valid path from the middle of an
+empty room.
+
+**Velocity limits below the gait ceiling.** MPPI and the velocity smoother are
+set to 0.2, 0.15 and 0.35, roughly two thirds of what `gait.yaml` allows, with
+accelerations halved. Driving at the ceiling, especially with strafe and yaw
+applied together, puts the robot on its back. That is worth knowing not because
+falling is dramatic but because of what it does to the diagnosis: a robot on its
+back points the Velodyne at the sky, so `/scan` goes to nonsense and every
+downstream symptom points somewhere other than the cause.
+
+## Running more than one robot
+
+`sim.launch.py` is a world plus one robot. Those are separate launch files
+underneath, because the world is a singleton: one physics server, and exactly one
+publisher on `/clock`. Bridge the clock per robot and two bridges fight over
+simulation time, which reads as a simulator running at half speed.
+
+```bash
+ros2 launch go2_bringup world.launch.py
+ros2 launch go2_bringup robot.launch.py namespace:=robot1
+ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.5
+```
+
+With `namespace:=robot1`, everything the robot owns moves under `/robot1/`:
+topics, the Gazebo topics behind them, TF frames, and the controller manager.
+
+| | |
+|---|---|
+| ROS topics | `/robot1/cmd_vel`, `/robot1/velodyne_points/points`, … |
+| Gazebo topics | the same strings, set from the xacro |
+| TF frames | `robot1/base_link`, `robot1/odom`, … |
+| Controllers | `/robot1/controller_manager` |
+
+`map`, `/clock`, `/tf` and `/tf_static` stay global on purpose. TF in particular:
+`tf2_ros` publishes on the absolute `/tf`, so a namespace does not split it, and
+one tree with prefixed frames is what we want — Nav2 and RViz can then see every
+robot at once. Two robots produce one tree rooted at `map` with a branch each.
+
+**The default is no namespace**, and that is deliberate: `namespace:=""`
+reproduces the un-namespaced graph exactly, so `slam.launch.py` and
+`nav.launch.py` keep working while `go2_nav` has not been namespaced yet.
+
+Gazebo refuses two models with the same name. `robot_name` follows the namespace
+unless you set it, so the commands above already give each robot its own.
+
+### Driving them independently
+
+Each robot listens on its own `/robotN/cmd_vel`, which is the whole point.
+
+```bash
+# one terminal per robot
+ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+  --ros-args -r cmd_vel:=/robot1/cmd_vel
+```
+
+Teleop reads raw keypresses and only sends while **its** window has focus, so
+two of them let you drive each robot in turn, not both at once. Slow down before
+driving, for the reason given under "Driving the robot".
+
+For genuinely simultaneous motion, publish directly:
+
+```bash
+ros2 topic pub -r 10 /robot1/cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: 0.15}}" &
+ros2 topic pub -r 10 /robot2/cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: -0.10}, angular: {z: 0.2}}" &
+```
+
+The Go2 is omnidirectional, so three fields matter. The ceilings are the gait
+limits from `gait.yaml`, which CHAMP clamps to anyway:
+
+| Field | Motion | Gait ceiling |
+|---|---|---|
+| `linear.x` | forward and back | 0.3 m/s |
+| `linear.y` | strafe | 0.25 m/s |
+| `angular.z` | turn on the spot | 0.5 rad/s |
+
+Sending each robot its own Nav2 goal would be the real answer, but `go2_nav` is
+not namespaced yet, so `slam.launch.py` and `nav.launch.py` still address a
+single un-namespaced robot.
+
+### Checking the isolation is real
+
+Namespacing fails quietly rather than loudly, so check it rather than assume it.
+
+```bash
+# nothing should leak out of a namespace, beyond the deliberately global names
+ros2 topic list | grep -vE '^/(robot[0-9]+/|clock|tf|tf_static|parameter_events|rosout|diagnostics)'
+
+# each robot needs its own Gazebo topics, not just its own ROS topics
+gz topic -l | grep -E 'imu|velodyne|foot_contacts'
+
+# sensor frame ids must match the TF frames, not the bare link names
+ros2 topic echo /robot1/velodyne_points/points --once --field header
+ros2 run tf2_tools view_frames          # one tree, one branch per robot
+
+ros2 control list_controllers -c /robot1/controller_manager
+```
+
+Then the one that actually matters, because it is the failure everything else
+only hints at: **drive one robot and watch the other.**
+
+```bash
+ros2 topic pub -r 10 /robot1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.15}}"
+ros2 topic echo /robot2/cmd_vel                       # must stay silent
+ros2 topic echo /robot2/odom/ground_truth --once      # must not move
+```
+
+Measured on 16 September 2026: robot1 covered 1.26 m while robot2 moved 0.08 mm,
+which is numerical noise, and `/robot2/cmd_vel` never carried a message.
+
+### Why this took a patch to the description
+
+Namespacing the ROS side alone is not enough, and the failure is quiet rather
+than loud: both robots would still publish to the same Gazebo topics, and they
+would simply move together.
+
+The Gazebo topic names and the `gz_frame_id` values are baked into the xacro —
+eleven topics across four files. Two robots spawned from one description
+therefore shared `imu/data`, `velodyne_points`, the four foot contact sensors and
+the rest. Patch 4 threads a `namespace` argument through the description so each
+robot gets its own.
+
+`gz_frame_id` matters just as much and is easier to miss. `robot_state_publisher`
+has a `frame_prefix` parameter that turns URDF link `velodyne` into TF frame
+`robot1/velodyne`, but Gazebo stamps the bridged sensor message independently. Get
+one and not the other and the cloud arrives in a frame TF never heard of, so no
+sensor transform resolves and the symptom appears in SLAM rather than anywhere
+near the cause. Link and joint names themselves stay unprefixed: Gazebo already
+scopes those by model name.
+
+### Parameter files and the namespace trap
+
+A parameter file keyed by a bare node name does **not** apply to that node inside
+a namespace. `controller_manager:` matches `/controller_manager` and nothing
+else; under `/robot1` the file is silently ignored in full.
+
+This bit two vendored files. The EKF configs were the worse case: under a
+namespace `footprint_to_odom_ekf` came up with `odom0` and `imu0` unset,
+`frequency` back at the 30 Hz default and `two_d_mode` false, so it published
+nothing at all while `odom/raw` fed it at 50 Hz. Nothing in the logs says "your
+parameter file did not match".
+
+All six parameter files on this path now use the `/**/` wildcard, which matches
+both the bare and the namespaced node:
+
+```yaml
+/**/controller_manager:      # not  controller_manager:
+  ros__parameters:
+```
+
+`gait.yaml`, `joints.yaml` and `links.yaml` already used `/**:`. `ros_control.yaml`
+and the two `champ_base/config/ekf/*.yaml` did not, and now do. Frame *names*
+inside the EKF files cannot be wildcarded, so `robot.launch.py` overrides those
+three per robot rather than duplicating the files.
+
+If you add a parameter file, key it with `/**/` from the start.
+
 ## Development
 
 ### Folder structure
@@ -291,10 +671,10 @@ robot/
 └── ws/                          the colcon workspace
     ├── src/                     the only place you hand-edit
     │   ├── unitree_go2_ros2/    vendored upstream, do not modify
-    │   ├── go2_bringup/         top level launch files
+    │   ├── go2_bringup/         top level launch files: world, robot, sim,
+    │   │                        slam, nav
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration
-    │   ├── go2_autonomy/        exploration and obstacle avoidance, not written yet
-    │   └── go2_sim_world/       random world generation, not written yet
+    │   └── go2_msgs/            robot state message and mission services
     ├── build/                   generated by colcon
     ├── install/                 generated by colcon
     └── log/                     generated by colcon
@@ -314,8 +694,7 @@ services and actions, never by including each other's headers.
 | `unitree_go2_ros2` | robot description, CHAMP gait controller, Gazebo bringup | vendored, read only |
 | `go2_bringup` | top level launch files, the single entry point | exists |
 | `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps | exists |
-| `go2_autonomy` | exploration, frontier selection, obstacle avoidance | to write |
-| `go2_sim_world` | random world generation | to write |
+| `go2_msgs` | `RobotState` message and mission control services | exists |
 
 `go2_bringup` is the single command that ties everything together, which is
 what satisfies R.C.2. When you add a package, it gets composed in there rather
@@ -363,6 +742,24 @@ go2_autonomy/
 The `include/go2_autonomy/` nesting is not optional. It means other packages
 include your header as `#include "go2_autonomy/explorer.hpp"`, which is what
 makes the include unambiguous once several packages are on the path.
+
+Interface packages have a smaller layout because they generate ROS 2 types
+instead of compiling nodes:
+
+```
+go2_msgs/
+├── package.xml            interface and build dependencies
+├── CMakeLists.txt         rosidl interface generation
+├── msg/
+│   └── RobotState.msg     robot state and state constants
+└── srv/
+  ├── SelfIdentify.srv
+  ├── StartMission.srv
+  └── StopMission.srv
+```
+
+`go2_msgs` uses `rosidl_default_generators`, and its interfaces can be checked
+after building with `ros2 interface show go2_msgs/msg/RobotState`.
 
 Anything a launch file or another package needs at runtime has to be installed
 by `CMakeLists.txt`. A common first mistake is adding a `config/` or `launch/`
@@ -469,63 +866,114 @@ max_linear_velocity     parameter
 Header guards use `#pragma once`. Include your own package's headers with
 quotes and everything else with angle brackets.
 
-### Linting
+### Running the linters and the tests
 
-`ros2 pkg create` adds `ament_lint_auto` and `ament_lint_common` as test
-dependencies and writes this block into your `CMakeLists.txt`:
+Both from inside the container. `colcon test` runs whatever each package wires
+up, which today is the linters:
+
+```bash
+cd /home/ws
+colcon build                  # test targets are created at build time
+colcon test
+colcon test-result --verbose  # colcon test only says pass or fail; this says why
+```
+
+Expect `36 tests, 0 errors, 0 failures`. To work on one package:
+
+```bash
+colcon test --packages-select go2_bringup
+```
+
+For faster feedback, run a linter on its own. These take a package directory and
+need no build:
+
+```bash
+cd /home/ws/src
+ament_flake8 go2_bringup --config ament_flake8.ini   # Python
+ament_pep257 go2_bringup --add-ignore D213           # docstrings
+ament_lint_cmake go2_bringup                         # CMakeLists.txt
+ament_xmllint go2_bringup                            # package.xml
+```
+
+The two arguments are not optional. Without them you get 461 failures that are
+not problems; see "What we lint, and the two exceptions" below.
+
+Once a package holds C++, two more apply, and the first can fix its own findings:
+
+```bash
+ament_uncrustify src/go2_autonomy              # report
+ament_uncrustify --reformat src/go2_autonomy   # rewrite in place
+ament_cpplint src/go2_autonomy
+```
+
+`ament_uncrustify` exits non-zero with `No files found` on a package with no C++.
+That is not a failure, and it is why the `CMakeLists.txt` blocks below do not
+call it yet.
+
+### What we lint, and the two exceptions
+
+Every package of ours calls four linters explicitly, rather than going through
+`ament_lint_auto`. `ament_lint_auto` cannot pass an argument to a linter, and two
+of ours need one:
 
 ```cmake
 if(BUILD_TESTING)
-  find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  set(ament_cmake_cpplint_FOUND TRUE)
-  ament_lint_auto_find_test_dependencies()
+  find_package(ament_cmake_flake8 REQUIRED)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_pep257 REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+
+  ament_flake8(CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../ament_flake8.ini")
+  ament_pep257(--add-ignore D213)
+  ament_lint_cmake()
+  ament_xmllint()
 endif()
 ```
 
-Those two `set` lines do the opposite of what they look like.
-`set(<linter>_FOUND TRUE)` tells ament the linter is already satisfied, which
-skips it. So a new package runs uncrustify, cppcheck, lint_cmake and xmllint,
-but not cpplint and not the copyright check.
+with the matching `<test_depend>` entries in `package.xml`. Copy that block into
+any package you create.
 
-Delete the `ament_cmake_cpplint_FOUND` line in every package you create. Its own
-comment says cpplint only works in a git repo, and we are one, so the reason for
-skipping does not apply to us. cpplint is what checks include order and header
-guards.
+**`Q000`, in `src/ament_flake8.ini`.** ament enables flake8-quotes, which prefers
+single quotes; this repository has used double quotes since before the linter
+existed. Enforcing it would reformat every string in every launch file for no
+behavioural gain — 461 failures, all of them that one rule. The file is a copy of
+ament's own default with that single code added, so it stays the recognised
+convention rather than a house style.
 
-Doing that commits you to copyright headers, whether or not you also enable the
-copyright linter, because cpplint has its own `legal/copyright` rule. Every
-`.hpp` and `.cpp` needs a first line like:
+**`D213`, passed to pep257.** `D212` and `D213` are mutually exclusive rules
+about where a multi-line docstring summary starts. ament already ignores `D212`,
+so ignoring `D213` as well would leave neither enforced. We keep the summary on
+the first line, which is what `D212` describes.
 
-```cpp
-// Copyright 2026 INF3995-102
-```
-
-Without it you get three `No copyright message found` failures per file and a
-red build, which is confusing when you never turned the copyright linter on.
-Leave the `ament_cmake_copyright_FOUND` line alone; cpplint already covers it.
-
-You do not have to fix formatting by hand. This rewrites the files in place:
-
-```bash
-ament_uncrustify --reformat src/go2_autonomy
-```
-
-Run the linters on their own for fast feedback, rather than a full `colcon test`
-cycle:
-
-```bash
-ament_uncrustify src/go2_autonomy
-ament_cpplint src/go2_autonomy
-```
+Nothing else is suppressed. When the linter fails, it has found something.
 
 None of these check naming. Uncrustify does whitespace, braces and line width;
 cpplint does includes and header guards. Neither will flag a `CamelCase()`
 method. Naming is enforced at code review.
 
+Turning `ament_cpplint` on later commits you to copyright headers, because it
+carries its own `legal/copyright` rule. Every `.hpp` and `.cpp` would then need a
+first line like:
+
+```cpp
+// Copyright 2026 INF3995-102
+```
+
+Without it you get three `No copyright message found` failures per file and a red
+build, which is confusing when you never enabled a copyright linter.
+
 ### Unit tests
+
+There are none yet, and that is on purpose: no package of ours holds C++ so far.
+`go2_bringup`, `go2_nav` and `go2_sim_world` are launch files, YAML and SDF, and
+`go2_msgs` is message definitions. None of that is meaningfully unit testable, so
+`colcon test` currently runs the linters and nothing else.
+
+The first real target is the frontier explorer, which is deliberately designed as
+a plain C++ class so it can be tested without a running ROS graph. R.Q.2 is
+evaluated at the CDR, not the PDR, and it accepts a written manual procedure where
+automated testing is unreasonable — locomotion being its own example. Most of the
+robot side falls there; the algorithms do not.
 
 gtest is not wired in by `ros2 pkg create`. A package that wants tests adds
 `<test_depend>ament_cmake_gtest</test_depend>` to `package.xml` and this to the
@@ -589,6 +1037,81 @@ otherwise return-to-base and obstacle avoidance have nothing to run on. Later it
 becomes the reference: map a world by hand, then check whether an autonomous run
 produces something comparable.
 
+### How slam_toolbox actually builds it
+
+SLAM is a chicken-and-egg problem: you need a pose to place a measurement on a
+map, and you need a map to work out a pose. Odometry alone will not do, because
+it drifts. Ours drifts badly: the EKF counted 2.85 m over a stretch the robot
+really walked 4.26 m, a 33% shortfall, because a trotting gait slips.
+
+slam_toolbox solves both at once with two pieces.
+
+**Scan matching**, which is the localisation half. Odometry gives a starting
+guess, then the matcher tries poses around it and keeps the one that makes the
+current scan line up best with what is already known. It is brute force over a
+window, not gradient descent:
+
+```yaml
+correlation_search_space_dimension: 0.5     # a 0.5 m window, so +/- 0.25 m
+correlation_search_space_resolution: 0.01   # 1 cm steps
+```
+
+That window is a hard limit worth understanding. If odometry is wrong by more
+than 0.25 m between two processed scans, the correct answer is outside the search
+and the match fails silently. With `minimum_travel_distance: 0.3` (of *odometry*,
+so about 0.45 m of real travel) our 33% error accumulates about 0.15 m per
+segment, leaving only 0.10 m of margin. That is why the map degrades on long fast
+runs, and lowering `minimum_travel_distance` to 0.15 is the first lever to pull.
+
+**A pose graph**, which is the mapping half. Every processed scan becomes a node
+holding a pose and that scan; edges hold the measured movement between nodes plus
+its uncertainty. A Ceres solver finds the set of poses that best satisfies every
+edge at once.
+
+The payoff is **loop closure**. Drive a lap and come back: odometry says you are
+1.5 m from where you started, but the lidar sees the same place. slam_toolbox
+adds an edge between the first and last node, re-runs the solver, and the error
+is spread back over the whole lap instead of piling up at the end. In RViz you
+see the walls jump and straighten. The thresholds are deliberately strict,
+because a false loop closure folds the map in half and is unrecoverable:
+
+```yaml
+do_loop_closing: true
+loop_search_maximum_distance: 3.0       # only look for loops within 3 m
+loop_match_minimum_chain_size: 10       # ten consistent scans, not one
+loop_match_minimum_response_fine: 0.45  # 45% agreement minimum
+```
+
+**The occupancy grid is a by-product**, rebuilt from the graph every
+`map_update_interval` (2.0 s here, so `/map` publishes at 0.5 Hz). For each node,
+every lidar ray is traced: cells along the way become free, the hit cell becomes
+occupied, cells never crossed stay unknown. Two consequences we hit for real:
+
+- an `inf` ray *clears* everything along its length, which is why the scan
+  aliasing bug erased obstacles its neighbours had just marked;
+- a bad scan stays in the graph, so its speckle reappears at every rebuild. It
+  does not fade.
+
+**Why `map` -> `odom` exists.** slam_toolbox never corrects odometry directly. It
+lets `odom` -> `base_footprint` drift freely, because local controllers need that
+edge smooth and continuous, and publishes the accumulated error as `map` ->
+`odom`, which is free to jump on every loop closure. Measured at one instant:
+
+| Transform | y | Published by |
+|---|---|---|
+| `odom` -> `base_footprint` | -2.85 m | the EKF, drifting |
+| `map` -> `odom` | -1.32 m | slam_toolbox, the correction |
+| `map` -> `base_footprint` | -4.15 m | the sum, the real pose |
+| Gazebo ground truth | -4.26 m | |
+
+This is also why the simulator's own static `map` -> `odom` publisher has to be
+switched off: two publishers on one edge make the tree flicker.
+
+**AMCL is the other half of the pair.** It is a particle filter, 500 to 2000 pose
+hypotheses scored against a map it cannot build, so it needs one. That is exactly
+why it refuses to publish `map` -> `odom` without an initial pose: with no
+starting point the particles are scattered and their mean is meaningless.
+
 ### How
 
 Start the mapping stack, drive around with teleop until the map in RViz looks
@@ -606,15 +1129,47 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map
 ```
 
-That writes `my_map.pgm` and `my_map.yaml`. Commit both. You can then navigate
-on it:
+That writes `my_map.pgm` and `my_map.yaml`. Commit both, then rebuild `go2_nav`
+so the new files are installed, and navigate on it:
 
 ```bash
+colcon build --packages-select go2_nav
 ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
 ```
 
-Set the initial pose in RViz with the "2D Pose Estimate" tool before giving a
-goal. AMCL does not know where the robot is until you do.
+`arena.yaml` is already committed, recorded on the default world, so you do not
+have to do any of this to try navigation. Redo it when the world changes.
+
+AMCL is seeded at the spawn pose by `set_initial_pose` in `nav2_params.yaml`, so
+you can send a goal straight away. Use RViz's "2D Pose Estimate" only to correct
+it, not to start it. See "Settings that navigation depends on, and why" for what
+happens without that parameter.
+
+**Two traps when saving.** The `colcon build` above is not optional:
+`--symlink-install` links the files that existed when the package was last built,
+so a map written afterwards sits in `src/` and is invisible to
+`$(find-pkg-share go2_nav)`. Passing a path relative to `/home/ws`, as above,
+works either way. And check the `image:` field in the saved `.yaml` is the bare
+filename, not an absolute container path, or the map breaks on every other
+machine.
+
+### Looking at a saved map
+
+```bash
+eog robot/ws/src/go2_nav/maps/arena.pgm     # on the host, any viewer will do
+```
+
+White is free, black occupied, mid-grey unknown. Judging a map is a visual
+comparison against the world it was recorded in, which is all R.F.8 asks for.
+Two things to look for, both of which are normal:
+
+- **Occlusion shadows.** Grey wedges trailing away from pillars and corners, on
+  the far side from wherever the robot stood. No ray ever crossed them, so they
+  stay unknown.
+- **Unvisited regions.** `arena.pgm` as committed still has the south-west pocket
+  and part of the north-east room unknown, because the run that produced it never
+  went there. A map only fills in where the robot has actually been, which is the
+  whole point of R.F.4.
 
 ## Rendering and performance
 
@@ -655,9 +1210,10 @@ failed to make progress when nothing is actually misconfigured.
 Three couplings to know about before debugging anything. Two of them have
 already caused real failures.
 
-The transform tree is `map` to `odom` to `base_footprint` to `base_link`.
-`odom` to `base_footprint` comes from two `robot_localization` EKF nodes in the
-vendored launch file. `map` to `odom` is owned by slam_toolbox while mapping and
+The transform tree is `map` to `odom` to `base_footprint` to `base_link`, or
+`map` to `robot1/odom` and so on once a namespace is in play. `odom` to
+`base_footprint` comes from two `robot_localization` EKF nodes started by
+`robot.launch.py`. `map` to `odom` is owned by slam_toolbox while mapping and
 by AMCL while navigating, so the simulator's own static publisher for that edge
 has to be switched off. `slam.launch.py` and `nav.launch.py` do that by passing
 `publish_map_odom_tf:=false`. If you write a launch file that starts the
@@ -675,7 +1231,9 @@ Velocity commands reach the robot as
 `controller_server` to `/cmd_vel_nav` to `velocity_smoother` to
 `/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel`, which CHAMP
 subscribes to. Every link in that chain has to be configured or the robot sits
-still while Nav2 reports a perfectly good plan.
+still while Nav2 reports a perfectly good plan. Under a namespace every one of
+those is prefixed, `/robot1/cmd_vel` and so on, and the remap that feeds CHAMP
+is relative for exactly that reason.
 
 ## Vendored code
 
@@ -684,7 +1242,7 @@ https://github.com/khaledgabr77/unitree_go2_ros2 at commit
 `55ff151632a0220bf3ae0c0772392615d86da7a8`. It provides the Go2 description, the
 CHAMP controller and the Gazebo bringup. Treat it as read only.
 
-We carry three local changes against it, each marked with an `INF3995-102 patch`
+We carry four local changes against it, each marked with an `INF3995-102 patch`
 comment:
 
 1. `unitree_go2_sim/package.xml` declared a dependency on `unitree_applications`,
@@ -697,8 +1255,19 @@ comment:
 3. The same file declared a `gui` argument but never used it, so Gazebo always
    started its window and there was no way to run headless. The argument is now
    wired up, and `gui:=false` runs the physics server on its own.
+4. Namespace plumbing, so more than one robot can exist at once. This one spans
+   several files and is described under "Running more than one robot" below.
+   In short: the description gained a `namespace` argument that prefixes every
+   Gazebo topic and every `gz_frame_id`, and four parameter files moved to the
+   `/**/` node-name wildcard so they still apply to a namespaced node.
 
-If you update the vendored copy, reapply all three and update the commit above.
+Patches 2 and 3 are both in `unitree_go2_sim/launch/unitree_go2_launch.py`,
+which we no longer launch: `go2_bringup` has its own `world.launch.py` and
+`robot.launch.py`. The vendored file still works standalone and is worth keeping
+as a reference, but those two patches can be dropped at the next vendor update
+if nobody is using it.
+
+If you update the vendored copy, reapply all four and update the commit above.
 
 ## Troubleshooting
 
@@ -719,9 +1288,25 @@ If you update the vendored copy, reapply all three and update the commit above.
 | Builds for you, fails on a clean checkout | A dependency is missing from `package.xml` or `find_package` |
 | Confusing CMake errors after a refactor | `rm -rf build install log` and rebuild |
 | `colcon test` says failed but not why | Run `colcon test-result --verbose` |
-| `ros2 control list_controllers` is empty or inactive | Gazebo started too slowly. Raise the `TimerAction` periods in `unitree_go2_launch.py` |
+| `ros2 control list_controllers` is empty or inactive | Gazebo started too slowly. Raise the `TimerAction` periods in `go2_bringup/launch/robot.launch.py`. Under a namespace, point the check at the right manager: `-c /robot1/controller_manager` |
 | The robot collapses instead of standing | The effort controller did not activate. Same fix as above |
 | Nav2 reports a valid path but the robot does not move | Something in the `cmd_vel` chain above is misconfigured. Check each topic with `ros2 topic hz` |
+| `nav.launch.py` aborts with "Failed to bring up all requested nodes" and AMCL repeats "Please set the initial pose" | AMCL has no pose, so nothing publishes `map`->`odom` and the global costmap cannot activate. Confirm `set_initial_pose: true` is in the `amcl` section of `nav2_params.yaml` |
+| Goal returns `error_code 208` (`NO_VALID_PATH`) from the middle of an open room | Isolated occupied cells in the SLAM map, each inflated into a 0.35 m disc. Check `min_height` in `pointcloud_to_laserscan.yaml` is 0.30, not 0.10 |
+| Goal returns `error_code 205` (`START_OCCUPIED`) and repeats forever | The robot is in inflated space, or a recovery has just cleared the global costmap and the static layer has not repopulated it yet. Compare `/map` against `/global_costmap/costmap` at the robot's cell before blaming the planner |
+| Robot reaches the goal position but the action never succeeds, then ignores every goal afterwards | The goal checker is still gating on heading. `yaw_goal_tolerance` must be >= pi |
+| Robot falls over seconds after the first goal | It was driven before CHAMP had settled into a stable stand. Wait until `/odom/ground_truth` shows z ~0.24 and tilt under 5 degrees for a few seconds |
+| Robot navigates for a while, then everything downstream goes strange at once | Check it is not on its back: `ros2 topic echo /odom/ground_truth --once`. Upside down, the Velodyne sees sky and floor, so `/scan`, the map and the planner all fail together and none of them is the cause |
+| A freshly saved map is "not found" through `$(find-pkg-share go2_nav)` | `--symlink-install` only links files that existed at build time. Run `colcon build --packages-select go2_nav` |
+| `pgrep -c -f "gz sim"` reports processes but nothing is running | Zombies left by a previous launch. `ps -eo pid,stat,comm` shows them as `Z`. Fixed by `init: true` in `docker-compose.yml`, which needs the container recreated to take effect |
+| `docker compose stop` or `restart` says "permission denied" | Snap Docker's AppArmor profile went stale, usually after a kernel change. `sudo snap restart docker` reloads it and fixes it outright. See the note below the table |
+| A package stops configuring with `Could not find a package configuration file provided by "ament_cmake_flake8"` | The image lost a linter. They are installed by name in the Dockerfile precisely so this does not happen; rebuild the image rather than editing the CMakeLists |
+| A node in a namespace behaves as if its parameter file were empty | A bare node-name key does not match a namespaced node. Check the file starts with `/**/`, and confirm with `ros2 param get /robot1/<node> <param>` |
+| `/robot1/odom` is silent while `/robot1/odom/raw` publishes | The EKF got none of its parameters, so it has no inputs. Same wildcard cause as the row above |
+| Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /robot2/cmd_vel` while driving robot1 |
+| Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /robot1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
+| Two robots, one sensor stream | A Gazebo topic in the xacro is missing its prefix. `gz topic -l` shows the real names; each robot must have its own |
+| The second robot never spawns | Gazebo refuses a duplicate model name. `robot_name` follows the namespace, so give the two robots different namespaces |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
 | slam_toolbox never produces a map | Check `/scan` is publishing. If empty, the converter is not seeing `/velodyne_points/points` |
 | `/scan` publishes but every range is `inf` | The height band in `pointcloud_to_laserscan.yaml` is wrong for your world |
@@ -747,3 +1332,43 @@ nodes across containers or machines, this needs revisiting.
 
 If the defaul render engine is slow, you can try ogre engine (work better on pc with no GPU)
 `export GZ_SIM_RENDER_ENGINE=ogre` and launch the simulation `ros2 launch go2_bringup sim.launch.py`
+
+### A note on snap Docker and "permission denied"
+
+If Docker came from the snap, `docker compose stop`, `restart` and `down` can
+start failing with:
+
+```
+Error response from daemon: Cannot restart container <id>: permission denied
+```
+
+Confusingly, `docker compose up -d` still works. The daemon is not allowed to
+signal the container's processes, because the snap's AppArmor profile no longer
+matches the running kernel. A kernel upgrade without a reboot, or a reboot into a
+different kernel, is the usual trigger.
+
+```bash
+sudo snap restart docker
+```
+
+That reloads the profile and fixes it outright. It stops every container on the
+machine, including the website stack, so do it when nothing is mid-run. If it
+does not take, reload the profile directly:
+
+```bash
+sudo apparmor_parser -r /var/lib/snapd/apparmor/profiles/snap.docker.dockerd
+```
+
+Until you can run either, kill the processes inside the container instead. That
+is as good as a restart for our purposes, because `init: true` in
+`docker-compose.yml` makes PID 1 an init that reaps orphans:
+
+```bash
+docker compose exec robot bash -lc '
+ps -eo pid=,stat=,comm= | while read pid stat comm; do
+  [ "$pid" = "1" ] && continue
+  case "$stat" in Z*) continue;; esac
+  case "$comm" in bash|sh|ps|awk|grep|sed|sleep|read|while) continue;; esac
+  kill -9 "$pid" 2>/dev/null
+done'
+```

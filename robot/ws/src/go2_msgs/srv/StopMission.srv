@@ -1,0 +1,5 @@
+# StopMission.srv
+string robot_id
+---
+bool success
+string message

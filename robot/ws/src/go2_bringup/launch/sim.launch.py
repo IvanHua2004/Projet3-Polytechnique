@@ -1,12 +1,22 @@
 """Go2 simulation, without mapping or navigation.
 
-Thin wrapper over unitree_go2_sim's launch file, which is vendored upstream
-code. Project defaults belong here rather than in the vendored copy, so that
-updating the vendor stays a clean drop-in.
+A world and one robot in it. The everyday entry point, and the single-robot
+control case against which the namespaced setup is judged: with the default
+empty namespace this produces exactly the graph it always did.
+
+    ros2 launch go2_bringup sim.launch.py
+    ros2 launch go2_bringup sim.launch.py namespace:=robot1
+
+For more than one robot, start the two halves yourself, because the world is a
+singleton:
+
+    ros2 launch go2_bringup world.launch.py
+    ros2 launch go2_bringup robot.launch.py namespace:=robot1
+    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
 
 The RealSense D455 and the 4D Lidar L1 are off by default. Both are rendered
-sensors, and under software rendering they cost more than the simulation can
-afford. The Velodyne stays on because SLAM and Nav2 consume it.
+sensors, and they cost more than the simulation can afford. The Velodyne stays
+on because SLAM and Nav2 consume it.
 """
 
 import os
@@ -14,14 +24,14 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
-# Passed straight through to the vendored launch file.
-FORWARDED_ARGUMENTS = (
-    "rviz",
-    "gui",
-    "world",
+# Declared here and passed straight through to robot.launch.py.
+ROBOT_ARGUMENTS = (
+    "namespace",
     "robot_name",
     "world_init_x",
     "world_init_y",
@@ -37,10 +47,11 @@ FORWARDED_ARGUMENTS = (
 
 
 def generate_launch_description():
+    go2_bringup = get_package_share_directory("go2_bringup")
+    go2_sim_world = get_package_share_directory("go2_sim_world")
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
-    unitree_go2_description = get_package_share_directory("unitree_go2_description")
 
-    default_world = os.path.join(unitree_go2_description, "worlds", "default.sdf")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -61,11 +72,23 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,
-            description="Path to the Gazebo world file.",
+            description="Path to the Gazebo world file. Defaults to the "
+                        "project's bounded arena. The vendored open-plane "
+                        "world is still reachable with "
+                        "world:=$(ros2 pkg prefix --share "
+                        "unitree_go2_description)/worlds/default.sdf",
         ),
         DeclareLaunchArgument(
-            "robot_name", default_value="go2",
-            description="Name the robot is spawned under in Gazebo.",
+            "namespace", default_value="",
+            description="Per robot namespace, for example robot1. Empty, the "
+                        "default, reproduces the un-namespaced graph exactly, "
+                        "which is what slam.launch.py and nav.launch.py still "
+                        "expect.",
+        ),
+        DeclareLaunchArgument(
+            "robot_name", default_value="",
+            description="Name the robot is spawned under in Gazebo. Empty "
+                        "follows the namespace, or 'go2' when there is none.",
         ),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
@@ -106,13 +129,32 @@ def generate_launch_description():
         ),
     ]
 
-    simulation = IncludeLaunchDescription(
+    world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(unitree_go2_sim, "launch", "unitree_go2_launch.py")
+            os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name) for name in FORWARDED_ARGUMENTS
+            "world": LaunchConfiguration("world"),
+            "gui": LaunchConfiguration("gui"),
         }.items(),
     )
 
-    return LaunchDescription(declared_arguments + [simulation])
+    robot = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(go2_bringup, "launch", "robot.launch.py")
+        ),
+        launch_arguments={
+            name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS
+        }.items(),
+    )
+
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        name="rviz2",
+        arguments=["-d", os.path.join(unitree_go2_sim, "rviz/rviz.rviz")],
+        parameters=[{"use_sim_time": True}],
+        condition=IfCondition(LaunchConfiguration("rviz")),
+    )
+
+    return LaunchDescription(declared_arguments + [world, robot, rviz])

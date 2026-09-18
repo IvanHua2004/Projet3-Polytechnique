@@ -1,4 +1,4 @@
-FROM node:26-alpine as build
+FROM node:26-alpine AS build
 
 WORKDIR /app
 
@@ -10,7 +10,14 @@ COPY . .
 
 RUN npm run build -- --configuration production
 
-FROM nginx:alpine
+FROM node:26-alpine
+
+RUN apk add --no-cache nginx
+
+WORKDIR /app
+
+COPY --from=build /app/package.json /app/package-lock.json ./
+COPY --from=build /app/node_modules ./node_modules
 
 COPY nginx/nginx.conf /etc/nginx/conf.d/default.conf
 

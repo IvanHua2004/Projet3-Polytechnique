@@ -12,6 +12,15 @@
     <xacro:arg name="disable_d455" default="false"/>
     <xacro:arg name="disable_lidar_l1" default="false"/>
     <xacro:arg name="disable_velodyne_lidar" default="false"/>
+    <!-- INF3995-102 patch 4: per robot namespace, empty by default. Prefixes
+         every Gazebo topic and gz_frame_id, which are otherwise baked in and
+         shared between robots. Deliberately NOT applied to link or joint
+         names: Gazebo scopes those by model name, and TF frames get their
+         prefix from robot_state_publisher's frame_prefix, which must be kept
+         in step with this argument. -->
+    <xacro:arg name="namespace" default=""/>
+    <xacro:property name="ns" value="$(arg namespace)"/>
+    <xacro:property name="prefix" value="${ns + '/' if ns else ''}"/>
 
     <xacro:include filename="$(find unitree_go2_description)/urdf/const.xacro" />
     <xacro:include filename="$(find unitree_go2_description)/urdf/materials.xacro" />
@@ -24,7 +33,8 @@
     <xacro:include filename="$(find unitree_go2_description)/urdf/realsense_d455.xacro"/>
     <!-- <xacro:stairs stairs="15" xpos="0" ypos="0" zpos="0" /> -->
 
-    <xacro:unitree_go2_gazebo robot_controllers="$(arg robot_controllers)"/>
+    <xacro:unitree_go2_gazebo robot_controllers="$(arg robot_controllers)"
+                              ns="${ns}" prefix="${prefix}"/>
 
     <!-- Rotor related joint and link is only for demonstrate location. -->
     <!-- Actually, the rotor will rotate and the joint is not fixed. Reduction ratio should be
@@ -208,15 +218,15 @@
 
     <!-- Optional sensors -->
     <xacro:unless value="$(arg disable_d455)">
-        <xacro:d455_camera />
+        <xacro:d455_camera prefix="${prefix}"/>
     </xacro:unless>
 
     <xacro:unless value="$(arg disable_lidar_l1)">
-        <xacro:lidar_l1 />
+        <xacro:lidar_l1 prefix="${prefix}"/>
     </xacro:unless>
 
     <xacro:unless value="$(arg disable_velodyne_lidar)">
-        <xacro:velodyne_lidar />
+        <xacro:velodyne_lidar prefix="${prefix}"/>
     </xacro:unless>
 
 </robot>

@@ -16,12 +16,39 @@ pointcloud_to_laserscan:
     target_frame: base_footprint
     transform_tolerance: 0.05
 
-    min_height: 0.10
+    # min_height was 0.10, which is too low for a trotting quadruped.
+    #
+    # Standing still the transform is excellent: measured body tilt 0.16 deg
+    # against 0.22 deg in TF. Walking, the body reaches 7 deg of tilt at roughly
+    # 4 Hz, and the transform used to project the cloud carries a
+    # transform_time_offset of 0.045 s, so it is out of phase with the real
+    # attitude by a good fraction of that swing. Ground returns then land above
+    # z=0 instead of on it.
+    #
+    # This matters more than the small numbers suggest, because the converter
+    # keeps the MINIMUM range in each output bin: one leaked ground point at 2 m
+    # overwrites the real wall at 5 m in that bin. The result is isolated
+    # occupied cells scattered over open floor in the SLAM map, each of which
+    # Nav2 then inflates into a 0.35 m disc of untraversable cost. That is what
+    # made the planner report "no valid path" and "start occupied" from the
+    # middle of an empty arena.
+    #
+    # The lidar sits 0.336 m above base_footprint and obstacles here are 1.0 m
+    # or taller, so the band still contains the near-horizontal rays that see
+    # them.
+    min_height: 0.30
     max_height: 0.75
 
     angle_min: -3.14159    # -180 degrees
     angle_max: 3.14159     # +180 degrees
-    angle_increment: 0.0087  # 0.5 degrees
+    # Must match the Velodyne's own angular step, not be finer than it. The
+    # sensor in unitree_go2_description/urdf/velodyne.xacro takes 440 samples
+    # over 2*pi, one every 0.0143 rad. At the previous 0.0087 the converter
+    # emitted 723 bins fed by 440 points, so every second bin was inf: measured
+    # 454 finite returns out of 723, with 264 gaps exactly one bin wide. Those
+    # inf bins raytrace-clear the costmap through obstacles the bins either
+    # side have just marked, so obstacles flicker instead of persisting.
+    angle_increment: 0.0143  # 0.82 degrees, one bin per Velodyne column
     scan_time: 0.1         # matches the Velodyne's 10 Hz update rate
     range_min: 0.45        # clears the legs and the trunk
     range_max: 90.0

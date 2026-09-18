@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-    <xacro:macro name="velodyne_lidar">
+    <!-- INF3995-102 patch 4: prefix carries the per robot namespace, empty by default. -->
+    <xacro:macro name="velodyne_lidar" params="prefix:=''">
         <joint name="velodyne_base_mount_joint" type="fixed">
             <origin rpy="0 0 0" xyz="0.2 0 0.08"/>
             <parent link="base_link"/>
@@ -52,9 +53,9 @@
         <!-- Gazebo Sim Velodyne Sensor plugin -->
         <gazebo reference="velodyne">
             <sensor name="velodyne-VLP16" type="gpu_lidar">
-                <topic>velodyne_points</topic>
+                <topic>${prefix}velodyne_points</topic>
                 <update_rate>10</update_rate>
-                <gz_frame_id>velodyne</gz_frame_id>
+                <gz_frame_id>${prefix}velodyne</gz_frame_id>
                 <lidar>
                     <scan>
                         <horizontal>

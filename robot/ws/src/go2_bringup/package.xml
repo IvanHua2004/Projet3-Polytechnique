@@ -13,10 +13,16 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>go2_nav</exec_depend>
+  <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>unitree_go2_description</exec_depend>
   <exec_depend>unitree_go2_sim</exec_depend>
+
+  <test_depend>ament_cmake_flake8</test_depend>
+  <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_pep257</test_depend>
+  <test_depend>ament_cmake_xmllint</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

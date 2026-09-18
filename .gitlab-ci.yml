@@ -1,0 +1,168 @@
+stages:
+  - quality
+  - verify
+  - package
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  interruptible: true
+
+frontend:lint:
+  stage: quality
+  image: node:26-alpine
+  script:
+    - cd website/frontend
+    - npm ci
+    - npm run lint
+  cache:
+    key:
+      files:
+        - website/frontend/package-lock.json
+    paths:
+      - website/frontend/.npm/
+
+backend:lint:
+  stage: quality
+  image: python:3.12-slim
+  script:
+    - cd website/backend
+    - pip install --no-cache-dir -r requirements.txt
+    - python -m ruff check .
+
+frontend:verify:
+  stage: verify
+  image: node:26-alpine
+  script:
+    - cd website/frontend
+    - npm ci
+    - npm test -- --watch=false --no-progress
+    - npm run build -- --configuration production
+  cache:
+    key:
+      files:
+        - website/frontend/package-lock.json
+    paths:
+      - website/frontend/.npm/
+  artifacts:
+    when: always
+    paths:
+      - website/frontend/dist/
+    expire_in: 1 week
+
+backend:verify:
+  stage: verify
+  image: python:3.12-slim
+  script:
+    - cd website/backend
+    - pip install --no-cache-dir -r requirements.txt
+    - python -m compileall -q .
+    - |
+      python - <<'PY'
+      from main import app
+
+      with app.test_client() as client:
+          response = client.get("/")
+          assert response.status_code == 200
+          assert response.get_data(as_text=True) == "Hello world"
+      PY
+
+# The robot has no job in the quality stage on purpose. Its linters are ament
+# linters, which are ctest tests, so `colcon test` below already runs them and
+# --return-code-on-test-failure already fails the pipeline on a lint error. A
+# separate robot:lint job would have to rebuild the ~4 GB image, which dominates
+# the cost of this pipeline.
+robot:verify:
+  stage: verify
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - docker info
+  script:
+    - docker build --pull --tag "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA" robot
+    - >-
+      docker run --rm
+      --volume "$CI_PROJECT_DIR/robot/ws:/home/ws"
+      --workdir /home/ws
+      "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA"
+      bash -lc
+      'source /opt/ros/jazzy/setup.bash
+      && rosdep update
+      && rosdep install --from-paths src --ignore-src --rosdistro jazzy -r -y
+      && rm -rf build install log
+      && colcon build --symlink-install --event-handlers console_direct+
+      && source install/setup.bash
+      && colcon test --event-handlers console_direct+ --return-code-on-test-failure
+      && colcon test-result --verbose'
+  artifacts:
+    when: always
+    paths:
+      - robot/ws/log/
+      - robot/ws/build/*/test_results/
+    expire_in: 1 week
+
+robot:image:
+  stage: package
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  needs:
+    - robot:verify
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - docker info
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build --pull --tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" robot
+    - docker push "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA"
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        docker tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
+        docker push "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
+      fi
+
+website:images:
+  stage: package
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  needs:
+    - frontend:verify
+    - backend:verify
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - docker info
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build --pull --tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" website/frontend
+    - docker build --pull --tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" website/backend
+    - docker push "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        docker tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
+        docker tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+        docker push "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
+        docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+      fi
