@@ -167,6 +167,12 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    state_manager_node = Node(
+        package="go2_state_manager",
+        executable="state_manager_node",
+        output="screen",
+    )
+
     # robot_localization has no frame prefix parameter, so override the three
     # frame names rather than duplicating the vendored yaml per robot.
     base_to_footprint_ekf = Node(
@@ -287,6 +293,7 @@ def launch_setup(context, *args, **kwargs):
         quadruped_controller_node,
         foot_contacts_bridge_node,
         state_estimator_node,
+        state_manager_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         map_to_odom_tf_node,
