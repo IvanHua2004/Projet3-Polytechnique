@@ -86,6 +86,8 @@ export class RobotDataService {
     ROBOTS.filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
   );
 
+  readonly selectedIdList = computed(() => [...this.selectedIds()]);
+
   getAll(): RobotStat[] {
     return ROBOTS;
   }

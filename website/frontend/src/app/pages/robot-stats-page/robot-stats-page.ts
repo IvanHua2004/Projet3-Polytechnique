@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '@app/services/robot-data.service';
+import { ROBOT_STATUS_LABEL, RobotDataService, RobotStat, RobotStatus } from '@app/services/robot-data.service';
 import { MissionDataService } from '@app/services/mission-data.service';
 import { environment } from '@environments/environment';
 
@@ -25,23 +25,33 @@ export class RobotStatsPage {
 
   protected readonly selectedCount = this.robotData.selectedCount;
   protected readonly selectedNames = this.robotData.selectedNames;
-  protected readonly isSelectable = this.robotData.isSelectable;
-  protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
-  protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
 
   protected count(status: RobotStatus): number {
     return this.robots.filter((robot) => robot.status === status).length;
+  }
+
+  protected isSelectable(robot: RobotStat): boolean {
+    return this.robotData.isSelectable(robot);
+  }
+
+  protected isSelected(id: string): boolean {
+    return this.robotData.isSelected(id);
+  }
+
+  protected toggleSelect(robot: RobotStat): void {
+    this.robotData.toggleSelect(robot);
   }
 
   protected startMission(): void {
     if (this.selectedCount() < 2) {
       return;
     }
+    const robotIds = this.robotData.selectedIdList();
     this.missionData.addMission(this.selectedNames());
     this.robotData.clearSelection();
     this.missionActive.set(true);
     this.actionStatus.set('starting');
-    this.http.post(`${environment.apiUrl}/mission/start`, {}).subscribe({
+    this.http.post(`${environment.apiUrl}/mission/start`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set('moving'),
       error: () => this.actionStatus.set('error'),
     });
@@ -49,7 +59,8 @@ export class RobotStatsPage {
 
   protected stopMission(): void {
     this.actionStatus.set('stopping');
-    this.http.post(`${environment.apiUrl}/mission/stop`, {}).subscribe({
+    const robotIds = this.robotData.selectedIdList();
+    this.http.post(`${environment.apiUrl}/mission/stop`, { robots: robotIds }).subscribe({
       next: () => {
         this.actionStatus.set('stopped');
         this.missionActive.set(false);

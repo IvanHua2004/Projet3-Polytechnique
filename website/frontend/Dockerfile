@@ -19,7 +19,7 @@ WORKDIR /app
 COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 
-COPY nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx/nginx.conf /etc/nginx/http.d/default.conf
 
 COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
 

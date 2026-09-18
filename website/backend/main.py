@@ -1,83 +1,22 @@
-import io
-import tarfile
-from pathlib import Path
+import eventlet
 
-import docker
-from docker.errors import APIError, NotFound
-from flask import Flask, jsonify
-from flask_cors import CORS
+eventlet.monkey_patch()
 
-from api_routes import api
-from socket_server import socketio
+import logging  # noqa: E402
 
-ROBOT_CONTAINER_NAME = "go2_robot"
-DAEMON_LOCAL_PATH = Path(__file__).parent / "mission_daemon.py"
-DAEMON_REMOTE_DIR = "/tmp"
-DAEMON_REMOTE_PATH = f"{DAEMON_REMOTE_DIR}/mission_daemon.py"
-MOVE_TRIGGER_FILE = "/tmp/mission_move_trigger"
-STOP_TRIGGER_FILE = "/tmp/mission_stop_trigger"
+from flask import Flask, jsonify, request  # noqa: E402
+from api_routes import api  # noqa: E402
+from flask_cors import CORS  # noqa: E402
+from flask_socketio import SocketIO, emit  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 CORS(app)
+
 app.register_blueprint(api)
-socketio.init_app(app)
-
-docker_client = docker.from_env()
-
-_daemon_confirmed_running = False
-
-
-def _get_robot_container():
-    return docker_client.containers.get(ROBOT_CONTAINER_NAME)
-
-
-def _build_single_file_tar(local_path: Path) -> bytes:
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w") as tar:
-        tar.add(local_path, arcname=local_path.name)
-    return buffer.getvalue()
-
-
-def _ensure_daemon_running(container) -> None:
-
-    global _daemon_confirmed_running
-    if _daemon_confirmed_running:
-        return
-
-    exit_code, _ = container.exec_run(["pgrep", "-f", DAEMON_REMOTE_PATH])
-    if exit_code == 0:
-        _daemon_confirmed_running = True
-        return
-
-    container.put_archive(DAEMON_REMOTE_DIR, _build_single_file_tar(DAEMON_LOCAL_PATH))
-    container.exec_run(
-        [
-            "bash",
-            "-c",
-            f"source /opt/ros/jazzy/setup.bash && "
-            f"nohup python3 {DAEMON_REMOTE_PATH} > /tmp/mission_daemon.log 2>&1 &",
-        ],
-        detach=True,
-    )
-    _daemon_confirmed_running = True
-
-
-def _touch_trigger(trigger_file: str):
-    try:
-        container = _get_robot_container()
-    except NotFound:
-        return jsonify(status="error", message=f"{ROBOT_CONTAINER_NAME} is not running"), 503
-
-    try:
-        _ensure_daemon_running(container)
-        exit_code, output = container.exec_run(["touch", trigger_file])
-    except APIError as exc:
-        return jsonify(status="error", message=str(exc)), 502
-
-    if exit_code != 0:
-        return jsonify(status="error", message=output.decode(errors="replace")), 502
-
-    return None
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
 
 
 @app.route("/")
@@ -87,19 +26,26 @@ def hello_world():
 
 @app.route("/api/mission/start", methods=["POST"])
 def start_mission():
-    error = _touch_trigger(MOVE_TRIGGER_FILE)
-    if error:
-        return error
-    return jsonify(status="moving")
+    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
+    logger.info("Mission start requested for robots: %s", robot_ids)
+    socketio.emit("start_mission", {"ids": robot_ids})
+    return jsonify(status="moving", robots=robot_ids)
 
 
 @app.route("/api/mission/stop", methods=["POST"])
 def stop_mission():
-    error = _touch_trigger(STOP_TRIGGER_FILE)
-    if error:
-        return error
-    return jsonify(status="stopped")
+    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
+    logger.info("Mission stop requested for robots: %s", robot_ids)
+    socketio.emit("stop_mission", {"ids": robot_ids})
+    return jsonify(status="stopped", robots=robot_ids)
+
+
+@socketio.on("state_update")
+def handle_state_update(data):
+    logger.info("State update received: %s", data)
+    emit("State updated", data, broadcast=True, include_self=False)
 
 
 if __name__ == "__main__":
+    logger.info("Starting backend on 0.0.0.0:5050")
     socketio.run(app, host="0.0.0.0", port=5050)
