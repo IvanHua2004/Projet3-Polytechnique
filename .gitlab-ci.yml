@@ -26,6 +26,14 @@ frontend:lint:
     paths:
       - website/frontend/.npm/
 
+backend:lint:
+  stage: quality
+  image: python:3.12-slim
+  script:
+    - cd website/backend
+    - pip install --no-cache-dir -r requirements.txt
+    - python -m ruff check .
+
 frontend:verify:
   stage: verify
   image: node:26-alpine
