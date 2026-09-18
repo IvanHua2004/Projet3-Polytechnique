@@ -1,9 +1,9 @@
 import { Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { DashboardHeader } from '../../components/dashboard-header/dashboard-header';
-import { PageShell } from '../../components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '../../services/robot-data.service';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { PageShell } from '@app/components/page-shell/page-shell';
+import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '@app/services/robot-data.service';
 
 const STATUS_COLOR_VAR: Record<RobotStatus, string> = {
   online: 'var(--green)',

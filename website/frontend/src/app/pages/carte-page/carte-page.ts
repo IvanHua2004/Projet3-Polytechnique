@@ -1,8 +1,8 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { DashboardHeader } from '../../components/dashboard-header/dashboard-header';
-import { PageShell } from '../../components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '../../services/robot-data.service';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { PageShell } from '@app/components/page-shell/page-shell';
+import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '@app/services/robot-data.service';
 
 @Component({
   selector: 'app-carte-page',

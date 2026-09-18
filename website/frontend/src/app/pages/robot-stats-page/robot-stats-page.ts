@@ -1,11 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { DashboardHeader } from '../../components/dashboard-header/dashboard-header';
-import { PageShell } from '../../components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStat, RobotStatus } from '../../services/robot-data.service';
-import { MissionDataService } from '../../services/mission-data.service';
-import { environment } from '../../../environments/environment';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { PageShell } from '@app/components/page-shell/page-shell';
+import { ROBOT_STATUS_LABEL, RobotDataService, RobotStat, RobotStatus } from '@app/services/robot-data.service';
+import { MissionDataService } from '@app/services/mission-data.service';
+import { environment } from '@environments/environment';
 
 const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
 

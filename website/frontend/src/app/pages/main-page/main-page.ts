@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { DashboardHeader } from '../../components/dashboard-header/dashboard-header';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 
 type TabIcon = 'robot' | 'target' | 'map';
 

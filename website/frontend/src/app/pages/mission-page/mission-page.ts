@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
-import { DashboardHeader } from '../../components/dashboard-header/dashboard-header';
-import { PageShell } from '../../components/page-shell/page-shell';
-import { MISSION_STATUS_LABEL, MissionDataService } from '../../services/mission-data.service';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { PageShell } from '@app/components/page-shell/page-shell';
+import { MISSION_STATUS_LABEL, MissionDataService } from '@app/services/mission-data.service';
 
 @Component({
   selector: 'app-mission-page',
