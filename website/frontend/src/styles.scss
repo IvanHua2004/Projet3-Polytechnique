@@ -16,8 +16,12 @@
 
 html {
   /* Single scale lever: every rem-based size in the app (and anything
-     that inherits an unset font-size) grows proportionally from here. */
-  font-size: 125%;
+     that inherits an unset font-size) grows proportionally from here.
+     Fluidly scales between a 13" laptop viewport (~1280px, 16px root)
+     and a 16" laptop viewport (~1920px, 20px root) so layouts stay
+     reactive across that whole range instead of jumping at fixed
+     breakpoints; it holds steady at either end outside that range. */
+  font-size: clamp(16px, 8px + 0.625vw, 20px);
 }
 
 html,

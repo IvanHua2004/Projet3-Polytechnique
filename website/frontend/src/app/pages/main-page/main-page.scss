@@ -12,7 +12,7 @@
   justify-content: flex-start;
   gap: 3.5rem;
   width: 100%;
-  max-width: 1400px;
+  max-width: 87.5rem;
   margin: 0 auto;
   padding: 3rem 3rem 4rem;
 }
@@ -47,7 +47,7 @@
   content: "";
   display: block;
   width: 4.5rem;
-  height: 3px;
+  height: 0.1875rem;
   margin: 0.85rem auto 0;
   background: var(--cyan);
   border-radius: 2px;
@@ -65,7 +65,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
   align-items: stretch;
   gap: 2rem;
   width: 100%;
