@@ -1,11 +1,20 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
-<xacro:macro name="unitree_go2_gazebo" params="robot_controllers">
+<!-- INF3995-102 patch 4: ns and prefix carry the per robot namespace, empty by
+     default. See the note in unitree_go2_robot.xacro. -->
+<xacro:macro name="unitree_go2_gazebo" params="robot_controllers ns:='' prefix:=''">
   <!-- ROS2 Control plugin -->
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>${robot_controllers}</parameters>
       <robot_param_node>robot_state_publisher</robot_param_node>
+      <!-- INF3995-102 patch 4: one controller_manager per robot. Guarded,
+           because an empty <namespace> is not the same as no namespace. -->
+      <xacro:if value="${ns != ''}">
+        <ros>
+          <namespace>${ns}</namespace>
+        </ros>
+      </xacro:if>
     </plugin>
   </gazebo>
 
@@ -13,10 +22,10 @@
         <gazebo>
             <plugin filename="gz-sim-odometry-publisher-system"
                 name="gz::sim::systems::OdometryPublisher">
-                <odom_frame>odom</odom_frame>
+                <odom_frame>${prefix}odom</odom_frame>
                 <dimensions>3</dimensions>
-                <robot_base_frame>base_link</robot_base_frame>
-                <odom_topic>/odom/ground_truth</odom_topic>
+                <robot_base_frame>${prefix}base_link</robot_base_frame>
+                <odom_topic>/${prefix}odom/ground_truth</odom_topic>
                 <odom_publish_frequency>50</odom_publish_frequency>
             </plugin>
         </gazebo>
@@ -27,8 +36,8 @@
                 <always_on>true</always_on>
                 <update_rate>100</update_rate>
                 <visualize>false</visualize>
-                <topic>imu/data</topic>
-                <gz_frame_id>imu_link</gz_frame_id>
+                <topic>${prefix}imu/data</topic>
+                <gz_frame_id>${prefix}imu_link</gz_frame_id>
                 <imu>
                     <angular_velocity>
                         <x>
@@ -82,8 +91,8 @@
             <sensor name="navsat_sensor" type="navsat">
                 <always_on>true</always_on>
                 <update_rate>10</update_rate>
-                <topic>gps/fix</topic>
-                <gz_frame_id>gps_link</gz_frame_id>
+                <topic>${prefix}gps/fix</topic>
+                <gz_frame_id>${prefix}gps_link</gz_frame_id>
                 <navsat>
                     <position_sensing>
                         <horizontal>
@@ -132,11 +141,11 @@
                         <far>200</far>
                     </clip>
                 </camera>
-                <gz_frame_id>camera_link</gz_frame_id>
+                <gz_frame_id>${prefix}camera_link</gz_frame_id>
                 <always_on>1</always_on>
                 <update_rate>10</update_rate>
                 <visualize>1</visualize>
-                <topic>rgb_image</topic>
+                <topic>${prefix}rgb_image</topic>
             </sensor>
         </gazebo>
 
@@ -175,7 +184,7 @@
                 <update_rate>100.0</update_rate>
                 <contact>
                     <collision>lf_foot_link_collision</collision>
-                    <topic>/lf_foot_contacts</topic>
+                    <topic>/${prefix}lf_foot_contacts</topic>
                 </contact>
             </sensor>
         </gazebo>
@@ -212,7 +221,7 @@
                 <update_rate>100.0</update_rate>
                 <contact>
                     <collision>rf_foot_link_collision</collision>
-                    <topic>/rf_foot_contacts</topic>
+                    <topic>/${prefix}rf_foot_contacts</topic>
                 </contact>
             </sensor>
         </gazebo>
@@ -249,7 +258,7 @@
                 <update_rate>100.0</update_rate>
                 <contact>
                     <collision>lh_foot_link_collision</collision>
-                    <topic>/lh_foot_contacts</topic>
+                    <topic>/${prefix}lh_foot_contacts</topic>
                 </contact>
             </sensor>
         </gazebo>
@@ -286,7 +295,7 @@
                 <update_rate>100.0</update_rate>
                 <contact>
                     <collision>rh_foot_link_collision</collision>
-                    <topic>/rh_foot_contacts</topic>
+                    <topic>/${prefix}rh_foot_contacts</topic>
                 </contact>
             </sensor>
         </gazebo>

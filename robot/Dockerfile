@@ -26,6 +26,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-vcstool \
  && rm -rf /var/lib/apt/lists/*
 
+# Linters. These already arrive as a transitive dependency of something else,
+# but every package of ours now does find_package(ament_cmake_flake8 REQUIRED)
+# and friends, so name them: a hard build dependency that exists only by
+# accident breaks at the worst possible moment, and the error points at CMake
+# rather than at this file.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-jazzy-ament-cmake-flake8 \
+      ros-jazzy-ament-cmake-lint-cmake \
+      ros-jazzy-ament-cmake-pep257 \
+      ros-jazzy-ament-cmake-xmllint \
+ && rm -rf /var/lib/apt/lists/*
+
 # Gazebo Harmonic, ros_gz, ros2_control and robot description dependencies.
 # gz-ros2-control is the Jazzy replacement for gazebo-ros2-control, which does
 # not exist on this distro. realsense2-description is required because

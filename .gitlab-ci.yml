@@ -71,6 +71,11 @@ backend:verify:
           assert response.get_data(as_text=True) == "Hello world"
       PY
 
+# The robot has no job in the quality stage on purpose. Its linters are ament
+# linters, which are ctest tests, so `colcon test` below already runs them and
+# --return-code-on-test-failure already fails the pipeline on a lint error. A
+# separate robot:lint job would have to rebuild the ~4 GB image, which dominates
+# the cost of this pipeline.
 robot:verify:
   stage: verify
   image: docker:27.5.1
@@ -102,7 +107,7 @@ robot:verify:
     when: always
     paths:
       - robot/ws/log/
-      - robot/ws/test_results/
+      - robot/ws/build/*/test_results/
     expire_in: 1 week
 
 robot:image:
