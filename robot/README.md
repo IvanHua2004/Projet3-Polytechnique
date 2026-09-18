@@ -866,63 +866,114 @@ max_linear_velocity     parameter
 Header guards use `#pragma once`. Include your own package's headers with
 quotes and everything else with angle brackets.
 
-### Linting
+### Running the linters and the tests
 
-`ros2 pkg create` adds `ament_lint_auto` and `ament_lint_common` as test
-dependencies and writes this block into your `CMakeLists.txt`:
+Both from inside the container. `colcon test` runs whatever each package wires
+up, which today is the linters:
+
+```bash
+cd /home/ws
+colcon build                  # test targets are created at build time
+colcon test
+colcon test-result --verbose  # colcon test only says pass or fail; this says why
+```
+
+Expect `36 tests, 0 errors, 0 failures`. To work on one package:
+
+```bash
+colcon test --packages-select go2_bringup
+```
+
+For faster feedback, run a linter on its own. These take a package directory and
+need no build:
+
+```bash
+cd /home/ws/src
+ament_flake8 go2_bringup --config ament_flake8.ini   # Python
+ament_pep257 go2_bringup --add-ignore D213           # docstrings
+ament_lint_cmake go2_bringup                         # CMakeLists.txt
+ament_xmllint go2_bringup                            # package.xml
+```
+
+The two arguments are not optional. Without them you get 461 failures that are
+not problems; see "What we lint, and the two exceptions" below.
+
+Once a package holds C++, two more apply, and the first can fix its own findings:
+
+```bash
+ament_uncrustify src/go2_autonomy              # report
+ament_uncrustify --reformat src/go2_autonomy   # rewrite in place
+ament_cpplint src/go2_autonomy
+```
+
+`ament_uncrustify` exits non-zero with `No files found` on a package with no C++.
+That is not a failure, and it is why the `CMakeLists.txt` blocks below do not
+call it yet.
+
+### What we lint, and the two exceptions
+
+Every package of ours calls four linters explicitly, rather than going through
+`ament_lint_auto`. `ament_lint_auto` cannot pass an argument to a linter, and two
+of ours need one:
 
 ```cmake
 if(BUILD_TESTING)
-  find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  set(ament_cmake_cpplint_FOUND TRUE)
-  ament_lint_auto_find_test_dependencies()
+  find_package(ament_cmake_flake8 REQUIRED)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_pep257 REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+
+  ament_flake8(CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../ament_flake8.ini")
+  ament_pep257(--add-ignore D213)
+  ament_lint_cmake()
+  ament_xmllint()
 endif()
 ```
 
-Those two `set` lines do the opposite of what they look like.
-`set(<linter>_FOUND TRUE)` tells ament the linter is already satisfied, which
-skips it. So a new package runs uncrustify, cppcheck, lint_cmake and xmllint,
-but not cpplint and not the copyright check.
+with the matching `<test_depend>` entries in `package.xml`. Copy that block into
+any package you create.
 
-Delete the `ament_cmake_cpplint_FOUND` line in every package you create. Its own
-comment says cpplint only works in a git repo, and we are one, so the reason for
-skipping does not apply to us. cpplint is what checks include order and header
-guards.
+**`Q000`, in `src/ament_flake8.ini`.** ament enables flake8-quotes, which prefers
+single quotes; this repository has used double quotes since before the linter
+existed. Enforcing it would reformat every string in every launch file for no
+behavioural gain — 461 failures, all of them that one rule. The file is a copy of
+ament's own default with that single code added, so it stays the recognised
+convention rather than a house style.
 
-Doing that commits you to copyright headers, whether or not you also enable the
-copyright linter, because cpplint has its own `legal/copyright` rule. Every
-`.hpp` and `.cpp` needs a first line like:
+**`D213`, passed to pep257.** `D212` and `D213` are mutually exclusive rules
+about where a multi-line docstring summary starts. ament already ignores `D212`,
+so ignoring `D213` as well would leave neither enforced. We keep the summary on
+the first line, which is what `D212` describes.
 
-```cpp
-// Copyright 2026 INF3995-102
-```
-
-Without it you get three `No copyright message found` failures per file and a
-red build, which is confusing when you never turned the copyright linter on.
-Leave the `ament_cmake_copyright_FOUND` line alone; cpplint already covers it.
-
-You do not have to fix formatting by hand. This rewrites the files in place:
-
-```bash
-ament_uncrustify --reformat src/go2_autonomy
-```
-
-Run the linters on their own for fast feedback, rather than a full `colcon test`
-cycle:
-
-```bash
-ament_uncrustify src/go2_autonomy
-ament_cpplint src/go2_autonomy
-```
+Nothing else is suppressed. When the linter fails, it has found something.
 
 None of these check naming. Uncrustify does whitespace, braces and line width;
 cpplint does includes and header guards. Neither will flag a `CamelCase()`
 method. Naming is enforced at code review.
 
+Turning `ament_cpplint` on later commits you to copyright headers, because it
+carries its own `legal/copyright` rule. Every `.hpp` and `.cpp` would then need a
+first line like:
+
+```cpp
+// Copyright 2026 INF3995-102
+```
+
+Without it you get three `No copyright message found` failures per file and a red
+build, which is confusing when you never enabled a copyright linter.
+
 ### Unit tests
+
+There are none yet, and that is on purpose: no package of ours holds C++ so far.
+`go2_bringup`, `go2_nav` and `go2_sim_world` are launch files, YAML and SDF, and
+`go2_msgs` is message definitions. None of that is meaningfully unit testable, so
+`colcon test` currently runs the linters and nothing else.
+
+The first real target is the frontier explorer, which is deliberately designed as
+a plain C++ class so it can be tested without a running ROS graph. R.Q.2 is
+evaluated at the CDR, not the PDR, and it accepts a written manual procedure where
+automated testing is unreasonable — locomotion being its own example. Most of the
+robot side falls there; the algorithms do not.
 
 gtest is not wired in by `ros2 pkg create`. A package that wants tests adds
 `<test_depend>ament_cmake_gtest</test_depend>` to `package.xml` and this to the
@@ -1249,6 +1300,7 @@ If you update the vendored copy, reapply all four and update the commit above.
 | A freshly saved map is "not found" through `$(find-pkg-share go2_nav)` | `--symlink-install` only links files that existed at build time. Run `colcon build --packages-select go2_nav` |
 | `pgrep -c -f "gz sim"` reports processes but nothing is running | Zombies left by a previous launch. `ps -eo pid,stat,comm` shows them as `Z`. Fixed by `init: true` in `docker-compose.yml`, which needs the container recreated to take effect |
 | `docker compose stop` or `restart` says "permission denied" | Snap Docker's AppArmor profile went stale, usually after a kernel change. `sudo snap restart docker` reloads it and fixes it outright. See the note below the table |
+| A package stops configuring with `Could not find a package configuration file provided by "ament_cmake_flake8"` | The image lost a linter. They are installed by name in the Dockerfile precisely so this does not happen; rebuild the image rather than editing the CMakeLists |
 | A node in a namespace behaves as if its parameter file were empty | A bare node-name key does not match a namespaced node. Check the file starts with `/**/`, and confirm with `ros2 param get /robot1/<node> <param>` |
 | `/robot1/odom` is silent while `/robot1/odom/raw` publishes | The EKF got none of its parameters, so it has no inputs. Same wildcard cause as the row above |
 | Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /robot2/cmd_vel` while driving robot1 |

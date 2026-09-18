@@ -58,7 +58,7 @@ VELODYNE_BRIDGES = (
 
 
 def _bridge(name, specs, prefix, condition=None):
-    """A parameter_bridge whose topics are absolute and namespace prefixed."""
+    """Build a parameter_bridge whose topics are absolute and namespace prefixed."""
     return Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
