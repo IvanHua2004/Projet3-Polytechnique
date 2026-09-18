@@ -11,21 +11,25 @@
 
   <div class="robots">
     @for (robot of robots; track robot.id) {
-      <a [class]="'robot-card status-' + robot.status" [routerLink]="['/robot-stats', robot.id]">
+      <div
+        [class]="'robot-card status-' + robot.status"
+        [class.selected]="isSelected(robot.id)"
+        [class.disabled]="!isSelectable(robot)"
+        role="checkbox"
+        [attr.aria-checked]="isSelected(robot.id)"
+        [attr.aria-disabled]="!isSelectable(robot)"
+        [attr.tabindex]="isSelectable(robot) ? 0 : -1"
+        [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+        (click)="toggleSelect(robot)"
+        (keydown.enter)="toggleSelect(robot)"
+        (keydown.space)="$event.preventDefault(); toggleSelect(robot)"
+      >
         <div class="card-top">
           <div class="robot-name">
             <span class="dot"></span>
             {{ robot.name }}
           </div>
-          <input
-            type="checkbox"
-            class="select-checkbox"
-            [checked]="isSelected(robot.id)"
-            [disabled]="!isSelectable(robot)"
-            [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
-            (click)="$event.stopPropagation()"
-            (change)="toggleSelect(robot.id)"
-          />
+          <span class="select-indicator" aria-hidden="true"></span>
         </div>
         <p class="robot-status">Statut: {{ statusLabel[robot.status] }}</p>
 
@@ -38,7 +42,7 @@
         </div>
 
         <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
-      </a>
+      </div>
     }
   </div>
 

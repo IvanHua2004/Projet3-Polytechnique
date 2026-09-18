@@ -1,17 +1,14 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStat, RobotStatus } from '@app/services/robot-data.service';
+import { ROBOT_STATUS_LABEL, RobotDataService, RobotStatus } from '@app/services/robot-data.service';
 import { MissionDataService } from '@app/services/mission-data.service';
 import { environment } from '@environments/environment';
 
-const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
-
 @Component({
   selector: 'app-robot-stats-page',
-  imports: [RouterLink, DashboardHeader, PageShell],
+  imports: [DashboardHeader, PageShell],
   templateUrl: './robot-stats-page.html',
   styleUrl: './robot-stats-page.scss',
 })
@@ -26,36 +23,14 @@ export class RobotStatsPage {
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly robots = this.robotData.getAll();
 
-  private readonly selectedIds = signal(new Set<string>());
-
-  protected readonly selectedCount = computed(() => this.selectedIds().size);
-
-  protected readonly selectedNames = computed(() =>
-    this.robots.filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
-  );
+  protected readonly selectedCount = this.robotData.selectedCount;
+  protected readonly selectedNames = this.robotData.selectedNames;
+  protected readonly isSelectable = this.robotData.isSelectable;
+  protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
+  protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
 
   protected count(status: RobotStatus): number {
     return this.robots.filter((robot) => robot.status === status).length;
-  }
-
-  protected isSelectable(robot: RobotStat): boolean {
-    return SELECTABLE_STATUSES.includes(robot.status);
-  }
-
-  protected isSelected(id: string): boolean {
-    return this.selectedIds().has(id);
-  }
-
-  protected toggleSelect(id: string): void {
-    this.selectedIds.update((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
   }
 
   protected startMission(): void {
@@ -63,7 +38,7 @@ export class RobotStatsPage {
       return;
     }
     this.missionData.addMission(this.selectedNames());
-    this.selectedIds.set(new Set());
+    this.robotData.clearSelection();
     this.missionActive.set(true);
     this.actionStatus.set('starting');
     this.http.post(`${environment.apiUrl}/mission/start`, {}).subscribe({

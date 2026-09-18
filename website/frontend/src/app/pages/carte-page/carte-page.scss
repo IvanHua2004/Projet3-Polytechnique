@@ -7,7 +7,7 @@
 .combined-map {
   position: relative;
   flex: 1;
-  min-height: 26.25rem;
+  min-height: max(26.25rem, 55dvh);
   border: 1px solid var(--cyan-dim);
   border-radius: 10px;
   background: var(--surface);
@@ -41,7 +41,23 @@
   align-items: center;
   gap: 0.5rem;
   color: inherit;
-  text-decoration: none;
+  font: inherit;
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.robot-marker.selected {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.robot-marker:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .marker-dot {
@@ -99,4 +115,32 @@
   height: 0.7em;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+/* Phones: the legend becomes a compact strip along the bottom so it does not
+   cover the robots, and marker text shrinks to fit the narrow map. */
+@media (max-width: 600px) {
+  .legend {
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.7rem;
+  }
+
+  .legend-title {
+    margin-bottom: 0;
+  }
+
+  .marker-name {
+    font-size: 0.75rem;
+  }
+
+  .marker-zone {
+    font-size: 0.62rem;
+  }
 }

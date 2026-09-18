@@ -6,7 +6,8 @@
 
 .table-wrap {
   flex: 1;
-  min-height: 0;
+  /* keep the table usable on short (landscape phone) screens */
+  min-height: 14rem;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -28,7 +29,7 @@
 
 .missions-table th {
   text-align: left;
-  padding: 0.9rem 1.25rem;
+  padding: 0.9rem clamp(0.75rem, 2vw, 1.25rem);
   color: var(--cyan);
   font-weight: 700;
   border-bottom: 1px solid var(--border);
@@ -36,7 +37,7 @@
 }
 
 .missions-table td {
-  padding: 0.9rem 1.25rem;
+  padding: 0.9rem clamp(0.75rem, 2vw, 1.25rem);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }

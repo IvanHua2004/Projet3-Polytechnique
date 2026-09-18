@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, computed, signal } from '@angular/core';
 
 export type RobotStatus = 'online' | 'mission' | 'maintenance' | 'offline';
 
@@ -26,6 +26,8 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   maintenance: 'Maintenance',
   offline: 'Hors ligne',
 };
+
+const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
 
 const ROBOTS: RobotStat[] = [
   {
@@ -76,11 +78,46 @@ const ROBOTS: RobotStat[] = [
 
 @Injectable({ providedIn: 'root' })
 export class RobotDataService {
+  private readonly selectedIds = signal(new Set<string>());
+
+  readonly selectedCount = computed(() => this.selectedIds().size);
+
+  readonly selectedNames = computed(() =>
+    ROBOTS.filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
+  );
+
   getAll(): RobotStat[] {
     return ROBOTS;
   }
 
   getById(id: string): RobotStat | undefined {
     return ROBOTS.find((robot) => robot.id === id);
+  }
+
+  isSelectable(robot: RobotStat): boolean {
+    return SELECTABLE_STATUSES.includes(robot.status);
+  }
+
+  isSelected(id: string): boolean {
+    return this.selectedIds().has(id);
+  }
+
+  toggleSelect(robot: RobotStat): void {
+    if (!this.isSelectable(robot)) {
+      return;
+    }
+    this.selectedIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(robot.id)) {
+        next.delete(robot.id);
+      } else {
+        next.add(robot.id);
+      }
+      return next;
+    });
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set(new Set());
   }
 }
