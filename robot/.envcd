@@ -1,0 +1,6 @@
+UID=1000
+GID=1000
+COMPOSE_FILE=docker-compose.yml
+UID=/home/flo/Documents/Projet3/INF3995-102/robot
+GID=
+COMPOSE_FILE=docker-compose.yml

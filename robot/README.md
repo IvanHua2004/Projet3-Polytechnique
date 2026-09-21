@@ -556,7 +556,7 @@ next time we update it.
 
 ```bash
 cd /home/ws/src
-ros2 pkg create --build-type ament_cmake go2_autonomy \
+ros2 pkg create --build-type ament_cmake go2_self_exploration \
   --dependencies rclcpp geometry_msgs sensor_msgs nav_msgs
 ```
 
@@ -564,7 +564,7 @@ Then build it and check it appears:
 
 ```bash
 cd /home/ws
-colcon build --packages-select go2_autonomy
+colcon build --packages-select go2_self_exploration
 source install/setup.bash     # only because the package is new to this shell
 ros2 pkg list | grep go2
 ```
@@ -575,19 +575,19 @@ are still Python, which is normal and does not make the package a Python one.
 ### Package layout
 
 ```
-go2_autonomy/
+go2_self_exploration/
 ├── package.xml            dependencies, one <depend> per package you include
 ├── CMakeLists.txt         targets and install rules
 ├── include/
-│   └── go2_autonomy/      headers, .hpp, namespaced by package
+│   └── go2_self_exploration/      headers, .hpp, namespaced by package
 ├── src/                   implementation, .cpp
 ├── launch/                .launch.py
 ├── config/                .yaml parameter files
 └── test/                  unit tests
 ```
 
-The `include/go2_autonomy/` nesting is not optional. It means other packages
-include your header as `#include "go2_autonomy/explorer.hpp"`, which is what
+The `include/go2_self_exploration/` nesting is not optional. It means other packages
+include your header as `#include "go2_self_exploration/explorer.hpp"`, which is what
 makes the include unambiguous once several packages are on the path.
 
 Interface packages have a smaller layout because they generate ROS 2 types
@@ -629,7 +629,7 @@ on a clean checkout, this is almost always why.
 cd /home/ws
 
 colcon build --symlink-install                    # everything, first time
-colcon build --packages-select go2_autonomy       # just one package
+colcon build --packages-select go2_self_exploration       # just one package
 colcon build --packages-up-to go2_bringup         # a package and its dependencies
 ```
 
@@ -687,7 +687,7 @@ agree instead of fighting.
 | Variables | `snake_case` | `current_pose` |
 | Member variables | `snake_case_` | `robot_state_` |
 | Constants and macros | `CAPITALS_WITH_UNDERSCORES` | `MAX_LINEAR_VELOCITY` |
-| Namespaces | `snake_case` | `namespace go2_autonomy` |
+| Namespaces | `snake_case` | `namespace go2_self_exploration` |
 
 Method naming is the main place the two differ: `compute_next_goal()`, not
 `ComputeNextGoal()`. Types stay `CamelCase` in both. This also means ROS 2's own
@@ -704,7 +704,7 @@ ROS 2 names are always `snake_case`. That covers package names, node names,
 topics, services, actions, parameters and message fields:
 
 ```
-go2_autonomy            package
+go2_self_exploration            package
 frontier_explorer       node
 /exploration/goal       topic
 max_linear_velocity     parameter
@@ -754,15 +754,15 @@ Leave the `ament_cmake_copyright_FOUND` line alone; cpplint already covers it.
 You do not have to fix formatting by hand. This rewrites the files in place:
 
 ```bash
-ament_uncrustify --reformat src/go2_autonomy
+ament_uncrustify --reformat src/go2_self_exploration
 ```
 
 Run the linters on their own for fast feedback, rather than a full `colcon test`
 cycle:
 
 ```bash
-ament_uncrustify src/go2_autonomy
-ament_cpplint src/go2_autonomy
+ament_uncrustify src/go2_self_exploration
+ament_cpplint src/go2_self_exploration
 ```
 
 None of these check naming. Uncrustify does whitespace, braces and line width;
@@ -787,7 +787,7 @@ your class. That is what `target_link_libraries` above is for.
 Then:
 
 ```bash
-colcon test --packages-select go2_autonomy
+colcon test --packages-select go2_self_exploration
 colcon test-result --verbose
 ```
 

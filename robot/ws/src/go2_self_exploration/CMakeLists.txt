@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.8)
+project(go2_self_exploration)
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
+# ROS 2 dependencies
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+
+
+# Frontier Explorer library
+add_library(frontier_explorer
+        src/frontier_explorer.cpp
+        src/robot_utils.cpp
+)
+
+target_include_directories(frontier_explorer PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+)
+
+ament_target_dependencies(frontier_explorer
+        nav_msgs
+)
+
+
+# Frontier Explorer ROS 2 node
+add_executable(frontier_explorer_node
+        src/frontier_explorer_node.cpp
+)
+
+target_link_libraries(frontier_explorer_node
+        frontier_explorer
+)
+
+ament_target_dependencies(frontier_explorer_node
+        rclcpp
+        nav_msgs
+        geometry_msgs
+)
+
+
+# Install
+install(
+        DIRECTORY include/
+        DESTINATION include
+)
+
+install(
+        TARGETS frontier_explorer
+        frontier_explorer_node
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib/${PROJECT_NAME}
+)
+
+# Tests
+if(BUILD_TESTING)
+
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(test_frontier_explorer
+          test/test_frontier_explorer.cpp
+  )
+
+  target_link_libraries(test_frontier_explorer
+          frontier_explorer
+  )
+
+  ament_target_dependencies(test_frontier_explorer
+          nav_msgs
+  )
+
+endif()
+
+
+ament_package()
