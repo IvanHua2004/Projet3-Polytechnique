@@ -18,12 +18,6 @@ CORS(app)
 app.register_blueprint(api)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
 
-
-@app.route("/")
-def hello_world():
-    return "Hello world"
-
-
 @app.route("/api/mission/start", methods=["POST"])
 def start_mission():
     robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
