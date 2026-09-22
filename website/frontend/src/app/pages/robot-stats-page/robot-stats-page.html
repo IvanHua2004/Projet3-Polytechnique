@@ -1,0 +1,75 @@
+<app-dashboard-header />
+
+<app-page-shell title="État de la flotte">
+  <div class="summary">
+    <span class="summary-item">Total: <strong>{{ robots.length }}</strong></span>
+    <span class="summary-item status-online">En ligne: <strong>{{ count('online') }}</strong></span>
+    <span class="summary-item status-mission">En mission: <strong>{{ count('mission') }}</strong></span>
+    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count('maintenance') }}</strong></span>
+    <span class="summary-item status-offline">Hors ligne: <strong>{{ count('offline') }}</strong></span>
+  </div>
+
+  <div class="robots">
+    @for (robot of robots; track robot.id) {
+      <div
+        [class]="'robot-card status-' + robot.status"
+        [class.selected]="isSelected(robot.id)"
+        [class.disabled]="!isSelectable(robot)"
+        role="checkbox"
+        [attr.aria-checked]="isSelected(robot.id)"
+        [attr.aria-disabled]="!isSelectable(robot)"
+        [attr.tabindex]="isSelectable(robot) ? 0 : -1"
+        [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+        (click)="toggleSelect(robot)"
+        (keydown.enter)="toggleSelect(robot)"
+        (keydown.space)="$event.preventDefault(); toggleSelect(robot)"
+      >
+        <div class="card-top">
+          <div class="robot-name">
+            <span class="dot"></span>
+            {{ robot.name }}
+          </div>
+          <span class="select-indicator" aria-hidden="true"></span>
+        </div>
+        <p class="robot-status">Statut: {{ statusLabel[robot.status] }}</p>
+
+        <div class="battery">
+          <p class="battery-label">Batterie</p>
+          <p class="battery-value">{{ robot.battery }}%</p>
+          <div class="battery-bar">
+            <div class="battery-fill" [style.width.%]="robot.battery"></div>
+          </div>
+        </div>
+
+        <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
+      </div>
+    }
+  </div>
+
+  <div class="mission-action">
+    <span class="mission-action-hint">
+      @if (selectedCount() < 2) {
+        Sélectionnez au moins 2 robots disponibles pour lancer une mission commune.
+      } @else {
+        {{ selectedCount() }} robots sélectionnés&nbsp;: {{ selectedNames().join(', ') }}
+      }
+      @switch (actionStatus()) {
+        @case ('starting') { <span class="stop-status">— démarrage…</span> }
+        @case ('moving') { <span class="stop-status stop-ok">— la mission est en cours</span> }
+        @case ('stopping') { <span class="stop-status">— arrêt en cours…</span> }
+        @case ('stopped') { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
+        @case ('error') { <span class="stop-status stop-error">— échec de la connexion au backend</span> }
+      }
+    </span>
+    <div class="mission-action-buttons">
+      <button class="start-mission-btn" [disabled]="selectedCount() < 2" (click)="startMission()">
+        Lancer la mission
+      </button>
+      @if (missionActive()) {
+        <button class="stop-mission-btn" (click)="stopMission()">
+          Terminer la mission
+        </button>
+      }
+    </div>
+  </div>
+</app-page-shell>
