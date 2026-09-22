@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
+import { API_ENDPOINT } from '@app/constants/const/api.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -60,7 +61,7 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.missionActive.set(true);
     this.actionStatus.set('starting');
-    this.http.post(`${environment.apiUrl}/mission/start`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${API_ENDPOINT.missionStart}`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set('moving'),
       error: () => this.actionStatus.set('error'),
     });
@@ -69,7 +70,7 @@ export class RobotStatsPage {
   protected stopMission(): void {
     this.actionStatus.set('stopping');
     const robotIds = this.robotData.selectedIdList();
-    this.http.post(`${environment.apiUrl}/mission/stop`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${API_ENDPOINT.missionStop}`, { robots: robotIds }).subscribe({
       next: () => {
         this.actionStatus.set('stopped');
         this.missionActive.set(false);

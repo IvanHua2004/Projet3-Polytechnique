@@ -1,4 +1,5 @@
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
@@ -9,6 +10,20 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
 };
 
 export const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
+
+/**
+ * The contract's six states mapped onto the four a robot card can show.
+ * Keeping the translation here is what lets the robot stay unaware of what a
+ * card looks like, and the cards stay unaware of the contract.
+ */
+export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
+  ['IDLE', 'online'],
+  ['MOVING', 'mission'],
+  ['IDENTIFYING', 'online'],
+  ['RETURNING', 'mission'],
+  ['ERROR', 'maintenance'],
+  ['OFFLINE', 'offline'],
+]);
 
 export const ROBOTS: RobotStat[] = [
   // The one real robot. Its id is go2_controller's robot_id parameter, and it

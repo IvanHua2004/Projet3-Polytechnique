@@ -1,11 +1,14 @@
 from flask import Blueprint, jsonify
 
+from constants.http_status import NOT_IMPLEMENTED_CODE, NOT_IMPLEMENTED_MESSAGE
+from constants.mission_status import MissionStatus
+
 # Routes defined in docs/api-contract.md. Not implemented yet: every one returns 418.
 api = Blueprint("api", __name__)
 
 
 def _not_implemented():
-    return jsonify(status="error", message="not implemented"), 418
+    return jsonify(status=MissionStatus.ERROR, message=NOT_IMPLEMENTED_MESSAGE), NOT_IMPLEMENTED_CODE
 
 
 # --- Robots ---
