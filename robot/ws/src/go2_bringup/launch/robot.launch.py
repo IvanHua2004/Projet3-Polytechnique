@@ -321,7 +321,7 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
             "world_init_z", default_value="0.25",
-            description="Spawn height,
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
