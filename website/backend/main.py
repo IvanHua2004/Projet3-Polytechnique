@@ -9,6 +9,9 @@ from api_routes import api  # noqa: E402
 from flask_cors import CORS  # noqa: E402
 from flask_socketio import SocketIO, emit  # noqa: E402
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
 app = Flask(__name__)
 CORS(app)
 
