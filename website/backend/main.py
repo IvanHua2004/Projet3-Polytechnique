@@ -18,12 +18,15 @@ CORS(app)
 app.register_blueprint(api)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
 
+DEFAULT_ALGORITHM_ID = "straight_line"
+
+
 @app.route("/api/mission/start", methods=["POST"])
 def start_mission():
     robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
     logger.info("Mission start requested for robots: %s", robot_ids)
-    socketio.emit("start_mission", {"ids": robot_ids})
-    return jsonify(status="moving", robots=robot_ids)
+    socketio.emit("start_mission", {"ids": robot_ids, "algorithmId": DEFAULT_ALGORITHM_ID})
+    return jsonify(status="moving", robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID)
 
 
 @app.route("/api/mission/stop", methods=["POST"])
@@ -37,7 +40,7 @@ def stop_mission():
 @socketio.on("state_update")
 def handle_state_update(data):
     logger.info("State update received: %s", data)
-    emit("State updated", data, broadcast=True, include_self=False)
+    emit("state_update", data, broadcast=True, include_self=False)
 
 
 if __name__ == "__main__":

@@ -293,6 +293,118 @@ ros2 topic echo /odom/ground_truth --once   # has it fallen? z 0.30 up, 0.10 dow
 A `z` near 0.10 means the robot is lying on the ground, where it still twitches
 its legs and drifts slowly, which reads as nothing moving.
 
+## Web dashboard bridge
+
+The buttons on the website run missions here. Nothing in this repository serves
+HTTP: `go2_controller`'s `node_controller` is a Socket.IO *client* of the
+website backend, and every command travels over that one connection.
+
+```
+dashboard --POST /api/mission/start--> backend :5050
+                                          |
+                                 emit "start_mission"
+                                 {ids, algorithmId}
+                                          v
+                                    node_controller
+                                          |
+                            ros2 launch go2_algorithms <algorithm>
+                                          |
+                          /cmd_vel <--+--> /robot_state
+                                          v
+dashboard <--"state_update"-- backend <---+ emit "state_update" {id, state}
+```
+
+It comes up with the simulation, so there is nothing extra to start:
+
+```bash
+ros2 launch go2_bringup sim.launch.py
+```
+
+The website has to be running too, in another terminal on the host:
+
+```bash
+cd website && docker compose up -d
+```
+
+Then open <http://localhost:8080>, pick the robots, and press "Lancer la
+mission". The Go2 card turns "En mission" and the robot walks forward; "Terminer
+la mission" stops it.
+
+`backend_url` defaults to `http://127.0.0.1:5050`, which works because this
+container runs with `network_mode: host`, so the backend's published port is on
+the loopback interface. Point it elsewhere to drive the robot from another
+machine:
+
+```bash
+ros2 launch go2_bringup sim.launch.py backend_url:=http://192.168.1.20:5050
+```
+
+Turn the bridge off when you want `/cmd_vel` to yourself, for teleop or for a
+measurement nothing else may disturb:
+
+```bash
+ros2 launch go2_bringup sim.launch.py web_bridge:=false
+```
+
+### Adding an algorithm
+
+An algorithm is one launch file in `go2_algorithms` plus one line in
+`go2_controller/algorithms.py`. `node_controller` itself never changes:
+
+```python
+ALGORITHMS = {
+    "straight_line": Algorithm("go2_algorithms", "straight_line.launch.py"),
+    "my_algorithm": Algorithm("go2_algorithms", "my_algorithm.launch.py"),
+}
+```
+
+The id is what the backend puts in the `start_mission` event. It picks one today
+rather than letting the dashboard choose; see `DEFAULT_ALGORITHM_ID` in
+`website/backend/main.py`.
+
+Two things an algorithm owes the rest of the system:
+
+- **Publish `go2_msgs/RobotState` on `robot_state`.** That is the only way the
+  dashboard learns anything. `EXPLORING` while the mission runs, `IDLE` when it
+  is over. `node_controller` translates those into the `MOVING` and `IDLE` the
+  API contract uses.
+- **Stop cleanly on SIGINT.** `node_controller` signals the whole process group
+  and waits one second before resorting to SIGKILL. `straight_line_node.cpp`
+  shows how: pass `SignalHandlerOptions::None` to `rclcpp::init` and take the
+  signal yourself, because rclcpp's own handler tears the context down first,
+  and a dead context cannot publish the zero velocity that halts the robot.
+
+### Why the controller is the workspace's one Python node
+
+Every other package here is C++, and this one is not, for a reason worth
+knowing before someone "fixes" it. There is no Socket.IO client for C++ in the
+Ubuntu archive, and the one library that exists, `socket.io-client-cpp`, speaks
+Engine.IO 3, which the backend's `python-socketio` 5.x server no longer accepts.
+Writing it in C++ means hand rolling the Engine.IO 4 framing over a raw
+WebSocket: roughly 250 lines of protocol plumbing that `python3-socketio` gives
+for free. The algorithm it launches is C++ like everything else; only the glue
+is Python.
+
+### When nothing happens
+
+Work down the chain:
+
+```bash
+# 1. is the controller in the graph at all?
+ros2 node list | grep node_controller
+
+# 2. did it reach the backend? Look for "Connected to the website backend".
+#    A repeated "Backend unreachable" means the website is not up.
+ros2 launch go2_bringup sim.launch.py 2>&1 | grep node_controller
+
+# 3. does the backend see the robot? It logs every state it receives.
+docker logs -f website-backend-1
+
+# 4. is the algorithm actually driving?
+ros2 topic echo /cmd_vel        # 0.15 during a mission, 0.0 after
+ros2 topic echo /robot_state    # state 1 is EXPLORING, 0 is IDLE
+```
+
 ## Navigating
 
 Nav2 was run end to end for the first time on 11 September 2026, on the arena
@@ -674,7 +786,9 @@ robot/
     │   ├── go2_bringup/         top level launch files: world, robot, sim,
     │   │                        slam, nav
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration
-    │   └── go2_msgs/            robot state message and mission services
+    │   ├── go2_msgs/            robot state message and mission services
+    │   ├── go2_controller/      Socket.IO bridge to the website backend
+    │   └── go2_algorithms/      the mission algorithms the bridge launches
     ├── build/                   generated by colcon
     ├── install/                 generated by colcon
     └── log/                     generated by colcon
@@ -695,6 +809,8 @@ services and actions, never by including each other's headers.
 | `go2_bringup` | top level launch files, the single entry point | exists |
 | `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps | exists |
 | `go2_msgs` | `RobotState` message and mission control services | exists |
+| `go2_controller` | Socket.IO bridge to the website backend, starts and stops algorithms | exists |
+| `go2_algorithms` | the mission algorithms, one launch file each | exists |
 
 `go2_bringup` is the single command that ties everything together, which is
 what satisfies R.C.2. When you add a package, it gets composed in there rather
@@ -1234,6 +1350,12 @@ subscribes to. Every link in that chain has to be configured or the robot sits
 still while Nav2 reports a perfectly good plan. Under a namespace every one of
 those is prefixed, `/robot1/cmd_vel` and so on, and the remap that feeds CHAMP
 is relative for exactly that reason.
+
+A mission algorithm writes to `/cmd_vel` directly, at the far end of that chain,
+so it and Nav2 are two publishers on one topic and whichever wrote last wins.
+That is fine today, because no algorithm navigates yet, and it is why
+`web_bridge:=false` exists. An algorithm that wants to navigate must send goals
+to Nav2 instead of velocities to the robot.
 
 ## Vendored code
 

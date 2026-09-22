@@ -12,6 +12,7 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <exec_depend>go2_controller</exec_depend>
   <exec_depend>go2_nav</exec_depend>
   <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>

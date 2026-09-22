@@ -25,6 +25,7 @@ from launch.actions import (
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetParameter
+from launch_ros.parameter_descriptions import ParameterValue
 
 # ros_gz_bridge uses one name for both the Gazebo and the ROS end and cannot
 # remap them apart, so these are prefixed here rather than left to
@@ -110,7 +111,9 @@ def launch_setup(context, *args, **kwargs):
         " disable_lidar_l1:=", LaunchConfiguration("disable_lidar_l1"),
         " disable_velodyne_lidar:=", LaunchConfiguration("disable_velodyne_lidar"),
     ])
-    robot_description = {"robot_description": description_command}
+    robot_description = {
+        "robot_description": ParameterValue(description_command, value_type=str)
+    }
 
     robot_state_publisher_node = Node(
         package="robot_state_publisher",
@@ -245,10 +248,8 @@ def launch_setup(context, *args, **kwargs):
     # xacro. Explicit rather than trusting the spawner's relative default.
     controller_manager = "/" + prefix + "controller_manager"
 
-    # Gazebo has to finish loading the model first. These periods come from
-    # the vendored launch file and are generous rather than tuned.
     controller_spawner_js = TimerAction(
-        period=20.0,
+        period=10.0,
         actions=[
             Node(
                 package="controller_manager",
@@ -264,7 +265,7 @@ def launch_setup(context, *args, **kwargs):
     )
 
     controller_spawner_effort = TimerAction(
-        period=30.0,
+        period=12.0,
         actions=[
             Node(
                 package="controller_manager",
@@ -319,8 +320,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height,
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(

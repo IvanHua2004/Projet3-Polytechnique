@@ -16,11 +16,3 @@ services:
       - "5050:5050"
     volumes:
       - ./backend:/app
-      # Lets the backend `docker exec` into the robot container (see
-      # main.py's stop_mission route) instead of joining its ROS2 graph as
-      # a separate DDS participant, which two network_mode: host containers
-      # on one machine can't reliably do (see git history for why).
-      # Tradeoff: this grants the backend container control over any
-      # container on the host, not just the robot one - acceptable for a
-      # school project on a single dev machine, not for anything shared.
-      - /var/run/docker.sock:/var/run/docker.sock

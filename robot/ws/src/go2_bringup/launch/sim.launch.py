@@ -1,24 +1,3 @@
-"""Go2 simulation, without mapping or navigation.
-
-A world and one robot in it. The everyday entry point, and the single-robot
-control case against which the namespaced setup is judged: with the default
-empty namespace this produces exactly the graph it always did.
-
-    ros2 launch go2_bringup sim.launch.py
-    ros2 launch go2_bringup sim.launch.py namespace:=robot1
-
-For more than one robot, start the two halves yourself, because the world is a
-singleton:
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
-
-The RealSense D455 and the 4D Lidar L1 are off by default. Both are rendered
-sensors, and they cost more than the simulation can afford. The Velodyne stays
-on because SLAM and Nav2 consume it.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -28,6 +7,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 # Declared here and passed straight through to robot.launch.py.
 ROBOT_ARGUMENTS = (
@@ -93,8 +73,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
@@ -127,6 +107,21 @@ def generate_launch_description():
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
+        DeclareLaunchArgument(
+            "web_bridge", default_value="true",
+            description="Start go2_controller, which is what lets the web "
+                        "dashboard run missions. Set false to keep /cmd_vel to "
+                        "yourself, for teleop or for a test that must not be "
+                        "disturbed.",
+        ),
+        DeclareLaunchArgument(
+            "backend_url", default_value="http://127.0.0.1:5050",
+            description="Where go2_controller looks for the website backend. "
+                        "The default works because this container runs with "
+                        "network_mode: host, which puts the backend's published "
+                        "port on the loopback interface. Point it elsewhere to "
+                        "drive the robot from another machine.",
+        ),
     ]
 
     world = IncludeLaunchDescription(
@@ -148,6 +143,18 @@ def generate_launch_description():
         }.items(),
     )
 
+    web_bridge = Node(
+        package="go2_controller",
+        executable="node_controller",
+        name="node_controller",
+        output="screen",
+        parameters=[{
+            "backend_url": ParameterValue(
+                LaunchConfiguration("backend_url"), value_type=str),
+        }],
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
     rviz = Node(
         package="rviz2",
         executable="rviz2",
@@ -157,4 +164,6 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
-    return LaunchDescription(declared_arguments + [world, robot, rviz])
+    return LaunchDescription(
+        declared_arguments + [world, robot, web_bridge, rviz]
+    )

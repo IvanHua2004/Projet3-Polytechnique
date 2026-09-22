@@ -130,3 +130,35 @@ Every mission command travels here — there is no HTTP side for the robot.
 | `return_to_base` | — | R.F.6 / auto-triggered for R.F.7 |
 | `set_geofence` | `{ min, max }` | R.F.19 |
 | `set_battery_threshold` | `{ value }` | R.F.7 |
+
+---
+
+## What is implemented today
+
+The rest of this file is the target. This section is what actually runs, so
+that anyone reading the code is not left guessing which of the two they are
+looking at.
+
+The transport is Socket.IO, not a bare WebSocket, and there is one namespace
+rather than a path per robot: the backend broadcasts to every client and the
+robot's `node_controller` acts on what it receives. Robot ids are not filtered
+yet, because there is one robot.
+
+| Direction | Event | Payload | Implemented by |
+|---|---|---|---|
+| frontend → backend | `POST /api/mission/start` | `{ robots }` | `main.py` |
+| frontend → backend | `POST /api/mission/stop` | `{ robots }` | `main.py` |
+| backend → robot | `start_mission` | `{ ids, algorithmId }` | `main.py` → `node_controller.py` |
+| backend → robot | `stop_mission` | `{ ids }` | `main.py` → `node_controller.py` |
+| robot → backend | `state_update` | `{ id, state }` | `node_controller.py` → `main.py` |
+| backend → frontend | `state_update` | `{ id, state }` | `main.py` → `robot-socket.service.ts` |
+
+`algorithmId` names which algorithm the robot launches. It is not in the target
+contract above because the dashboard does not choose one yet; the backend sets
+it from `DEFAULT_ALGORITHM_ID`, and the robot resolves it through
+`go2_controller/algorithms.py`.
+
+`state` uses the `RobotState` values from Conventions. The robot's own message,
+`go2_msgs/RobotState`, calls a running mission `EXPLORING`; `node_controller`
+translates that to the `MOVING` this contract uses, so the name is the
+contract's on every wire the frontend can see.

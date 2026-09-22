@@ -29,7 +29,21 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
 
 const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
 
-const ROBOTS: RobotStat[] = [
+const INITIAL_ROBOTS: RobotStat[] = [
+  // The one real robot. Its id is go2_controller's robot_id parameter, and it
+  // is the id every state_update carries, so this is the card the bridge
+  // actually drives. The four below are mock data that nothing updates.
+  {
+    id: 'go2',
+    name: 'Go2',
+    status: 'online',
+    battery: 100,
+    zone: 'Arène',
+    mission: null,
+    timeRemainingMin: null,
+    position: { x: 50, y: 50, label: 'Go2' },
+    obstacles: [],
+  },
   {
     id: 'alpha-01',
     name: 'Alpha-01',
@@ -78,22 +92,40 @@ const ROBOTS: RobotStat[] = [
 
 @Injectable({ providedIn: 'root' })
 export class RobotDataService {
+  private readonly robots = signal<RobotStat[]>(INITIAL_ROBOTS);
   private readonly selectedIds = signal(new Set<string>());
+
+  /**
+   * Every robot. A signal rather than a plain array, because a state_update
+   * arriving over the WebSocket has to repaint the cards that show it.
+   */
+  readonly all = this.robots.asReadonly();
 
   readonly selectedCount = computed(() => this.selectedIds().size);
 
   readonly selectedNames = computed(() =>
-    ROBOTS.filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
+    this.robots()
+      .filter((robot) => this.selectedIds().has(robot.id))
+      .map((robot) => robot.name),
   );
 
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
-  getAll(): RobotStat[] {
-    return ROBOTS;
+  getById(id: string): RobotStat | undefined {
+    return this.robots().find((robot) => robot.id === id);
   }
 
-  getById(id: string): RobotStat | undefined {
-    return ROBOTS.find((robot) => robot.id === id);
+  /**
+   * Record the state a robot just reported.
+   *
+   * An id that is not in the list is ignored rather than added: the backend
+   * broadcasts to every dashboard, and a dashboard does not get to decide
+   * which robots exist.
+   */
+  setStatus(id: string, status: RobotStatus): void {
+    this.robots.update((current) =>
+      current.map((robot) => (robot.id === id ? { ...robot, status } : robot)),
+    );
   }
 
   isSelectable(robot: RobotStat): boolean {
