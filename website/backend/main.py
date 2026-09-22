@@ -21,6 +21,9 @@ from constants.server import (  # noqa: E402
 )
 from constants.socket_event import SocketEvent  # noqa: E402
 
+logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
+logger = logging.getLogger(__name__)
+
 app = Flask(__name__)
 CORS(app)
 
