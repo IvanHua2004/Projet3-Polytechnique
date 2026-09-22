@@ -2,9 +2,13 @@ import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ROBOT_STATUS_LABEL, RobotDataService, RobotStat, RobotStatus } from '@app/services/robot-data.service';
+import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { MissionDataService } from '@app/services/mission-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
 @Component({
@@ -23,7 +27,7 @@ export class RobotStatsPage {
   private readonly robotSocket = inject(RobotSocketService);
 
   protected readonly missionActive = signal(false);
-  protected readonly actionStatus = signal<'idle' | 'starting' | 'moving' | 'stopping' | 'stopped' | 'error'>('idle');
+  protected readonly actionStatus = signal<MissionActionStatus>('idle');
 
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly robots = this.robotData.all;

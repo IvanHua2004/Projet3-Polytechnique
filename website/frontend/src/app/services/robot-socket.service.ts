@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { io } from 'socket.io-client';
-import { RobotDataService, RobotStatus } from '@app/services/robot-data.service';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
 /** The robot states defined in docs/api-contract.md, as the robot sends them. */
