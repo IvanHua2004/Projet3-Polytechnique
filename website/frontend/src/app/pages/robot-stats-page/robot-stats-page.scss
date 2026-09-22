@@ -1,0 +1,245 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.75rem;
+  margin-bottom: 2rem;
+  font-size: 0.95rem;
+}
+
+.summary-item strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.robots {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  align-content: start;
+  align-items: start;
+  gap: clamp(1rem, 2.5vw, 1.75rem);
+}
+
+.robot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  font-size: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.robot-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+}
+
+.robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
+.robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
+.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
+.robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
+
+.card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.robot-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 700;
+}
+
+.select-indicator {
+  width: 1.2em;
+  height: 1.2em;
+  flex-shrink: 0;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.robot-card.selected {
+  background: rgba(34, 211, 238, 0.08);
+  border-color: var(--cyan);
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.2);
+}
+
+.robot-card.selected .select-indicator {
+  border-color: var(--cyan);
+  background: var(--cyan);
+}
+
+.robot-card.disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.robot-card.disabled:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.dot {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-online .dot { background: var(--green); }
+.status-mission .dot { background: var(--blue); }
+.status-maintenance .dot { background: var(--amber); }
+.status-offline .dot { background: var(--red); }
+
+.robot-status {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.battery {
+  margin-top: 0.2rem;
+}
+
+.battery-label {
+  margin: 0 0 0.3rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.battery-value {
+  margin: 0 0 0.4rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-online .battery-value { color: var(--green); }
+.status-mission .battery-value { color: var(--blue); }
+.status-maintenance .battery-value { color: var(--amber); }
+
+.battery-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.battery-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.status-online .battery-fill { background: var(--green); }
+.status-mission .battery-fill { background: var(--blue); }
+.status-maintenance .battery-fill { background: var(--amber); }
+.status-offline .battery-fill { background: var(--text-muted); }
+
+.mission-line {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.mission-action {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1.75rem;
+  padding: 1.1rem clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.mission-action-hint {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.stop-status {
+  margin-left: 0.4em;
+}
+
+.stop-status.stop-ok {
+  color: var(--green);
+}
+
+.stop-status.stop-error {
+  color: var(--red);
+}
+
+.mission-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 0.85rem;
+}
+
+.start-mission-btn,
+.stop-mission-btn {
+  flex-shrink: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border-radius: 8px;
+  padding: 0.6em 1.6em;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.start-mission-btn {
+  border: 2px solid var(--cyan);
+  color: var(--cyan);
+}
+
+.start-mission-btn:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.start-mission-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stop-mission-btn {
+  border: 2px solid var(--red);
+  color: var(--red);
+}
+
+.stop-mission-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+/* Phones: the action bar stacks and its buttons fill the width. */
+@media (max-width: 600px) {
+  .mission-action-buttons {
+    flex-shrink: 1;
+    width: 100%;
+  }
+
+  .start-mission-btn,
+  .stop-mission-btn {
+    flex: 1 1 auto;
+  }
+}
