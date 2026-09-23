@@ -1,0 +1,194 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <memory>
+#include <string>
+
+#include "action_msgs/msg/goal_status_array.hpp"
+#include "geometry_msgs/msg/pose.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/srv/return_home.hpp"
+#include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_mission.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+#define private public
+#define STATE_MANAGER_NODE_NO_MAIN
+#include "../src/state_manager_node.cpp"
+#undef STATE_MANAGER_NODE_NO_MAIN
+#undef private
+
+using namespace std::chrono_literals;
+
+class StateManagerTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite()
+  {
+    if (!rclcpp::ok()) {
+      rclcpp::init(0, nullptr);
+    }
+  }
+
+  static void TearDownTestSuite()
+  {
+    if (rclcpp::ok()) {
+      rclcpp::shutdown();
+    }
+  }
+
+  void SetUp() override
+  {
+    manager = std::make_shared<StateManager>();
+  }
+
+  std::shared_ptr<StateManager> manager;
+};
+
+TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
+{
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->publish_state();
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(manager->has_odom_);
+  EXPECT_GE(manager->battery_percent_, 0.0);
+  EXPECT_LE(manager->battery_percent_, 100.0);
+}
+
+TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
+{
+  EXPECT_TRUE(manager->start_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+  EXPECT_TRUE(manager->navigation_active_);
+
+  EXPECT_TRUE(manager->stop_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
+{
+  EXPECT_FALSE(manager->stop_mission());
+  EXPECT_TRUE(manager->start_mission());
+  EXPECT_FALSE(manager->start_mission());
+  EXPECT_TRUE(manager->stop_mission());
+
+  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  EXPECT_FALSE(manager->start_mission());
+  EXPECT_FALSE(manager->return_home());
+  EXPECT_FALSE(manager->self_identify());
+}
+
+TEST_F(StateManagerTest, ServiceCallbacksValidateRobotIdAndSetResponses)
+{
+  auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();
+  auto start_response = std::make_shared<go2_msgs::srv::StartMission::Response>();
+
+  start_request->robot_id = "wrong_robot";
+  manager->start_mission_callback(start_request, start_response);
+  EXPECT_FALSE(start_response->success);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  start_request->robot_id = manager->robot_id_;
+  manager->start_mission_callback(start_request, start_response);
+  EXPECT_TRUE(start_response->success);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+}
+
+TEST_F(StateManagerTest, ReturnHomeStoresPoseAndEntersReturning)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 4.0;
+  odom->pose.pose.position.y = -2.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 4.0);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -2.0);
+}
+
+TEST_F(StateManagerTest, SuccessfulNavigationReturnsToIdle)
+{
+  ASSERT_TRUE(manager->start_mission());
+
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus goal_status;
+  goal_status.goal_info.goal_id.uuid[0] = 7;
+  goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
+  status->status_list.push_back(goal_status);
+
+  manager->nav_status_callback(status);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_EQ(manager->consecutive_aborts_, 0);
+}
+
+TEST_F(StateManagerTest, RepeatedAbortedGoalsEnterErrorOncePerGoal)
+{
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  for (uint8_t goal_id = 1; goal_id <= 3; ++goal_id) {
+    status->status_list.clear();
+    action_msgs::msg::GoalStatus goal_status;
+    goal_status.goal_info.goal_id.uuid[0] = goal_id;
+    goal_status.status = action_msgs::msg::GoalStatus::STATUS_ABORTED;
+    status->status_list.push_back(goal_status);
+    manager->nav_status_callback(status);
+  }
+
+  EXPECT_EQ(manager->consecutive_aborts_, 3);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+
+  auto duplicate = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus duplicate_status;
+  duplicate_status.goal_info.goal_id.uuid[0] = 3;
+  duplicate_status.status = action_msgs::msg::GoalStatus::STATUS_ABORTED;
+  duplicate->status_list.push_back(duplicate_status);
+  manager->nav_status_callback(duplicate);
+  EXPECT_EQ(manager->consecutive_aborts_, 3);
+}
+
+TEST_F(StateManagerTest, MissingOdometryEntersLatchedError)
+{
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
+{
+  ASSERT_TRUE(manager->self_identify());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
+  ASSERT_NE(manager->identify_timer_, nullptr);
+
+  manager->identify_timer_->execute_callback();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->last_update_ = std::chrono::steady_clock::now() - 10s;
+  manager->publish_state();
+  const double idle_battery = manager->battery_percent_;
+
+  manager->battery_percent_ = 100.0;
+  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  manager->odom_callback(odom);
+  manager->last_update_ = std::chrono::steady_clock::now() - 10s;
+  manager->publish_state();
+
+  EXPECT_LT(manager->battery_percent_, idle_battery);
+}

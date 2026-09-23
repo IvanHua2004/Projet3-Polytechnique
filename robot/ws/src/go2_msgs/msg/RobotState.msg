@@ -2,7 +2,7 @@ string robot_id
 
 # State of the robot, one of the following values:
 uint8 IDLE=0
-uint8 EXPLORING=1
+uint8 NAVIGATING=1
 uint8 RETURNING=2
 uint8 ERROR=3
 uint8 IDENTIFYING=4

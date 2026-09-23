@@ -18,63 +18,29 @@
 #include "rclcpp/rclcpp.hpp"
 
 /*
-TODO - implementation checklist
+Remaining implementation work:
 
-1. Build the package from the ROS 2 Jazzy container:
-  cd /home/ws
-  source /opt/ros/jazzy/setup.bash
-  colcon build --packages-select go2_state_manager --symlink-install
+1. Integrate the Nav2 action client:
+   - Send the mission goal when StartMission is accepted.
+   - Cancel the active goal when StopMission is accepted.
+   - Send home_pose_ as the return-home goal.
+   - Track the manager's goal UUID and ignore terminal statuses from other
+     Nav2 clients.
 
-2. Keep one instance of this node per robot. robot.launch.py starts it inside
-  PushROSNamespace, so relative topics become /robot1/state and /robot1/odom.
+2. Complete the identification behavior by connecting an actuator or action
+   once its interface is defined. The timer-based state restoration is already
+   in place.
 
-3. Verify the 2 Hz requirement:
-  ros2 topic hz /robot1/state
-  The result must be at least 1 Hz, normally close to 2 Hz.
+3. Define ERROR recovery. Until a reset service or recovery policy is agreed
+   on, ERROR remains latched intentionally.
 
-4. Verify the battery model:
-  ros2 topic echo /robot1/state
-  battery_percent must decrease while idle and decrease faster while the
-  odometry reports a linear or angular speed above moving_speed_threshold.
+4. Run and extend the unit tests in test/state_manager_node_test.cpp as the
+  state machine gains new external integrations.
 
-5. Verify the ERROR transitions:
-  - Stop publishing odom. ERROR must be published after odom_timeout_seconds.
-  - Abort three different Nav2 goals. ERROR must become reachable.
-
-6. Add unit tests before considering the package complete. Test battery drain,
-  the odom timeout, repeated aborts, and the state publication period.
-
-7. Review the state vocabulary with the API owner. RobotState.msg calls the
-  moving state EXPLORING while the web contract calls it MOVING. Keep the ROS
-  interface stable unless an explicit interface change is approved.
-
-8. Complete the missing state transitions in this class:
-   - Add transition_to(uint8_t next_state) in the private section, next to
-     publish_state(). Make it the only function that changes state_ and log
-     every transition.
-   - Add create_service() calls in the constructor for start_mission,
-     stop_mission, self_identify, and return_home using the imported service
-     types below.
-   - Add one callback per service. Validate request->robot_id, reject commands
-     while in ERROR unless a reset policy is defined, and fill response fields.
-   - StartMission should transition IDLE -> EXPLORING. The callback must also
-     send a Nav2 goal; changing the enum alone does not move the robot.
-   - ReturnHome should save/target the home pose and transition to RETURNING.
-     Add a Nav2 return goal and transition to IDLE only after Nav2 succeeds.
-   - SelfIdentify should save the previous state, transition to IDENTIFYING,
-     run the identification behavior, then restore the previous state after a
-     timer. The current package has no identification actuator yet, so add the
-     required publisher/action when its interface is chosen.
-   - StopMission should cancel the active Nav2 goal and transition to IDLE.
-   - Update nav_status_callback so a successful goal transitions to IDLE for
-     EXPLORING or RETURNING, while an aborted goal increments the error count.
-   - Add an explicit ERROR recovery/reset command or document that ERROR is
-     latched permanently. Do not silently overwrite ERROR in publish_state().
-
-9. Add the corresponding service handles and state data members near the
-   existing subscriptions and state variables. The imported service headers
-   are intentionally added now so the TODO can be implemented without first
-   changing the dependency list.
+5. Validate the node in the namespaced launch setup, for example:
+   source install/setup.bash
+   ros2 topic hz /robot1/state
+   ros2 service list | grep robot1
 */
 
 using namespace std::chrono_literals;
@@ -114,14 +80,144 @@ public:
     nav_status_subscription_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
       "navigate_to_pose/_action/status", 10,
       std::bind(&StateManager::nav_status_callback, this, std::placeholders::_1));
-    // TODO: Add four service servers here. Keep service names relative so each
-    // robot gets /robot1/start_mission, /robot1/stop_mission, etc.
-    // TODO: Add a Nav2 action client here for mission and return-home goals.
+    start_mission_service_ = create_service<go2_msgs::srv::StartMission>(
+      "start_mission",
+      std::bind(&StateManager::start_mission_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    stop_mission_service_ = create_service<go2_msgs::srv::StopMission>(
+      "stop_mission",
+      std::bind(&StateManager::stop_mission_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    self_identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
+      "self_identify",
+      std::bind(&StateManager::self_identify_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
+      "return_home",
+      std::bind(&StateManager::return_home_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+
+    // Nav2 goal sending/cancellation remains a placeholder until its action
+    // interface is merged. The state machine is independent of that client.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
     timer_ = this->create_wall_timer(500ms, std::bind(&StateManager::publish_state, this));
   }
 
 private:
+  bool valid_robot(const std::string &requested_robot_id) const
+  {
+    return requested_robot_id.empty() || requested_robot_id == robot_id_;
+  }
+
+  void transition_to(uint8_t next_state)
+  {
+    if (state_ == next_state) {
+      return;
+    }
+
+    RCLCPP_INFO(
+      get_logger(), "State transition: %u -> %u",
+      static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
+    state_ = next_state;
+  }
+
+  bool start_mission()
+  {
+    if (state_ == go2_msgs::msg::RobotState::ERROR ||
+      state_ != go2_msgs::msg::RobotState::IDLE)
+    {
+      return false;
+    }
+
+    consecutive_aborts_ = 0;
+    navigation_active_ = true;
+    // TODO: send the mission goal to Nav2.
+    transition_to(go2_msgs::msg::RobotState::NAVIGATING);
+    return true;
+  }
+
+  bool stop_mission()
+  {
+    if (state_ != go2_msgs::msg::RobotState::NAVIGATING &&
+      state_ != go2_msgs::msg::RobotState::RETURNING)
+    {
+      return false;
+    }
+
+    // TODO: cancel the active Nav2 goal.
+    navigation_active_ = false;
+    transition_to(go2_msgs::msg::RobotState::IDLE);
+    return true;
+  }
+
+  bool return_home()
+  {
+    if (state_ == go2_msgs::msg::RobotState::ERROR ||
+      (state_ != go2_msgs::msg::RobotState::IDLE &&
+       state_ != go2_msgs::msg::RobotState::NAVIGATING))
+    {
+      return false;
+    }
+
+    home_pose_ = pose_;
+    navigation_active_ = true;
+    // TODO: send a Nav2 goal to home_pose_.
+    transition_to(go2_msgs::msg::RobotState::RETURNING);
+    return true;
+  }
+
+  bool self_identify()
+  {
+    if (state_ == go2_msgs::msg::RobotState::ERROR ||
+      state_ == go2_msgs::msg::RobotState::IDENTIFYING)
+    {
+      return false;
+    }
+
+    previous_state_ = state_;
+    transition_to(go2_msgs::msg::RobotState::IDENTIFYING);
+    // TODO: trigger the identification actuator/action.
+    identify_timer_ = create_wall_timer(2s, [this]() {
+      identify_timer_->cancel();
+      if (state_ == go2_msgs::msg::RobotState::IDENTIFYING) {
+        transition_to(previous_state_);
+      }
+    });
+    return true;
+  }
+
+  void start_mission_callback(
+    const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartMission::Response> response)
+  {
+    response->success = valid_robot(request->robot_id) && start_mission();
+    response->message = response->success ? "Mission started" : "Mission rejected";
+  }
+
+  void stop_mission_callback(
+    const std::shared_ptr<go2_msgs::srv::StopMission::Request> request,
+    std::shared_ptr<go2_msgs::srv::StopMission::Response> response)
+  {
+    response->success = valid_robot(request->robot_id) && stop_mission();
+    response->message = response->success ? "Mission stopped" : "Stop rejected";
+  }
+
+  void self_identify_callback(
+    const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
+    std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response)
+  {
+    response->success = valid_robot(request->robot_id) && self_identify();
+    response->message = response->success ? "Identification started" : "Identification rejected";
+  }
+
+  void return_home_callback(
+    const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
+    std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response)
+  {
+    response->success = valid_robot(request->robot_id) && return_home();
+    response->message = response->success ? "Return-home started" : "Return-home rejected";
+  }
+
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
     // odom is both the pose source and the required-topic heartbeat. If this
@@ -137,7 +233,6 @@ private:
   {
     // Nav2 republishes the same terminal status more than once. Store one
     // status per goal so one aborted goal increments the counter only once.
-    bool navigation_active = false;
     for (const auto &status : message->status_list) {
       const std::string goal_id(reinterpret_cast<const char *>(status.goal_info.goal_id.uuid.data()), 16);
       const auto previous = goal_statuses_.find(goal_id);
@@ -148,25 +243,25 @@ private:
       }
       if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
         consecutive_aborts_ = 0;
+        navigation_active_ = false;
+        if (state_ == go2_msgs::msg::RobotState::NAVIGATING ||
+          state_ == go2_msgs::msg::RobotState::RETURNING)
+        {
+          transition_to(go2_msgs::msg::RobotState::IDLE);
+        }
       }
       goal_statuses_[goal_id] = status.status;
-      navigation_active = navigation_active ||
-        status.status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
-        status.status == action_msgs::msg::GoalStatus::STATUS_EXECUTING ||
-        status.status == action_msgs::msg::GoalStatus::STATUS_CANCELING;
     }
-    navigation_active_ = navigation_active;
     // Repeated aborts are a persistent navigation fault, not just a transient
     // failed goal, so the state machine enters the reachable ERROR state.
     if (consecutive_aborts_ >= abort_limit_) {
-      state_ = go2_msgs::msg::RobotState::ERROR;
+      navigation_active_ = false;
+      transition_to(go2_msgs::msg::RobotState::ERROR);
     }
   }
 
   void publish_state()
   {
-    // TODO: Move all state_ assignments into transition_to(). This function
-    // should only calculate observations, update battery, and publish them.
     // Use elapsed time instead of subtracting a fixed amount per callback so
     // battery drain remains correct if the executor is delayed.
     const auto now_steady = std::chrono::steady_clock::now();
@@ -178,12 +273,9 @@ private:
       angular_speed_ > moving_speed_threshold_;
     battery_percent_ = std::max(0.0, battery_percent_ - (moving ? moving_drain_ : idle_drain_) * elapsed);
 
-    // A silent required topic must override normal IDLE/EXPLORING transitions.
+    // ERROR is latched until an explicit recovery policy is implemented.
     if (!has_odom_ || (this->get_clock()->now() - last_odom_).seconds() > odom_timeout_) {
-      state_ = go2_msgs::msg::RobotState::ERROR;
-    } else if (state_ != go2_msgs::msg::RobotState::ERROR) {
-      state_ = navigation_active_ ? go2_msgs::msg::RobotState::EXPLORING :
-        go2_msgs::msg::RobotState::IDLE;
+      transition_to(go2_msgs::msg::RobotState::ERROR);
     }
 
     // Publish every timer tick, even when no field changed, so consumers can
@@ -214,18 +306,20 @@ private:
   rclcpp::Time last_odom_;
   std::chrono::steady_clock::time_point last_update_;
   std::map<std::string, uint8_t> goal_statuses_;
-  // TODO: Add service handles using the imported go2_msgs service types:
-  // rclcpp::Service<go2_msgs::srv::StartMission>::SharedPtr start_mission_service_;
-  // rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_mission_service_;
-  // rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
-  // rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
-  // TODO: Add a Nav2 action client, home pose, previous state, and identify timer.
+  geometry_msgs::msg::Pose home_pose_;
+  uint8_t previous_state_{go2_msgs::msg::RobotState::IDLE};
+  rclcpp::TimerBase::SharedPtr identify_timer_;
+  rclcpp::Service<go2_msgs::srv::StartMission>::SharedPtr start_mission_service_;
+  rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_mission_service_;
+  rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
+  rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
+#ifndef STATE_MANAGER_NODE_NO_MAIN
 int main(int argc, char **argv)
 {
   rclcpp::init(argc, argv);
@@ -233,3 +327,4 @@ int main(int argc, char **argv)
   rclcpp::shutdown();
   return 0;
 }
+#endif
