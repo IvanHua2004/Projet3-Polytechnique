@@ -10,7 +10,10 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
-
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(rclcpp_action REQUIRED)
 
 # Frontier Explorer library
 add_library(frontier_explorer
@@ -39,10 +42,13 @@ target_link_libraries(frontier_explorer_node
 
 ament_target_dependencies(frontier_explorer_node
         rclcpp
+        rclcpp_action
         nav_msgs
         geometry_msgs
+        tf2
+        tf2_ros
+        nav2_msgs
 )
-
 
 # Install
 install(

@@ -291,6 +291,19 @@ its legs and drifts slowly, which reads as nothing moving.
 
 ### Navigating
 
+### Autonomous exploration
+
+Start the complete stack in one launch. Running only
+`ros2 run go2_self_exploration frontier_explorer_node` cannot work because the
+explorer does not start SLAM, Nav2, or the TF publishers it needs.
+
+```bash
+ros2 launch go2_bringup exploration.launch.py
+```
+
+Wait until the robot is standing, then let the explorer drive it. For a
+headless run, use `gui:=false rviz:=false`.
+
 Nav2 was run end to end for the first time on 11 September 2026, on the arena
 world with hardware rendering at a real time factor near 0.95. Before that it had
 only been written, and `nav.launch.py` could not run at all because no map
@@ -547,7 +560,7 @@ services and actions, never by including each other's headers.
 what satisfies R.C.2. When you add a package, it gets composed in there rather
 than being launched separately.
 
-Do not edit `unitree_go2_ros2`. If you need different behaviour from it,
+Do not edit `unitree_go2_ros2`. If you need different behaviour froros2 launch go2_bringup nav.launch.pym it,
 override the parameter or the launch argument from `go2_bringup`. The three
 patches we do carry are listed under Vendored code, and each one is a cost the
 next time we update it.
