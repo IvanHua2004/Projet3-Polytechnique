@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+"""Generate a random bounded Gazebo world for the Go2 simulation."""
+
 import argparse
 from collections import deque
 import math

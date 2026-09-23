@@ -121,7 +121,6 @@ def test_standing_close_to_a_wall_still_floods(arena):
     A robot merely near a wall rasterises as occupied, and flooding from there
     naively returns nothing, so every goal comes back "walled off".
     """
-
     near_wall = (0.0, 4.8)
     assert arena.obstructed(*near_wall) is None
     assert arena.obstructed(*near_wall, wg.ROBOT_RADIUS) is not None

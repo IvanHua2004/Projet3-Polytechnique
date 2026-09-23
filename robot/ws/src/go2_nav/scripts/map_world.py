@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+"""Tour a world with Nav2 goals and save the map that comes out."""
+
 import argparse
 import os
 import subprocess

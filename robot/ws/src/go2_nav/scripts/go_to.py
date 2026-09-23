@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+"""Send the robot to one point, checking first that it can get there."""
+
 import argparse
 import sys
 from xml.etree import ElementTree
