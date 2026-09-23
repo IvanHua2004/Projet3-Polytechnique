@@ -1,13 +1,3 @@
-"""Unit tests for the world reader go_to.py and map_world.py share.
-
-The point of these is that a goal is refused for the right reason. Nav2 says
-only "208" when it cannot plan, so if this module answers "walled off" when it
-means "inside a crate" the message is worse than none at all.
-
-Both modules under test are scripts rather than installed packages, so they are
-loaded by path, the same way test_generate_world.py does it.
-"""
-
 import importlib.util
 import os
 
@@ -30,8 +20,7 @@ gw = _load("generate_world",
            os.path.join(HERE, "..", "..", "go2_sim_world", "scripts",
                         "generate_world.py"))
 
-# Rasterising a world costs about a third of a second, so this is deliberately
-# a short list. The generator's own suite covers layout variety.
+
 SEEDS = (3, 42, 1234)
 
 
@@ -122,7 +111,6 @@ def test_a_walled_off_point_says_so(tmp_path):
     assert not ok
     assert "walled off" in reason
 
-    # And the middle pocket, where the robot stands, is still fine.
     ok, _ = floor.status(0.0, 3.0, (0.0, 0.0))
     assert ok
 
@@ -133,8 +121,7 @@ def test_standing_close_to_a_wall_still_floods(arena):
     A robot merely near a wall rasterises as occupied, and flooding from there
     naively returns nothing, so every goal comes back "walled off".
     """
-    # wall_north's inner face is at y = 5.0, so this is 0.2 m from it: clear of
-    # the wall itself, well inside the padded footprint around it.
+
     near_wall = (0.0, 4.8)
     assert arena.obstructed(*near_wall) is None
     assert arena.obstructed(*near_wall, wg.ROBOT_RADIUS) is not None

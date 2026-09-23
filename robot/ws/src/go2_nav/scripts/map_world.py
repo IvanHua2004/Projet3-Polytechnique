@@ -1,22 +1,3 @@
-#!/usr/bin/env python3
-r"""Tour a world with Nav2 goals and save the map that comes out.
-
-Navigating a generated world with a pre-recorded map needs a map of that world,
-and somebody has to drive. This picks waypoints spread over the reachable floor,
-sends each one to Nav2, then calls map_saver_cli. For a single goal rather than
-a tour, use go_to.py.
-
-It stamps the world it toured into the saved .yaml as a comment. nav.launch.py
-reads that stamp and refuses to start on a mismatch, because AMCL localising
-against a map of somewhere else fails silently.
-
-Run slam.launch.py first, in another terminal:
-
-    ros2 launch go2_bringup slam.launch.py randomize:=true
-    ros2 run go2_nav map_world.py --world /home/ws/worlds_generated/generated.sdf \\
-        --output src/go2_nav/maps/generated
-"""
-
 import argparse
 import os
 import subprocess
@@ -77,12 +58,8 @@ def main(argv=None):
             break
     rclpy.shutdown()
 
-    # Partial coverage still saves: an incomplete map beats no map, and the
-    # count below says how much of the tour actually happened.
     print(f"map_world: {reached}/{len(points)} waypoints reached, saving")
-    # map_saver_cli defaults to a 2 s wait, and slam_toolbox republishes /map
-    # only every map_update_interval, also 2 s. The race is roughly even, and
-    # losing it throws away the whole tour, so ask for longer.
+
     saved = subprocess.run(
         ["ros2", "run", "nav2_map_server", "map_saver_cli", "-f", args.output,
          "--ros-args", "-p", "save_map_timeout:=15.0"],

@@ -1,10 +1,3 @@
-"""Send Nav2 goals and watch that the robot stays upright while it drives.
-
-Shared by go_to.py and map_world.py. The goal loop is the fiddly part -- cancel
-on a fall, cancel on a timeout, decode a status code that means nothing on its
-own -- so it lives in one place.
-"""
-
 import time
 
 from action_msgs.msg import GoalStatus

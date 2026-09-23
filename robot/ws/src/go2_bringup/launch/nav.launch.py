@@ -1,22 +1,3 @@
-"""Go2 simulation navigating autonomously on a map saved earlier.
-
-Runs the simulator plus the full Nav2 stack, including the map server and AMCL
-for localisation. Make a map with slam.launch.py first.
-
-    ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml
-
-To navigate a generated world, tour it first with go2_nav's map_world.py, then
-pass both halves:
-
-    ros2 launch go2_bringup nav.launch.py \
-      world:=/home/ws/worlds_generated/generated.sdf \
-      map:=src/go2_nav/maps/generated.yaml
-
-A map made by map_world.py records the world it was toured on. This file checks
-that record and refuses to start on a mismatch, because AMCL matching against a
-map of somewhere else produces a confidently wrong pose and no error at all.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -43,8 +24,6 @@ def check_map_matches_world(context, *args, **kwargs):
     except OSError as error:
         raise RuntimeError(f"cannot read the map {map_yaml}: {error}") from error
 
-    # Maps saved before this stamp existed, arena.yaml included, carry no
-    # record. Nothing to check, and refusing them would be worse than useless.
     if recorded and os.path.abspath(recorded) != os.path.abspath(world):
         raise RuntimeError(
             f"{map_yaml} was made on {recorded}, but this launch is starting "
@@ -75,7 +54,6 @@ def generate_launch_description():
             description="Open the Gazebo window. Set false to run headless.",
         ),
         DeclareLaunchArgument(
-            # Random worlds are pinned off further down; see the include.
             "world", default_value=default_world,
             description="Path to the Gazebo world file. Should be the same "
                         "world the map was recorded in.",
@@ -87,17 +65,10 @@ def generate_launch_description():
             os.path.join(go2_bringup, "launch", "sim.launch.py")
         ),
         launch_arguments={
-            # AMCL owns map->odom once it has localised. See slam.launch.py.
             "publish_map_odom_tf": "false",
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
-            # Pinned, not merely left undeclared. sim.launch.py declares
-            # `randomize`, and an argument declared in an included file is
-            # still settable from the parent's command line, so
-            # `nav.launch.py randomize:=true` would otherwise reach it. This
-            # file loads a map recorded on arena.sdf; a random world would
-            # leave AMCL localising against a map of somewhere else.
             "randomize": "false",
         }.items(),
     )

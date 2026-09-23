@@ -1,29 +1,3 @@
-#!/usr/bin/env python3
-"""Send the robot to one point, checking first that it can get there.
-
-Nav2 refuses an impossible goal with error code 208 and no explanation, and on
-a randomly generated world a coordinate picked from habit lands inside a crate
-often enough that the planner looks broken when it is not. Given the world
-file, this says which it is -- inside an obstacle, outside the arena, or walled
-off -- before any goal is sent.
-
-Works on the hand-written arena as readily as on a generated world.
-
-Start a stack that includes Nav2 first, in another terminal:
-
-    ros2 launch go2_bringup slam.launch.py randomize:=true
-
-Then pick a point and drive to it:
-
-    ros2 run go2_nav go_to.py --world /home/ws/worlds_generated/generated.sdf \
-        --suggest
-    ros2 run go2_nav go_to.py --world /home/ws/worlds_generated/generated.sdf \
-        --x -2.0 --y -4.0
-
-The world passed here is only used to check the point. Nothing verifies it is
-the world Gazebo actually loaded, so pass the one that is running.
-"""
-
 import argparse
 import sys
 from xml.etree import ElementTree
@@ -88,8 +62,6 @@ def main(argv=None):
         try:
             floor = Floor(args.world)
         except (OSError, ElementTree.ParseError, AttributeError, ValueError) as error:
-            # A typo in the path, or a world this reader does not understand.
-            # Either way a traceback is a poor way to say so.
             print(f"go_to: cannot read the world {args.world}: {error}",
                   file=sys.stderr)
             return 1
@@ -110,14 +82,11 @@ def main(argv=None):
                   file=sys.stderr)
             return 1
 
-        # Reachability is asked from where the robot stands, not from the
-        # spawn: it may already be somewhere a wall separates from the goal.
         here = node.position() or args.origin
         if floor is not None:
             ok, reason = floor.status(args.x, args.y, here)
             print(f"go_to: {reason}")
-            # stdout is block buffered when redirected and stderr is not, so
-            # without this the refusal below prints before its own reason.
+
             sys.stdout.flush()
             if not ok:
                 print("go_to: refusing to send this goal. Run --suggest for "

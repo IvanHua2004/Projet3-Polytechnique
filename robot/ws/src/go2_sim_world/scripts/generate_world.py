@@ -1,25 +1,3 @@
-#!/usr/bin/env python3
-"""Generate a random bounded Gazebo world for the Go2 simulation.
-
-R.C.3 asks that the test environment be generatable at random, with at least
-three interior walls beyond the four exterior bounds, and that two successive
-generations differ visibly.
-
-The geometry follows go2_sim_world/worlds/arena.sdf, so the sensor and Nav2
-tuning done against that world carries over: a 12 x 10 m room, 0.3 m walls
-standing 1.5 m tall, everything static, and only boxes and cylinders.
-
-Every candidate layout is rasterised and flood filled before it is written. A
-world with an unreachable corner costs an afternoon of debugging the planner, so
-this fails loudly instead of emitting one.
-
-See "Random test environments" in robot/README.md for why the shapes and the
-wall height are what they are.
-
-    generate_world.py --output /home/ws/worlds_generated/generated.sdf
-    generate_world.py --seed 7 --output /tmp/seven.sdf
-"""
-
 import argparse
 from collections import deque
 import math
@@ -28,33 +6,22 @@ import random
 import sys
 from xml.etree import ElementTree
 
-# Interior extent, matching arena.sdf.
 HALF_WIDTH = 6.0
 HALF_HEIGHT = 5.0
 
 WALL_THICKNESS = 0.3
 WALL_HEIGHT = 1.5
 
-# Nav2 uses these; the validator has to agree with them or it will bless a world
-# the planner then refuses to cross. See go2_nav/config/nav2_params.yaml.
 ROBOT_RADIUS = 0.35
 GRID_RESOLUTION = 0.05
 
-# A 0.7 m robot inflated by 0.55 m needs a real gap, not a technically open one.
-# Used twice: interior walls stop short of the far side by at least this, and no
-# two free-standing obstacles come this close to each other. Without the second
-# use, two crates can leave a gap the flood fill walks around and Nav2 will not.
 MIN_CORRIDOR = 1.2
-# Walls closer than this read as one thick wall rather than as separate ones.
+
 MIN_WALL_SEPARATION = 0.8
-# Where robots appear. Each one needs room to stand up, so nothing is placed
-# within MIN_SPAWN_CLEARANCE of any of them. One robot starts at the origin;
-# pass --spawn per extra robot, or a second robot lands inside a wall in about
-# a third of generated worlds.
+
 SPAWN = (0.0, 0.0)
 MIN_SPAWN_CLEARANCE = 1.5
-# arena.sdf has 83.6 m2 free. Much less than this means the room got carved into
-# slivers and there is nothing interesting left to explore.
+
 MIN_FREE_AREA = 60.0
 
 MAX_ATTEMPTS = 200
@@ -260,9 +227,6 @@ def random_obstacles(rng, count, spawns, walls=()):
             return Box(f"crate_{index + 1}", x, y, side, side,
                        rng.uniform(1.0, 1.3), rng.uniform(0.0, math.pi / 2), colour)
 
-        # Zero margin against walls, because a crate against a wall is realistic
-        # and worth testing. A corridor width between obstacles, so a pair can
-        # never pinch a gap the planner then refuses to cross.
         obstacle = _draw(make, spawns,
                          keep_clear=[(walls, 0.0), (obstacles, MIN_CORRIDOR)])
         if obstacle is None:
@@ -316,8 +280,6 @@ def evaluate(shapes, spawns):
     fraction = reached / free if free else 0.0
 
     if fraction < 1.0:
-        # Report cells, not a percentage: a single walled-off cell rounds to
-        # "100.0% reachable", which reads as a passing layout being rejected.
         return (False, f"{free - reached} of {free} free cells walled off",
                 area, fraction)
     if area < MIN_FREE_AREA:
@@ -454,9 +416,6 @@ def generate(seed=None, wall_count=None, obstacle_count=None, spawns=None):
         ok, reason, area, fraction = evaluate(shapes, spawns)
         if ok:
             sdf = render(shapes, seed, area)
-            # Gazebo's parse error for a malformed world is unhelpful, and an
-            # XML comment may not contain a double hyphen, which is easy to
-            # reintroduce in the header above. Fail here instead.
             try:
                 ElementTree.fromstring(sdf)
             except ElementTree.ParseError as error:

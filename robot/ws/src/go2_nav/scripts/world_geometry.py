@@ -1,23 +1,12 @@
-"""Read a Gazebo world and work out where the robot can actually go.
-
-No ROS imports, so this is testable without a running stack. The world is
-rasterised the way Nav2's global costmap sees it: 0.05 m cells, obstacles padded
-by the footprint radius, then flood filled from wherever the robot stands.
-
-Nav2 answers "can I get there" with error code 208 and nothing else. This
-answers it with a sentence, before a goal is ever sent.
-"""
-
 from collections import deque
 import math
 from xml.etree import ElementTree
 
 GRID_RESOLUTION = 0.05
 ROBOT_RADIUS = 0.35
-# Points closer to a wall than this are reachable but not worth visiting: Nav2
-# spends the whole approach fighting the inflation gradient.
+
 WAYPOINT_CLEARANCE = 0.9
-# Far enough apart that a tour actually covers ground.
+
 MIN_WAYPOINT_SPACING = 2.5
 
 
@@ -205,8 +194,7 @@ class Floor:
                        for px, py in chosen):
                     continue
                 chosen.append((x, y))
-        # A tour that criss-crosses the room takes far longer and gives
-        # slam_toolbox nothing extra.
+
         ordered, remaining, here = [], list(chosen), start
         while remaining:
             nxt = min(remaining,

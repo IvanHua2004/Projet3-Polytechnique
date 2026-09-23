@@ -1,19 +1,3 @@
-"""Gazebo and the clock, started once per session.
-
-Separate from robot.launch.py because both are singletons: one physics server,
-and exactly one publisher on /clock. Nothing here is namespaced; a second robot
-joins this world rather than bringing its own.
-
-sim.launch.py composes this with a single robot and is the everyday entry point.
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup world.launch.py randomize:=true
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-
-`randomize:=true` builds a fresh world with go2_sim_world's generator before
-Gazebo starts. See "Random test environments" in robot/README.md.
-"""
-
 import os
 import subprocess
 import sys
@@ -26,8 +10,6 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Overwritten on every randomised launch. Keeping two worlds side by side for
-# comparison is what the generator's --output argument is for.
 GENERATED_WORLD = "/home/ws/worlds_generated/generated.sdf"
 
 
@@ -57,7 +39,7 @@ def launch_setup(context, *args, **kwargs):
         world = LaunchConfiguration("world").perform(context)
 
     gui = LaunchConfiguration("gui").perform(context).lower() in ("true", "1", "yes")
-    # -r starts unpaused, -s runs the server without the Qt GUI.
+
     gz_args = f"{world} -r" if gui else f"{world} -r -s"
 
     gz_sim = IncludeLaunchDescription(

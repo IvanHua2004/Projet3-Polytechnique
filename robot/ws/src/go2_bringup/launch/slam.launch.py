@@ -1,17 +1,3 @@
-"""Go2 simulation with live mapping.
-
-Runs the simulator, slam_toolbox in async online mode, and the Nav2 navigation
-servers so the robot can avoid obstacles while you drive it around building a
-map. There is no map server and no AMCL here, because slam_toolbox provides
-both the map and the map->odom transform.
-
-Drive with:
-    ros2 run teleop_twist_keyboard teleop_twist_keyboard
-
-Save the result with:
-    ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -41,10 +27,7 @@ def generate_launch_description():
             "world", default_value=default_world,
             description="Path to the Gazebo world file.",
         ),
-        # Mapping needs no pre-recorded map, so a random world is safe here and
-        # useful: it is how exploration gets tested against something other than
-        # the one layout its author was looking at. nav.launch.py deliberately
-        # has no such argument.
+
         DeclareLaunchArgument(
             "randomize", default_value="false",
             description="Generate a fresh random world before starting, for "
@@ -62,11 +45,7 @@ def generate_launch_description():
             os.path.join(go2_bringup, "launch", "sim.launch.py")
         ),
         launch_arguments={
-            # slam_toolbox owns map->odom. Leaving the static publisher on
-            # gives that edge two publishers and the transform tree flickers
-            # between them, which looks like SLAM drifting.
             "publish_map_odom_tf": "false",
-            # go2_nav brings up its own RViz with the navigation view.
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),

@@ -28,8 +28,6 @@ def _load():
 
 gw = _load()
 
-# A handful of fixed seeds rather than random ones: a test that fails only on
-# some runs is worse than no test.
 SEEDS = (1, 2, 3, 7, 11, 42, 99, 1234)
 
 
