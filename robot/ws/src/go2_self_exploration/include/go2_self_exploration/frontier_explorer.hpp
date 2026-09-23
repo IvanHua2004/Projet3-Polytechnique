@@ -17,7 +17,7 @@ namespace go2_self_exploration
     class FrontierExplorer
     {
         static constexpr int GOAL_SEARCH_RADIUS = 50;
-        static constexpr int MIN_FRONTIER_CLUSTER_SIZE = 5;
+        static constexpr int MIN_FRONTIER_CLUSTER_SIZE = 3;
         static constexpr double MIN_FRONTIER_DISTANCE = 0.5;  // en mètres
 
 
