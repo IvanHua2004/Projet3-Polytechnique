@@ -230,7 +230,7 @@ class NodeController(Node):
             f"({algorithm.package} {algorithm.launch_file})")
 
     def _stop_algorithm(self):
-\        self._publish_zero_velocity()
+        self._publish_zero_velocity()
 
         process = self._algorithm_process
         self._algorithm_process = None
