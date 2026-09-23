@@ -1,15 +1,3 @@
-"""Gazebo and the clock, started once per session.
-
-Separate from robot.launch.py because both are singletons: one physics server,
-and exactly one publisher on /clock. Nothing here is namespaced; a second robot
-joins this world rather than bringing its own.
-
-sim.launch.py composes this with a single robot and is the everyday entry point.
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory

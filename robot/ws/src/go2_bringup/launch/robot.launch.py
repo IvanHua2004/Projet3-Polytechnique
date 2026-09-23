@@ -1,17 +1,3 @@
-"""One Go2, optionally inside a namespace, joining a world that already runs.
-
-Replaces unitree_go2_sim/launch/unitree_go2_launch.py on our path; that file is
-still vendored and still works standalone. `namespace:=""`, the default,
-reproduces the un-namespaced graph exactly.
-
-See "Running more than one robot" in robot/README.md for what a namespace moves,
-what stays global, and why the description needed patching too.
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -27,9 +13,6 @@ from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 
-# ros_gz_bridge uses one name for both the Gazebo and the ROS end and cannot
-# remap them apart, so these are prefixed here rather than left to
-# PushROSNamespace.
 CORE_BRIDGES = (
     "imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU",
     "gps/fix@sensor_msgs/msg/NavSatFix[gz.msgs.NavSat",
@@ -58,8 +41,8 @@ VELODYNE_BRIDGES = (
 )
 
 
+# Build a parameter_bridge whose topics are absolute and namespace prefixed.
 def _bridge(name, specs, prefix, condition=None):
-    """Build a parameter_bridge whose topics are absolute and namespace prefixed."""
     return Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
@@ -70,13 +53,9 @@ def _bridge(name, specs, prefix, condition=None):
     )
 
 
+# Build the robot. An OpaqueFunction so the namespace resolves to a plain
+# string: as a substitution it would make every topic name here unreadable.
 def launch_setup(context, *args, **kwargs):
-    """Build the robot, with the namespace resolved to a plain string.
-
-    An OpaqueFunction rather than nested substitutions: the namespace decides
-    whether a prefix is present at all, and expressing that with
-    PythonExpression would make every topic name in this file unreadable.
-    """
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
     unitree_go2_description = get_package_share_directory("unitree_go2_description")
     champ_base = get_package_share_directory("champ_base")
@@ -92,11 +71,8 @@ def launch_setup(context, *args, **kwargs):
     )
 
     namespace = LaunchConfiguration("namespace").perform(context)
-    # The same string the xacro computes for the Gazebo side.
     prefix = namespace + "/" if namespace else ""
 
-    # Gazebo refuses two models with the same name, so the model name follows
-    # the namespace unless it is given explicitly.
     robot_name = LaunchConfiguration("robot_name").perform(context)
     if not robot_name:
         robot_name = namespace or "go2"
@@ -119,8 +95,6 @@ def launch_setup(context, *args, **kwargs):
         package="robot_state_publisher",
         executable="robot_state_publisher",
         output="screen",
-        # Must match the prefix the xacro stamps into every gz_frame_id, or
-        # sensor data arrives in a frame TF never heard of.
         parameters=[robot_description, {"frame_prefix": prefix}],
     )
 
@@ -141,22 +115,19 @@ def launch_setup(context, *args, **kwargs):
             {"hardware_connected": False},
             {"close_loop_odom": True},
         ],
-        # Relative on both sides. An absolute rule, as the vendored launch
-        # file had, only matches a node resolved at the root, so under a
-        # namespace it silently stops applying.
+        # Relative on both sides: an absolute rule only matches at the root,
+        # so under a namespace it silently stops applying.
         remappings=[("cmd_vel/smooth", "cmd_vel")],
     )
 
-    # Subscribes to <foot>_foot_contacts and publishes foot_contacts, all
-    # relative, so it follows the namespace with no help.
+    # All its topics are relative, so it follows the namespace on its own.
     foot_contacts_bridge_node = Node(
         package="unitree_application",
         executable="foot_contacts_bridge",
         output="screen",
     )
 
-    # champ's state_estimation and message_relay already build their frame ids
-    # from get_namespace(), so they emit robot1/odom and friends unaided.
+    # champ builds its frame ids from get_namespace(), so no prefix needed.
     state_estimator_node = Node(
         package="champ_base",
         executable="state_estimation_node",
@@ -171,7 +142,7 @@ def launch_setup(context, *args, **kwargs):
     )
 
     # robot_localization has no frame prefix parameter, so override the three
-    # frame names rather than duplicating the vendored yaml per robot.
+    # frame names instead of duplicating the yaml per robot.
     base_to_footprint_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -204,7 +175,7 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom")],
     )
 
-    # map stays shared between robots; only the child frame is per robot.
+    # map is shared between robots; only the child frame is per robot.
     map_to_odom_tf_node = Node(
         package="tf2_ros",
         name="map_to_odom_tf_node",
@@ -244,8 +215,7 @@ def launch_setup(context, *args, **kwargs):
                 UnlessCondition(LaunchConfiguration("disable_velodyne_lidar"))),
     ]
 
-    # Named by the namespace the gz_ros2_control plugin was given in the
-    # xacro. Explicit rather than trusting the spawner's relative default.
+    # Absolute, matching the namespace gz_ros2_control was given in the xacro.
     controller_manager = "/" + prefix + "controller_manager"
 
     controller_spawner_js = TimerAction(
@@ -295,8 +265,7 @@ def launch_setup(context, *args, **kwargs):
         controller_spawner_effort,
     ]
 
-    # PushROSNamespace("") is not the same as no namespace at all, so only push
-    # one when there is one to push.
+    # PushROSNamespace("") is not the same as no namespace, so only push a real one.
     if namespace:
         inner.insert(0, PushROSNamespace(namespace))
 
