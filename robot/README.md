@@ -291,19 +291,6 @@ its legs and drifts slowly, which reads as nothing moving.
 
 ### Navigating
 
-### Autonomous exploration
-
-Start the complete stack in one launch. Running only
-`ros2 run go2_self_exploration frontier_explorer_node` cannot work because the
-explorer does not start SLAM, Nav2, or the TF publishers it needs.
-
-```bash
-ros2 launch go2_bringup exploration.launch.py
-```
-
-Wait until the robot is standing, then let the explorer drive it. For a
-headless run, use `gui:=false rviz:=false`.
-
 Nav2 was run end to end for the first time on 11 September 2026, on the arena
 world with hardware rendering at a real time factor near 0.95. Before that it had
 only been written, and `nav.launch.py` could not run at all because no map
@@ -377,6 +364,30 @@ running, which is normal and not a symptom.
 `/local_costmap/voxel_grid` does publish a genuine 3D voxel grid at 5 Hz, but
 Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
 and the viewer is not.
+
+### Autonomous exploration
+
+Start the complete stack in one launch. Running only
+`ros2 run go2_self_exploration frontier_explorer_node` cannot work because the
+explorer does not start SLAM, Nav2, or the TF publishers it needs.
+
+```bash
+ros2 launch go2_bringup exploration.launch.py
+```
+
+to see the robot exploring from rviz2 (more convenient for pc with no GPU)
+```bash
+rviz2 -d $(ros2 pkg prefix unitree_go2_sim)/share/unitree_go2_sim/rviz/rviz.rviz
+```
+
+to see the robot discover the map and see the different point where the robot goes
+```bash
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz       --ros-args -p use_sim_time:=true
+
+```
+
+Wait until the robot is standing, then let the explorer drive it. For a
+headless run, use `gui:=false rviz:=false`.
 
 ### Checking it is healthy
 
