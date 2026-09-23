@@ -41,6 +41,20 @@ def generate_launch_description():
             "world", default_value=default_world,
             description="Path to the Gazebo world file.",
         ),
+        # Mapping needs no pre-recorded map, so a random world is safe here and
+        # useful: it is how exploration gets tested against something other than
+        # the one layout its author was looking at. nav.launch.py deliberately
+        # has no such argument.
+        DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
+        ),
     ]
 
     simulation = IncludeLaunchDescription(
@@ -56,6 +70,8 @@ def generate_launch_description():
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 

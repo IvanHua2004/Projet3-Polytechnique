@@ -79,6 +79,17 @@ def generate_launch_description():
                         "unitree_go2_description)/worlds/default.sdf",
         ),
         DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Two successive launches give two different "
+                        "environments without restarting the container.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
+        ),
+        DeclareLaunchArgument(
             "namespace", default_value="",
             description="Per robot namespace, for example robot1. Empty, the "
                         "default, reproduces the un-namespaced graph exactly, "
@@ -136,6 +147,8 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 
