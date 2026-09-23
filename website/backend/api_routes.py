@@ -1,10 +1,18 @@
-from flask import Blueprint, jsonify
+import logging
+
+from flask import Blueprint, jsonify, request
 
 from constants.http_status import NOT_IMPLEMENTED_CODE, NOT_IMPLEMENTED_MESSAGE
+from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
+from constants.socket_event import SocketEvent
+from extensions import socketio
 
-# Routes defined in docs/api-contract.md. Not implemented yet: every one returns 418.
+# Routes defined in docs/api-contract.md. Most are placeholders that return 418;
+# the mission control pair at the bottom is the part that actually works.
 api = Blueprint("api", __name__)
+
+logger = logging.getLogger(__name__)
 
 
 def _not_implemented():
@@ -93,3 +101,26 @@ def get_mission_map(mission_id):
 @api.route("/api/config/battery-threshold", methods=["GET", "PUT"])
 def battery_threshold():
     return _not_implemented()
+
+
+# --- Mission control ---
+#
+# Singular "mission", unlike the contract's plural routes above, and the only
+# ones wired to anything: the dashboard posts here and the robot's
+# node_controller picks the matching event up over Socket.IO.
+
+
+@api.route("/api/mission/start", methods=["POST"])
+def start_mission():
+    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
+    logger.info("Mission start requested for robots: %s", robot_ids)
+    socketio.emit(SocketEvent.START_MISSION, {"ids": robot_ids, "algorithmId": DEFAULT_ALGORITHM_ID})
+    return jsonify(status=MissionStatus.MOVING, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID)
+
+
+@api.route("/api/mission/stop", methods=["POST"])
+def stop_mission():
+    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
+    logger.info("Mission stop requested for robots: %s", robot_ids)
+    socketio.emit(SocketEvent.STOP_MISSION, {"ids": robot_ids})
+    return jsonify(status=MissionStatus.STOPPED, robots=robot_ids)

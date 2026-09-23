@@ -61,25 +61,7 @@ backend:verify:
     - cd website/backend
     - pip install --no-cache-dir -r requirements.txt
     - python -m compileall -q .
-    - |
-      python - <<'PY'
-      from main import DEFAULT_ALGORITHM_ID, app
-
-      with app.test_client() as client:
-          # Every route in docs/api-contract.md is registered, including the
-          # ones that still answer 418 Not Implemented.
-          assert client.get("/api/robots").status_code == 418
-
-          # The two the robot bridge depends on. The start response has to
-          # carry the algorithm id, because that is what the robot's
-          # node_controller looks up to decide which algorithm to launch.
-          started = client.post("/api/mission/start", json={"robots": ["go2"]})
-          assert started.status_code == 200, started.status_code
-          assert started.get_json()["algorithmId"] == DEFAULT_ALGORITHM_ID
-
-          stopped = client.post("/api/mission/stop", json={"robots": ["go2"]})
-          assert stopped.status_code == 200, stopped.status_code
-      PY
+    - python -m pytest
 
 # The robot has no job in the quality stage on purpose. Its linters are ament
 # linters, which are ctest tests, so `colcon test` below already runs them and

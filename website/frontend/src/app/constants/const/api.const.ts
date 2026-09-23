@@ -1,8 +1,8 @@
-export const SOCKET_EVENT = {
-  stateUpdate: 'state_update',
-} as const;
+export enum SocketEvent {
+  StateUpdate = 'state_update',
+}
 
-export const API_ENDPOINT = {
-  missionStart: '/mission/start',
-  missionStop: '/mission/stop',
-} as const;
+export enum ApiEndpoint {
+  MissionStart = '/mission/start',
+  MissionStop = '/mission/stop',
+}
