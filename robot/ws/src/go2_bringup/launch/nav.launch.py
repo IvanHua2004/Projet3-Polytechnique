@@ -1,14 +1,3 @@
-"""Go2 simulation navigating autonomously on a map saved earlier.
-
-Runs the simulator plus the full Nav2 stack, including the map server and AMCL
-for localisation. Make a map with slam.launch.py first.
-
-    ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
-
-Set the initial pose in RViz with the "2D Pose Estimate" tool before giving a
-goal. AMCL does not know where the robot is until you do.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory

@@ -1,48 +1,15 @@
-"""Bridge between the website backend and the robot's ROS 2 graph.
-
-This node runs inside the robot container, next to the simulation. It is two
-things at once: a Socket.IO *client* of the website backend, and an ordinary
-ROS 2 node. There is no HTTP server on this side, which is what
-website/docs/api-contract.md means by "WebSocket only - no HTTP on this side".
-
-    dashboard --POST /api/mission/start--> backend
-                                             |
-                                    emit "start_mission"
-                                             v
-                                       node_controller
-                                             |
-                             subprocess: ros2 launch <algorithm>
-                                             |
-                                       /robot_state
-                                             v
-    dashboard <--"state_update"-- backend <--+ emit "state_update"
-
-The Socket.IO client and the ROS executor do not share a thread, and the
-handover between them is the delicate part of this file.
-
-python-socketio starts a *new* thread for every message it receives, and it
-does not serialise them: two events arriving together run their handlers side
-by side. So the handlers below do one thing and return, and that one thing is
-the only operation guaranteed to be safe from any thread - putting a command on
-a queue. A timer on the ROS executor thread drains it, which is what leaves
-_algorithm_process, the publisher and the subprocess calls in one thread's
-hands.
-
-Doing the work in the handlers instead breaks three ways:
-
-  * _start_algorithm checks whether a mission is running before starting one.
-    Two handlers in parallel both pass that check, two `ros2 launch` processes
-    start, one pid is remembered, and the robot walks on with nobody left able
-    to stop the other.
-  * rclpy's default executor is single threaded by design; publishing from a
-    thread it does not own, while it is in its own wait set, is unsupported.
-  * _stop_algorithm waits up to a second for a process to die. Spending that
-    second inside the Socket.IO library stops it reading the socket, and the
-    backend's ping timeout is what decides how long that stays harmless.
-
-The other direction needs no queue: socketio.Client.emit is thread safe, so the
-/robot_state subscription emits straight from the executor thread.
-"""
+# Bridge between the website backend and the robot's ROS 2 graph. A Socket.IO
+# client of the backend and a ROS 2 node at once; no HTTP server on this side.
+#
+#   dashboard --POST--> backend --"start_mission"--> node_controller
+#                                                           |
+#                                           subprocess: ros2 launch <algorithm>
+#                                                           |
+#   dashboard <--"state_update"-- backend <---------- /robot_state
+#
+# python-socketio runs each handler on its own thread, so handlers only queue a
+# command; a ROS timer drains it, keeping the subprocess, the publisher and
+# _algorithm_process in one thread. Emitting needs no queue: it is thread safe.
 
 import os
 import queue
@@ -60,9 +27,7 @@ from rclpy.node import Node
 import rclpy.signals
 import socketio
 
-# go2_msgs and the API contract disagree on one name: the message calls a
-# running mission EXPLORING, the contract calls it MOVING. This table is the
-# single place that difference lives, so neither side has to know about it.
+# go2_msgs says EXPLORING where the API contract says MOVING.
 STATE_NAMES = {
     RobotState.IDLE: "IDLE",
     RobotState.EXPLORING: "MOVING",
@@ -71,24 +36,19 @@ STATE_NAMES = {
     RobotState.IDENTIFYING: "IDENTIFYING",
 }
 
-# How long to wait between two attempts at reaching a backend that is not up
-# yet. The simulation and the website start independently, so this is the
-# normal case at boot, not an error.
+# Retry delay. The simulation and the website start independently, so an
+# unreachable backend is normal at boot, not an error.
 RECONNECT_DELAY_SEC = 2.0
 
-# How often the queue filled by the Socket.IO thread is drained. Fast enough
-# that "end mission" feels immediate, cheap enough to run forever on an empty
-# queue.
+# Queue drain period. Fast enough that "end mission" feels immediate.
 COMMAND_POLL_PERIOD_SEC = 0.05
 
-# How often the controller manager is asked whether the robot can move yet.
-# Twice a second is plenty for something that takes tens of seconds to become
-# true, and it keeps the service traffic negligible.
+# How often the controller manager is polled. Twice a second is plenty.
 READY_POLL_PERIOD_SEC = 0.5
 
 
+# Starts and stops mission algorithms on behalf of the web dashboard.
 class NodeController(Node):
-    """Starts and stops mission algorithms on behalf of the web dashboard."""
 
     def __init__(self):
         super().__init__("node_controller")
@@ -98,25 +58,20 @@ class NodeController(Node):
         self._robot_id = self.declare_parameter("robot_id", "go2").value
         self._stop_grace_period = self.declare_parameter("stop_grace_period", 1.0).value
 
-        # Which ros2_control controller has to be active before a mission may
-        # start, and how long to wait for it. Empty skips the check, for a
-        # robot not driven through ros2_control. The timeout is long on
-        # purpose: robot.launch.py holds that controller's spawner behind a
-        # TimerAction(period=30.0), so anything shorter would give up on a
-        # robot that is merely still starting.
+        # Controller that must be active before a mission starts; empty skips
+        # the check. The wait is long because robot.launch.py holds that
+        # spawner behind a TimerAction.
         self._required_controller = self.declare_parameter(
             "required_controller", "joint_group_effort_controller").value
         self._ready_timeout = self.declare_parameter("ready_timeout", 60.0).value
 
-        # The one handover point between the two threads: the Socket.IO
-        # handlers below put commands in, the timer takes them out. Everything
-        # else in this class belongs to the ROS executor thread alone.
+        # The one handover point between the two threads; everything else
+        # here belongs to the ROS executor thread.
         self._commands = queue.Queue()
         self._algorithm_process = None
         self._last_state_sent = None
 
-        # A start that is waiting for the robot to become drivable:
-        # (algorithm_id, deadline). See _serve_pending_start.
+        # (algorithm_id, deadline) while waiting for the robot to be drivable.
         self._pending_start = None
         self._next_ready_check = 0.0
         self._ready_future = None
@@ -134,36 +89,26 @@ class NodeController(Node):
         self._sio.on("start_mission", self._on_start_mission)
         self._sio.on("stop_mission", self._on_stop_mission)
 
-        # Connecting from a background thread means the node still comes up
-        # when the website is not running yet, and keeps retrying, instead of
-        # dying at startup and taking the whole launch file with it.
+        # A background thread, so the node still comes up with no website yet.
         threading.Thread(target=self._connect_forever, daemon=True).start()
 
+    # Called from main's finally block: stopping the controller must also stop
+    # the robot, or Ctrl-C leaves an algorithm walking with nobody to stop it.
     def shutdown(self):
-        """Leave nothing running behind us.
-
-        Called from main's finally block, so that stopping the controller also
-        stops the robot. Without it, Ctrl-C on the launch file would kill the
-        controller and leave an algorithm walking with nobody left to stop it.
-        """
         self._cancel_pending_start()
         if self._algorithm_process is not None:
             self._stop_algorithm()
         if self._sio.connected:
             self._sio.disconnect()
 
-    # ------------------------------------------------------------------
     # Socket.IO thread. Nothing here may touch a ROS object.
-    # ------------------------------------------------------------------
 
     def _connect_forever(self):
         while rclpy.ok():
             try:
                 self._sio.connect(self._backend_url)
-                # connect() returns as soon as the handshake is done. wait()
-                # blocks for as long as the connection lives, including across
-                # the client's own automatic reconnections, and only returns
-                # once it has given up for good.
+                # connect() returns after the handshake; wait() blocks until
+                # the client gives up, across its own reconnections.
                 self._sio.wait()
             except socketio.exceptions.ConnectionError as error:
                 self.get_logger().warning(
@@ -186,9 +131,7 @@ class NodeController(Node):
         self.get_logger().info("Received stop_mission")
         self._commands.put(("stop", None))
 
-    # ------------------------------------------------------------------
     # ROS executor thread.
-    # ------------------------------------------------------------------
 
     def _run_pending_commands(self):
         while True:
@@ -205,20 +148,10 @@ class NodeController(Node):
 
         self._serve_pending_start()
 
+    # Take a start_mission and hold it until the robot can act on it. The
+    # dashboard's button works long before required_controller is spawned, and
+    # a gait nothing executes throws the robot over once it catches up.
     def _accept_start(self, algorithm_id):
-        """Take a start_mission, and hold it until the robot can act on it.
-
-        Not started outright, because the dashboard's button is reachable long
-        before the robot can walk. CHAMP subscribes to cmd_vel within a couple
-        of seconds, but what actually moves the legs is the controller named by
-        required_controller, and robot.launch.py does not spawn it until 30 s
-        in. An algorithm launched in between drives a gait that nothing
-        executes, and when the controller does activate it is handed a stride
-        already in full swing against joints that have not moved at all: the
-        effort loops close that gap as fast as they can and throw the robot
-        over. Measured on 22 September 2026: mission started at t+15 s,
-        controller active at t+35 s, robot down.
-        """
         if self._algorithm_process is not None or self._pending_start is not None:
             self.get_logger().warning("A mission is already running, ignoring start_mission")
             return
@@ -256,15 +189,10 @@ class NodeController(Node):
                 f"'{self._required_controller}' is active: ros2 control list_controllers")
             self._emit_state("ERROR")
 
+    # Whether the controller that moves the joints is active yet. Spread over
+    # several calls rather than blocking: this runs in the executor's own timer,
+    # and a future of that executor could never complete while we hold it.
     def _robot_is_drivable(self):
-        """Whether the controller that moves the joints is active yet.
-
-        Spread over several calls rather than waiting for the answer, because
-        this runs inside the executor's own timer: blocking here would freeze
-        the node, and a future belonging to this executor could never complete
-        while we hold it. So one call sends the request and a later one reads
-        it.
-        """
         if not self._required_controller:
             return True
 
@@ -291,10 +219,8 @@ class NodeController(Node):
                 f"Unknown algorithm id '{algorithm_id}'. Known ids: {sorted(ALGORITHMS)}")
             return
 
-        # start_new_session puts ros2 launch and every node it spawns in their
-        # own process group. That group is what gets signalled on stop, and
-        # keeping it separate is what stops that signal from also reaching this
-        # controller, which shares its group with whatever launched it.
+        # Its own process group, so the stop signal reaches ros2 launch and
+        # every node it spawned, but not this controller.
         self._algorithm_process = subprocess.Popen(
             ["ros2", "launch", algorithm.package, algorithm.launch_file],
             start_new_session=True,
@@ -304,10 +230,7 @@ class NodeController(Node):
             f"({algorithm.package} {algorithm.launch_file})")
 
     def _stop_algorithm(self):
-        # The zero velocity goes out first, before any waiting at all. R.F.2
-        # allows one second to bring the robot to a halt, and none of that
-        # budget should be spent waiting for a process to notice a signal.
-        self._publish_zero_velocity()
+\        self._publish_zero_velocity()
 
         process = self._algorithm_process
         self._algorithm_process = None
@@ -326,15 +249,10 @@ class NodeController(Node):
             self._signal_process_group(process, signal.SIGKILL)
             process.wait()
 
-        # Again, now that nothing is left alive to publish a forward velocity
-        # after ours. The algorithm sends its own zero Twist on the way out, but
-        # only when it was given the chance to shut down cleanly.
+        # Again, now nothing is left alive to publish a velocity after ours.
         self._publish_zero_velocity()
 
-        # Likewise for the state. The algorithm publishes IDLE as it exits and
-        # that reaches the dashboard through _forward_state, but a killed one
-        # never gets to, and the dashboard must not be left showing a mission
-        # that is over. Saying it twice costs nothing.
+        # Likewise: a killed algorithm never publishes its own IDLE.
         self._emit_state("IDLE")
         self.get_logger().info("Mission stopped")
 
@@ -346,9 +264,7 @@ class NodeController(Node):
             pass
 
     def _publish_zero_velocity(self):
-        # One message is enough: the publisher is reliable, and it was created
-        # at startup, so discovery with the gait controller completed long
-        # before any mission started.
+        # One message is enough: the publisher is reliable and long discovered.
         self._cmd_vel_publisher.publish(Twist())
 
     def _forward_state(self, message):
@@ -364,8 +280,7 @@ class NodeController(Node):
 
         self._sio.emit("state_update", {"id": robot_id or self._robot_id, "state": state})
 
-        # The algorithm repeats its state once a second as a heartbeat, so only
-        # the transitions are worth a line in the log.
+        # The state repeats once a second, so only transitions are worth a log.
         if state != self._last_state_sent:
             self.get_logger().info(f"Sent state_update '{state}'")
             self._last_state_sent = state
@@ -376,15 +291,12 @@ def _raise_keyboard_interrupt(signal_number, frame):
 
 
 def main(args=None):
-    # SignalHandlerOptions.NO, for the same reason the algorithm disables
-    # rclpy's handler: the default one shuts the context down the moment the
-    # signal arrives, and a dead context can neither publish the zero velocity
-    # that stops the robot nor tell the backend the mission is over.
+    # SignalHandlerOptions.NO: the default shuts the context down at once, and
+    # a dead context cannot publish the zero velocity that stops the robot.
     rclpy.init(args=args, signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
 
-    # ros2 launch sends SIGINT, but `docker stop` sends SIGTERM, whose default
-    # action is to kill the process outright. Turning it into the same
-    # KeyboardInterrupt gives both one shutdown path.
+    # ros2 launch sends SIGINT, docker stop SIGTERM. One KeyboardInterrupt for
+    # both gives a single shutdown path.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
 
     node = NodeController()

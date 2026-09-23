@@ -1,19 +1,8 @@
-"""Which mission algorithms node_controller knows how to start.
-
-The dashboard names an algorithm by id and the backend puts that id in the
-start_mission event. This table is what turns the id into something launchable,
-and it is the only thing that has to change to add an algorithm: write its
-launch file in go2_algorithms, add one entry here, and node_controller picks it
-up without being touched.
-"""
-
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class Algorithm:
-    """One launchable mission algorithm."""
-
     package: str
     launch_file: str
 
