@@ -172,7 +172,7 @@ TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
   ASSERT_NE(manager->identify_timer_, nullptr);
 
-  manager->identify_timer_->execute_callback();
+  manager->identify_timer_->execute_callback(nullptr);
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
