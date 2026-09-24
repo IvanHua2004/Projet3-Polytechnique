@@ -752,7 +752,7 @@ services and actions, never by including each other's headers.
 what satisfies R.C.2. When you add a package, it gets composed in there rather
 than being launched separately.
 
-Do not edit `unitree_go2_ros2`. If you need different behaviour froros2 launch go2_bringup nav.launch.pym it,
+Do not edit `unitree_go2_ros2`. If you need different behaviour from it,
 override the parameter or the launch argument from `go2_bringup`. The three
 patches we do carry are listed under Vendored code, and each one is a cost the
 next time we update it.
