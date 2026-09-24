@@ -1,6 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { INITIAL_MISSIONS, MISSION_ID_LENGTH } from '@app/constants/const/mission.const';
 import { Mission } from '@app/constants/interfaces/mission.interface';
+import { MissionStatus } from '@app/constants/types/mission-status.type';
 
 @Injectable({ providedIn: 'root' })
 export class MissionDataService {
@@ -14,7 +15,7 @@ export class MissionDataService {
       id,
       name: `Mission commune - ${robotNames.join(' + ')}`,
       robots: robotNames,
-      status: 'inProgress',
+      status: MissionStatus.InProgress,
       progress: 0,
     };
     this.missions.update((current) => [...current, mission]);

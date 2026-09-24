@@ -2,19 +2,21 @@ import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
-  online: 'En ligne',
-  mission: 'En mission',
-  maintenance: 'Maintenance',
-  offline: 'Hors ligne',
+  [RobotStatus.Online]: 'En ligne',
+  [RobotStatus.Mission]: 'En mission',
+  [RobotStatus.Maintenance]: 'Maintenance',
+  [RobotStatus.Offline]: 'Hors ligne',
+  [RobotStatus.Identifying]: 'En identification',
+  [RobotStatus.Error]: 'Erreur',
 };
 
-export const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
+export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStatus.Mission];
 
 export const ROBOTS: RobotStat[] = [
   {
     id: 'alpha-01',
     name: 'Alpha-01',
-    status: 'online',
+    status: RobotStatus.Online,
     battery: 87,
     zone: 'Zone A',
     mission: 'Patrol',
@@ -25,7 +27,7 @@ export const ROBOTS: RobotStat[] = [
   {
     id: 'beta-02',
     name: 'Beta-02',
-    status: 'mission',
+    status: RobotStatus.Mission,
     battery: 62,
     zone: 'Zone B',
     mission: 'Transport 03',
@@ -36,7 +38,7 @@ export const ROBOTS: RobotStat[] = [
   {
     id: 'gamma-03',
     name: 'Gamma-03',
-    status: 'maintenance',
+    status: RobotStatus.Maintenance,
     battery: 15,
     zone: 'Bay 2',
     mission: null,
@@ -47,7 +49,7 @@ export const ROBOTS: RobotStat[] = [
   {
     id: 'delta-04',
     name: 'Delta-04',
-    status: 'offline',
+    status: RobotStatus.Offline,
     battery: 0,
     zone: 'Dock',
     mission: null,

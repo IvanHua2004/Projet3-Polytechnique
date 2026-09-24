@@ -22,16 +22,18 @@ export class RobotStatsPage {
   private readonly http = inject(HttpClient);
 
   protected readonly missionActive = signal(false);
-  protected readonly actionStatus = signal<MissionActionStatus>('idle');
+  protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
 
+  protected readonly missionActionStatus = MissionActionStatus;
+  protected readonly robotStatus = RobotStatus;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
-  protected readonly robots = this.robotData.getAll();
+  protected readonly robots = this.robotData.robots;
 
   protected readonly selectedCount = this.robotData.selectedCount;
   protected readonly selectedNames = this.robotData.selectedNames;
 
   protected count(status: RobotStatus): number {
-    return this.robots.filter((robot) => robot.status === status).length;
+    return this.robots().filter((robot) => robot.status === status).length;
   }
 
   protected isSelectable(robot: RobotStat): boolean {
@@ -40,6 +42,10 @@ export class RobotStatsPage {
 
   protected isSelected(id: string): boolean {
     return this.robotData.isSelected(id);
+  }
+
+  protected isIdentifying(robot: RobotStat): boolean {
+    return robot.status === RobotStatus.Identifying;
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -54,22 +60,33 @@ export class RobotStatsPage {
     this.missionData.addMission(this.selectedNames());
     this.robotData.clearSelection();
     this.missionActive.set(true);
-    this.actionStatus.set('starting');
+    this.actionStatus.set(MissionActionStatus.Starting);
     this.http.post(`${environment.apiUrl}/mission/start`, { robots: robotIds }).subscribe({
-      next: () => this.actionStatus.set('moving'),
-      error: () => this.actionStatus.set('error'),
+      next: () => this.actionStatus.set(MissionActionStatus.Moving),
+      error: () => this.actionStatus.set(MissionActionStatus.Error),
     });
   }
 
   protected stopMission(): void {
-    this.actionStatus.set('stopping');
+    this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.robotData.selectedIdList();
     this.http.post(`${environment.apiUrl}/mission/stop`, { robots: robotIds }).subscribe({
       next: () => {
-        this.actionStatus.set('stopped');
+        this.actionStatus.set(MissionActionStatus.Stopped);
         this.missionActive.set(false);
       },
-      error: () => this.actionStatus.set('error'),
+      error: () => this.actionStatus.set(MissionActionStatus.Error),
+    });
+  }
+
+  protected identifyRobot(event: Event, robot: RobotStat): void {
+    event.stopPropagation();
+    if (this.isIdentifying(robot)) {
+      return;
+    }
+    this.robotData.setStatus(robot.id, RobotStatus.Identifying);
+    this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
+      error: () => this.robotData.setStatus(robot.id, RobotStatus.Error),
     });
   }
 }

@@ -49,6 +49,8 @@
 .robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
 .robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
+.robot-card.status-identifying { border-color: rgba(34, 211, 238, 0.6); }
+.robot-card.status-error { border-color: rgba(239, 68, 68, 0.45); }
 
 .card-top {
   display: flex;
@@ -105,6 +107,8 @@
 .status-mission .dot { background: var(--blue); }
 .status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
+.status-identifying .dot { background: var(--cyan); }
+.status-error .dot { background: var(--red); }
 
 .robot-status {
   margin: 0;
@@ -150,6 +154,8 @@
 .status-mission .battery-fill { background: var(--blue); }
 .status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }
+.status-identifying .battery-fill { background: var(--cyan); }
+.status-error .battery-fill { background: var(--text-muted); }
 
 .mission-line {
   margin: 0.4rem 0 0;
@@ -229,6 +235,30 @@
 
 .stop-mission-btn:hover {
   background: rgba(239, 68, 68, 0.12);
+}
+
+.identify-button {
+  width: 50%;
+  height: 3em;
+  align-self: center;
+  margin-top: 1em;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border: 2px solid var(--cyan);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cyan);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.identify-button:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.identify-button:disabled {
+  cursor: not-allowed;
 }
 
 /* Phones: the action bar stacks and its buttons fill the width. */

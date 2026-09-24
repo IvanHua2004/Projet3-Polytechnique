@@ -2,13 +2,13 @@
 
 <app-page-shell title="Carte combinée de l'exploration">
   <div class="combined-map">
-    @for (obstacle of obstacles; track obstacle.label + obstacle.x) {
+    @for (obstacle of obstacles(); track obstacle.label + obstacle.x) {
       <div class="marker obstacle" [style.left.%]="obstacle.x" [style.top.%]="obstacle.y">
         <span class="marker-label">{{ obstacle.label }}</span>
       </div>
     }
 
-    @for (robot of robots; track robot.id) {
+    @for (robot of robots(); track robot.id) {
       <button
         type="button"
         class="marker robot-marker"
