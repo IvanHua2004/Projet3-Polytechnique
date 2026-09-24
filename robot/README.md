@@ -378,6 +378,11 @@ To call 'Start mission' request (the self exploration on map):
 ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: 'go2_1'}"
 ```
 
+To call 'Stop mission' request
+```bash
+ros2 service call /stop_mission go2_msgs/srv/StopMission "{robot_id: 'go2_1'}"
+```
+
 To track the robot state 
 ```bash
 ros2 topic echo /robot_state
