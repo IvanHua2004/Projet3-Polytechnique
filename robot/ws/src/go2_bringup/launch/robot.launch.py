@@ -1,17 +1,3 @@
-"""One Go2, optionally inside a namespace, joining a world that already runs.
-
-Replaces unitree_go2_sim/launch/unitree_go2_launch.py on our path; that file is
-still vendored and still works standalone. `namespace:=""`, the default,
-reproduces the un-namespaced graph exactly.
-
-See "Running more than one robot" in robot/README.md for what a namespace moves,
-what stays global, and why the description needed patching too.
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -26,9 +12,6 @@ from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetParameter
 
-# ros_gz_bridge uses one name for both the Gazebo and the ROS end and cannot
-# remap them apart, so these are prefixed here rather than left to
-# PushROSNamespace.
 CORE_BRIDGES = (
     "imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU",
     "gps/fix@sensor_msgs/msg/NavSatFix[gz.msgs.NavSat",
@@ -91,11 +74,8 @@ def launch_setup(context, *args, **kwargs):
     )
 
     namespace = LaunchConfiguration("namespace").perform(context)
-    # The same string the xacro computes for the Gazebo side.
     prefix = namespace + "/" if namespace else ""
 
-    # Gazebo refuses two models with the same name, so the model name follows
-    # the namespace unless it is given explicitly.
     robot_name = LaunchConfiguration("robot_name").perform(context)
     if not robot_name:
         robot_name = namespace or "go2"
@@ -116,8 +96,6 @@ def launch_setup(context, *args, **kwargs):
         package="robot_state_publisher",
         executable="robot_state_publisher",
         output="screen",
-        # Must match the prefix the xacro stamps into every gz_frame_id, or
-        # sensor data arrives in a frame TF never heard of.
         parameters=[robot_description, {"frame_prefix": prefix}],
     )
 
@@ -138,22 +116,15 @@ def launch_setup(context, *args, **kwargs):
             {"hardware_connected": False},
             {"close_loop_odom": True},
         ],
-        # Relative on both sides. An absolute rule, as the vendored launch
-        # file had, only matches a node resolved at the root, so under a
-        # namespace it silently stops applying.
         remappings=[("cmd_vel/smooth", "cmd_vel")],
     )
 
-    # Subscribes to <foot>_foot_contacts and publishes foot_contacts, all
-    # relative, so it follows the namespace with no help.
     foot_contacts_bridge_node = Node(
         package="unitree_application",
         executable="foot_contacts_bridge",
         output="screen",
     )
 
-    # champ's state_estimation and message_relay already build their frame ids
-    # from get_namespace(), so they emit robot1/odom and friends unaided.
     state_estimator_node = Node(
         package="champ_base",
         executable="state_estimation_node",
@@ -167,8 +138,6 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
-    # robot_localization has no frame prefix parameter, so override the three
-    # frame names rather than duplicating the vendored yaml per robot.
     base_to_footprint_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -201,7 +170,6 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom")],
     )
 
-    # map stays shared between robots; only the child frame is per robot.
     map_to_odom_tf_node = Node(
         package="tf2_ros",
         name="map_to_odom_tf_node",
@@ -220,7 +188,6 @@ def launch_setup(context, *args, **kwargs):
         output="screen",
         arguments=[
             "-name", robot_name,
-            # Relative, so it reads /robot1/robot_description.
             "-topic", "robot_description",
             "-x", LaunchConfiguration("world_init_x"),
             "-y", LaunchConfiguration("world_init_y"),
@@ -241,12 +208,8 @@ def launch_setup(context, *args, **kwargs):
                 UnlessCondition(LaunchConfiguration("disable_velodyne_lidar"))),
     ]
 
-    # Named by the namespace the gz_ros2_control plugin was given in the
-    # xacro. Explicit rather than trusting the spawner's relative default.
     controller_manager = "/" + prefix + "controller_manager"
 
-    # Gazebo has to finish loading the model first. These periods come from
-    # the vendored launch file and are generous rather than tuned.
     controller_spawner_js = TimerAction(
         period=20.0,
         actions=[
@@ -294,8 +257,6 @@ def launch_setup(context, *args, **kwargs):
         controller_spawner_effort,
     ]
 
-    # PushROSNamespace("") is not the same as no namespace at all, so only push
-    # one when there is one to push.
     if namespace:
         inner.insert(0, PushROSNamespace(namespace))
 
