@@ -258,6 +258,9 @@
 }
 
 .identify-button:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
   cursor: not-allowed;
 }
 

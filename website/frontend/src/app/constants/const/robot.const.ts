@@ -10,7 +10,7 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Error]: 'Erreur',
 };
 
-export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStatus.Mission];
+export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStatus.Mission, RobotStatus.Identifying];
 
 export const ROBOTS: RobotStat[] = [
   {

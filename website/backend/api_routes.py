@@ -1,7 +1,10 @@
-from flask import Blueprint, jsonify
+import logging
 
-# Routes defined in docs/api-contract.md. Not implemented yet: every one returns 418.
+from flask import Blueprint, current_app, jsonify
+
+# Routes defined in docs/api-contract.md. Routes not implemented yet return 418.
 api = Blueprint("api", __name__)
+logger = logging.getLogger(__name__)
 
 
 def _not_implemented():
@@ -18,7 +21,10 @@ def list_robots():
 
 @api.route("/api/robots/<robot_id>/identify", methods=["POST"])
 def identify_robot(robot_id):
-    return _not_implemented()
+    logger.info("Identify requested for robot: %s", robot_id)
+    # The SocketIO instance is created in main.py, which imports this module.
+    current_app.extensions["socketio"].emit("identify", {"ids": [robot_id]})
+    return jsonify(status="identifying", id=robot_id)
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
