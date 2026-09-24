@@ -1,0 +1,117 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  /* the title glow extends past .hero-intro; never let it cause a sideways scroll */
+  overflow-x: clip;
+}
+
+.hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(2rem, 5vw, 3.5rem);
+  width: 100%;
+  max-width: 87.5rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 3rem) clamp(1.25rem, 4vw, 3rem) clamp(2rem, 5vw, 4rem);
+}
+
+.hero-intro {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: center;
+}
+
+.hero-intro::before {
+  content: "";
+  position: absolute;
+  inset: -3rem clamp(-8rem, -10vw, -1rem);
+  background: radial-gradient(ellipse at center, var(--cyan-dim) 0%, transparent 70%);
+  opacity: 0.5;
+  filter: blur(30px);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.hero-intro h1 {
+  color: var(--cyan);
+  font-size: clamp(1.75rem, 7vw, 2.75rem);
+  margin: 0;
+}
+
+.hero-intro h1::after {
+  content: "";
+  display: block;
+  width: 4.5rem;
+  height: 0.1875rem;
+  margin: 0.85rem auto 0;
+  background: var(--cyan);
+  border-radius: 2px;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  align-items: stretch;
+  gap: clamp(1rem, 3vw, 2rem);
+  width: 100%;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid var(--cyan-dim);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: clamp(1.25rem, 3vw, 2rem);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  border-color: var(--cyan);
+  transform: translateY(-4px);
+  box-shadow: 0 0 28px rgba(34, 211, 238, 0.22);
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.1rem;
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.icon svg {
+  width: 1.4em;
+  height: 1.4em;
+}
+
+.card p {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}

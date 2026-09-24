@@ -25,6 +25,11 @@ Thumbs.db
 *.log
 *.gzstate
 
+# --- tf2 / view_frames ---
+frames_*.gv
+frames_*.pdf
+
 # --- Environment / secrets ---
 .env
 *.env.local
+.venv/
