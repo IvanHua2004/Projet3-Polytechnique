@@ -36,6 +36,11 @@ def generate_launch_description():
             default_value=default_world,
             description="Path to the Gazebo world.",
         ),
+        DeclareLaunchArgument(
+            "robot_id",
+            default_value="go2_1",
+            description="Identifier of the robot this exploration node controls.",
+        ),
     ]
 
     # ---------------------------------------------------------
@@ -79,6 +84,7 @@ def generate_launch_description():
         parameters=[
             {
                 "use_sim_time": True,
+                "robot_id": LaunchConfiguration("robot_id"),
             }
         ],
     )

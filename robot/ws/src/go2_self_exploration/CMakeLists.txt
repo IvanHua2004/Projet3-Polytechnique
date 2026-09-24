@@ -14,6 +14,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(go2_msgs REQUIRED)
 
 # Frontier Explorer library
 add_library(frontier_explorer
@@ -48,6 +49,7 @@ ament_target_dependencies(frontier_explorer_node
         tf2
         tf2_ros
         nav2_msgs
+        go2_msgs
 )
 
 # Install

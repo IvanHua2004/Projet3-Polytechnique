@@ -367,12 +367,20 @@ and the viewer is not.
 
 ### Autonomous exploration
 
-Start the complete stack in one launch. Running only
-`ros2 run go2_self_exploration frontier_explorer_node` cannot work because the
-explorer does not start SLAM, Nav2, or the TF publishers it needs.
+Start the node which contain topic (robot_state) and services (start_mission, stop_mission, etc...). For the moment the robot id is go2_1
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py
+```
+
+To call 'Start mission' request (the self exploration on map):
+```bash
+ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: 'go2_1'}"
+```
+
+To track the robot state 
+```bash
+ros2 topic echo /robot_state
 ```
 
 to see the robot exploring from rviz2 (more convenient for pc with no GPU)
@@ -383,11 +391,26 @@ rviz2 -d $(ros2 pkg prefix unitree_go2_sim)/share/unitree_go2_sim/rviz/rviz.rviz
 to see the robot discover the map and see the different point where the robot goes
 ```bash
 rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz       --ros-args -p use_sim_time:=true
-
 ```
 
 Wait until the robot is standing, then let the explorer drive it. For a
 headless run, use `gui:=false rviz:=false`.
+
+ros2 launch exploration.launch.py
+        │
+        ▼
+  frontier_explorer_node (processus)
+        │
+        ├── create the service  /start_mission   ┐
+        ├── create the service  /stop_mission
+        └── publish the topic   /robot_state
+
+rosbridge_server
+        │
+        ▼
+  web site (connect one time with websocket)
+        ├── call the service /start_mission
+        └── subscribe to topic /robot_state to get the robot state or battery percent
 
 ### Checking it is healthy
 

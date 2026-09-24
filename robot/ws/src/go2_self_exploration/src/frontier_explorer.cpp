@@ -1,6 +1,7 @@
 #include "../include/go2_self_exploration/frontier_explorer.hpp"
 #include "../include/go2_self_exploration/robot_utils.h"
 
+#include <cmath>
 
 using namespace robot_utils;
 
@@ -26,7 +27,7 @@ namespace go2_self_exploration {
 
         for (const auto& direction : directions)
         {
-            const Point2D offset = robot_utils::coordinateFromDirection(direction);
+            const Point2D offset = coordinateFromDirection(direction);
             const int neighbor_column = column + static_cast<int>(offset.x);
             const int neighbor_row = row + static_cast<int>(offset.y);
             if (neighbor_column < 0 || neighbor_column >= width || neighbor_row < 0 || neighbor_row >= height)
@@ -123,7 +124,7 @@ namespace go2_self_exploration {
                 const int row = static_cast<int>(current.y);
                 for (const auto& direction : directions)
                 {
-                    const Point2D offset = robot_utils::coordinateFromDirection(direction);
+                    const Point2D offset = coordinateFromDirection(direction);
                     const int neighbor_column = column + static_cast<int>(offset.x);
                     const int neighbor_row = row + static_cast<int>(offset.y);
                     if (neighbor_row < 0 || neighbor_row >= height || neighbor_column < 0 || neighbor_column >= width)
@@ -149,8 +150,6 @@ namespace go2_self_exploration {
                 continue;
             }
 
-            // Centroïde en coordonnées de grille (ne pas convertir ici,
-            // findNextGoal fait la conversion vers le monde une seule fois).
             cluster.centroid = calculateCentroid(cluster.cells);
             clusters.push_back(cluster);
         }
@@ -172,9 +171,8 @@ namespace go2_self_exploration {
     {
         const int center_column = static_cast<int>(std::round(centroid.x));
         const int center_row = static_cast<int>(std::round(centroid.y));
-        constexpr int search_radius = 10;
 
-        for (int radius = 0; radius <= search_radius; ++radius)
+        for (int radius = 0; radius <= GOAL_SEARCH_RADIUS; ++radius)
         {
             for (int dy = -radius; dy <= radius; ++dy)
             {
@@ -208,33 +206,24 @@ namespace go2_self_exploration {
 
     double FrontierExplorer::computeUtility(double distance, std::size_t cluster_size) const
     {
-        constexpr double kEpsilon = 0.1; // évite division par zéro
-        // Grand cluster proche = très désirable.
-        // Petit cluster lointain = peu désirable.
-        return static_cast<double>(cluster_size) / (distance + kEpsilon);
+        // A large nearby cluster is highly desirable.
+        // A small distant cluster is less desirable.
+        return static_cast<double>(cluster_size) / (distance + K_EPSILON);
     }
 
     std::optional<geometry_msgs::msg::PoseStamped>
-    FrontierExplorer::findNextGoal(
-        const nav_msgs::msg::OccupancyGrid& map,
-        const Point2D& robot_position,
-        const std::vector<Point2D>& banned_goals,
-        double ban_radius) const
+    FrontierExplorer::findNextGoal(const nav_msgs::msg::OccupancyGrid& map, const Point2D& robot_position, const std::vector<Point2D>& banned_goals) const
     {
-        // 1. Trouver toutes les cellules frontier.
         const auto frontier_cells = findFrontierCells(map);
         if (frontier_cells.empty()) {
             return std::nullopt;
         }
 
-        // 2. Regrouper les cellules en clusters.
         const auto clusters = clusterFrontiers(map, frontier_cells);
         if (clusters.empty()) {
             return std::nullopt;
         }
 
-        // 3. Choisir le cluster avec la meilleure utilité
-        //    (compromis distance / taille), en excluant les buts bannis.
         const FrontierCluster* best_cluster = nullptr;
         double best_utility = -1.0;
 
@@ -247,8 +236,10 @@ namespace go2_self_exploration {
                 [&](const Point2D& banned) {
                     const double dx = cluster_world_position.x - banned.x;
                     const double dy = cluster_world_position.y - banned.y;
-                    return (dx * dx + dy * dy) < (ban_radius * ban_radius);
+                    return (dx * dx + dy * dy) <
+                           (NODE_BAN_RADIUS * NODE_BAN_RADIUS);
                 });
+
             if (is_banned) {
                 continue;
             }
@@ -258,7 +249,7 @@ namespace go2_self_exploration {
             const double distance = std::sqrt(dx * dx + dy * dy);
 
             if (distance < MIN_FRONTIER_DISTANCE) {
-                continue; // trop proche pour justifier un nouveau goal
+                continue;
             }
 
             const double utility = computeUtility(distance, cluster.cells.size());
@@ -273,8 +264,6 @@ namespace go2_self_exploration {
             return std::nullopt;
         }
 
-        // 4. Trouver la cellule du cluster la plus proche du centroïde
-        //    (les deux sont en coordonnées de grille ici, comparaison cohérente).
         Point2D goal_cell = best_cluster->cells.front();
         double best_cell_distance_squared = std::numeric_limits<double>::max();
 
@@ -291,10 +280,9 @@ namespace go2_self_exploration {
             }
         }
 
-        // 5. Convertir la cellule de grille en coordonnées monde.
         const auto goal_position = cellToWorld(map, goal_cell);
+        const double goal_yaw = std::atan2(goal_position.y - robot_position.y, goal_position.x - robot_position.x);
 
-        // 6. Construire le goal Nav2.
         geometry_msgs::msg::PoseStamped goal;
         goal.header.frame_id = map.header.frame_id;
         goal.pose.position.x = goal_position.x;
@@ -302,8 +290,8 @@ namespace go2_self_exploration {
         goal.pose.position.z = 0.0;
         goal.pose.orientation.x = 0.0;
         goal.pose.orientation.y = 0.0;
-        goal.pose.orientation.z = 0.0;
-        goal.pose.orientation.w = 1.0;
+        goal.pose.orientation.z = std::sin(goal_yaw / 2.0);
+        goal.pose.orientation.w = std::cos(goal_yaw / 2.0);
 
         return goal;
     }

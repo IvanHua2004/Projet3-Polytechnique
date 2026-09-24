@@ -9,6 +9,7 @@
 
 namespace robot_utils {
 
+    static constexpr int NB_DIRECTIONS = 8;
     struct Point2D {
         double x; // col = width
         double y; // row = height
@@ -45,7 +46,7 @@ namespace robot_utils {
         DownRight
     };
 
-    constexpr std::array<Direction, 8> directions = {
+    constexpr std::array<Direction, NB_DIRECTIONS> directions = {
         Direction::Up,
         Direction::Down,
         Direction::Left,
@@ -56,14 +57,6 @@ namespace robot_utils {
         Direction::DownRight
     };
 
-    class RobotUtils {
-        public:
-            static bool isUnknown(int value) noexcept;
-            static bool isFree(int value) noexcept;
-            static bool isObstacle(int value) noexcept;
-            static Point2D coordinateFromDirection(Direction direction) noexcept;
-            static Point2D pointWithDirection(const Point2D& origin, Direction direction) noexcept;
-    };
 
     bool isUnknown(int value) noexcept;
     bool isFree(int value) noexcept;
