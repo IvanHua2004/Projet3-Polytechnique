@@ -116,9 +116,8 @@ def launch_setup(context, *args, **kwargs):
             {"close_loop_odom": True},
         ],
         # All its topics are relative, so it follows the namespace on its own.
-            remappings=[("cmd_vel/smooth", "cmd_vel")],
+        remappings=[("cmd_vel/smooth", "cmd_vel")],
     )
-
 
     foot_contacts_bridge_node = Node(
         package="unitree_application",
