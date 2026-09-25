@@ -25,6 +25,9 @@ Thumbs.db
 *.log
 *.gzstate
 
+# --- Worlds from go2_sim_world/scripts/generate_world.py ---
+worlds_generated/
+
 # --- tf2 / view_frames ---
 frames_*.gv
 frames_*.pdf

@@ -115,12 +115,11 @@ def launch_setup(context, *args, **kwargs):
             {"hardware_connected": False},
             {"close_loop_odom": True},
         ],
-        # Relative on both sides: an absolute rule only matches at the root,
-        # so under a namespace it silently stops applying.
-        remappings=[("cmd_vel/smooth", "cmd_vel")],
+        # All its topics are relative, so it follows the namespace on its own.
+            remappings=[("cmd_vel/smooth", "cmd_vel")],
     )
 
-    # All its topics are relative, so it follows the namespace on its own.
+
     foot_contacts_bridge_node = Node(
         package="unitree_application",
         executable="foot_contacts_bridge",
@@ -194,7 +193,6 @@ def launch_setup(context, *args, **kwargs):
         output="screen",
         arguments=[
             "-name", robot_name,
-            # Relative, so it reads /robot1/robot_description.
             "-topic", "robot_description",
             "-x", LaunchConfiguration("world_init_x"),
             "-y", LaunchConfiguration("world_init_y"),

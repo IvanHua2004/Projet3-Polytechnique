@@ -7,6 +7,12 @@ install(DIRECTORY worlds
   DESTINATION share/${PROJECT_NAME}
 )
 
+# lib/<package> is where ros2 run looks, so the generator is reachable as
+#   ros2 run go2_sim_world generate_world.py
+install(PROGRAMS scripts/generate_world.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   # The linters are invoked explicitly rather than through ament_lint_auto,
   # because two of them need an argument and ament_lint_auto cannot pass one.
@@ -24,6 +30,11 @@ if(BUILD_TESTING)
   ament_pep257(--add-ignore D213)
   ament_lint_cmake()
   ament_xmllint()
+
+  # The generator is the first thing in this workspace with logic worth
+  # testing: it either guarantees R.C.3's constraints or it does not.
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_generate_world test/test_generate_world.py)
 endif()
 
 ament_package()

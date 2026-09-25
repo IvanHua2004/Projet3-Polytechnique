@@ -11,7 +11,7 @@ from launch.launch_description_sources import (
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Declared here and passed straight through to robot.launch.py.
+
 ROBOT_ARGUMENTS = (
     "namespace",
     "robot_name",
@@ -59,6 +59,17 @@ def generate_launch_description():
                         "world is still reachable with "
                         "world:=$(ros2 pkg prefix --share "
                         "unitree_go2_description)/worlds/default.sdf",
+        ),
+        DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Two successive launches give two different "
+                        "environments without restarting the container.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
         ),
         DeclareLaunchArgument(
             "namespace", default_value="",
@@ -131,6 +142,8 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 
