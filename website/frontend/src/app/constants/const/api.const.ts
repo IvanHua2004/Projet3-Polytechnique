@@ -2,7 +2,7 @@ export enum SocketEvent {
   StateUpdate = 'state_update',
 }
 
-export enum API_ENDPOINT {
+export enum ApiEndpoint {
   MissionStart = '/mission/start',
   MissionStop = '/mission/stop',
 }
