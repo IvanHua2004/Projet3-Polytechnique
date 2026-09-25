@@ -295,26 +295,33 @@ its legs and drifts slowly, which reads as nothing moving.
 
 ## Web dashboard bridge
 
-The buttons on the website run missions here. Nothing in this repository serves
-HTTP: `go2_controller`'s `node_controller` is a Socket.IO *client* of the
-website backend, and every command travels over that one connection.
+The buttons on the website run missions here. The robot serves no HTTP and
+knows nothing about the website: it runs **rosbridge**, which exposes its ROS
+graph over a WebSocket on port 9090, and the website backend is a client of it
+through **roslibpy**.
 
 ```
 dashboard --POST /api/mission/start--> backend :5050
+                                          |  roslibpy: call /start_mission
+                                          v  (go2_msgs/srv/StartMission)
+                                  rosbridge :9090
                                           |
-                                 emit "start_mission"
-                                 {ids, algorithmId}
                                           v
-                                    node_controller
+                                   node_controller --answers--> {success, message}
                                           |
                             ros2 launch go2_algorithms <algorithm>
                                           |
                           /cmd_vel <--+--> /robot_state
-                                          v
-dashboard <--"state_update"-- backend <---+ emit "state_update" {id, state}
+                                          |
+dashboard <--"state_update"-- backend <---+  roslibpy: subscribed to /robot_state
 ```
 
-It comes up with the simulation, so there is nothing extra to start:
+Every command gets an answer. The backend turns it into the HTTP status the
+dashboard sees: 200 when the robot accepted, 409 with the reason when it
+refused, 503 when rosbridge could not be reached.
+
+It comes up with the simulation, rosbridge included, so there is nothing extra
+to start:
 
 ```bash
 ros2 launch go2_bringup sim.launch.py
@@ -330,14 +337,11 @@ Then open <http://localhost:8080>, pick the robots, and press "Lancer la
 mission". The Go2 card turns "En mission" and the robot walks forward; "Terminer
 la mission" stops it.
 
-`backend_url` defaults to `http://127.0.0.1:5050`, which works because this
-container runs with `network_mode: host`, so the backend's published port is on
-the loopback interface. Point it elsewhere to drive the robot from another
-machine:
-
-```bash
-ros2 launch go2_bringup sim.launch.py backend_url:=http://192.168.1.20:5050
-```
+The backend looks for rosbridge at `host.docker.internal:9090`, which is this
+machine: `website/docker-compose.yml` maps that name to the host, because this
+container runs with `network_mode: host`. A robot on another machine is an
+environment variable on the backend, `ROSBRIDGE_HOST=192.168.1.20`, and
+`rosbridge_port:=` moves the port on this side.
 
 Turn the bridge off when you want `/cmd_vel` to yourself, for teleop or for a
 measurement nothing else may disturb:
@@ -345,6 +349,31 @@ measurement nothing else may disturb:
 ```bash
 ros2 launch go2_bringup sim.launch.py web_bridge:=false
 ```
+
+### The two services
+
+`node_controller` serves them, and they can be called without any website,
+which is the quickest way to tell a robot problem from a backend one:
+
+```bash
+ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: go2, algorithm_id: straight_line}"
+ros2 service call /stop_mission  go2_msgs/srv/StopMission  "{robot_id: go2}"
+```
+
+| Call | Answer |
+|---|---|
+| start, all fine | `success: true`, "Mission 'straight_line' accepted" |
+| start, unknown algorithm | `success: false`, with the ids it knows |
+| start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
+| start, mission already running | `success: false` |
+| stop | always `success: true`, saying whether a mission was running |
+
+Accepted is not started. The dashboard's button works from the first second,
+but the robot's legs have no controller until `joint_group_effort_controller`
+is spawned, and a gait nothing executes throws the robot over once it catches
+up. So an accepted mission is held until that controller is active, then
+launched. The dashboard learns it is moving from `/robot_state`, not from the
+answer.
 
 ### Adding an algorithm
 
@@ -358,46 +387,42 @@ ALGORITHMS = {
 }
 ```
 
-The id is what the backend puts in the `start_mission` event. It picks one today
+The id travels in `StartMission`'s `algorithm_id`. The backend picks one today
 rather than letting the dashboard choose; see `DEFAULT_ALGORITHM_ID` in
-`website/backend/main.py`.
+`website/backend/constants/mission.py`.
 
 Two things an algorithm owes the rest of the system:
 
 - **Publish `go2_msgs/RobotState` on `robot_state`.** That is the only way the
   dashboard learns anything. `EXPLORING` while the mission runs, `IDLE` when it
-  is over. `node_controller` translates those into the `MOVING` and `IDLE` the
-  API contract uses.
+  is over. The backend translates those into the `MOVING` and `IDLE` the API
+  contract uses, in `website/backend/robot_client.py`.
 - **Stop cleanly on SIGINT.** `node_controller` signals the whole process group
   and waits one second before resorting to SIGKILL. `straight_line_node.cpp`
   shows how: pass `SignalHandlerOptions::None` to `rclcpp::init` and take the
   signal yourself, because rclcpp's own handler tears the context down first,
   and a dead context cannot publish the zero velocity that halts the robot.
 
-### Why the controller is the workspace's one Python node
+### Why node_controller exists when rosbridge does
 
-Every other package here is C++, and this one is not, for a reason worth
-knowing before someone "fixes" it. There is no Socket.IO client for C++ in the
-Ubuntu archive, and the one library that exists, `socket.io-client-cpp`, speaks
-Engine.IO 3, which the backend's `python-socketio` 5.x server no longer accepts.
-Writing it in C++ means hand rolling the Engine.IO 4 framing over a raw
-WebSocket: roughly 250 lines of protocol plumbing that `python3-socketio` gives
-for free. The algorithm it launches is C++ like everything else; only the glue
-is Python.
+rosbridge exposes topics, services and actions; it cannot start or stop a
+process. Launching an algorithm, holding it until the robot can walk, and
+killing its process group on stop is what `node_controller` does, and it is
+all it does. It stays in Python because process management is simplest there.
 
 ### When nothing happens
 
 Work down the chain:
 
 ```bash
-# 1. is the controller in the graph at all?
-ros2 node list | grep node_controller
+# 1. are rosbridge and the controller in the graph?
+ros2 node list | grep -E "rosbridge|node_controller"
 
-# 2. did it reach the backend? Look for "Connected to the website backend".
-#    A repeated "Backend unreachable" means the website is not up.
-ros2 launch go2_bringup sim.launch.py 2>&1 | grep node_controller
+# 2. does the robot answer on its own, with no website involved?
+ros2 service call /stop_mission go2_msgs/srv/StopMission "{robot_id: go2}"
 
-# 3. does the backend see the robot? It logs every state it receives.
+# 3. did the backend reach rosbridge? Look for "Connected to the robot's
+#    rosbridge". A 503 from the dashboard means it did not.
 docker logs -f website-backend-1
 
 # 4. is the algorithm actually driving?
@@ -787,7 +812,7 @@ robot/
     │   │                        slam, nav
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration
     │   ├── go2_msgs/            robot state message and mission services
-    │   ├── go2_controller/      Socket.IO bridge to the website backend
+    │   ├── go2_controller/      starts and stops algorithms for the website
     │   └── go2_algorithms/      the mission algorithms the bridge launches
     ├── build/                   generated by colcon
     ├── install/                 generated by colcon
@@ -809,7 +834,7 @@ services and actions, never by including each other's headers.
 | `go2_bringup` | top level launch files, the single entry point | exists |
 | `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps | exists |
 | `go2_msgs` | `RobotState` message and mission control services | exists |
-| `go2_controller` | Socket.IO bridge to the website backend, starts and stops algorithms | exists |
+| `go2_controller` | starts and stops algorithms for the website, over rosbridge | exists |
 | `go2_algorithms` | the mission algorithms, one launch file each | exists |
 
 `go2_bringup` is the single command that ties everything together, which is

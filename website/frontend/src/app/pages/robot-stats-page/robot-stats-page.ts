@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ApiEndpoint } from '@app/constants/const/api.const';
+import { API_ENDPOINT } from '@app/constants/const/api.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -23,8 +23,6 @@ export class RobotStatsPage {
   private readonly missionData = inject(MissionDataService);
   private readonly http = inject(HttpClient);
 
-  // Injected for its effect rather than for its value: creating it opens the
-  // connection that keeps the cards below in step with what the robots report.
   private readonly robotSocket = inject(RobotSocketService);
 
   protected readonly missionActive = signal(false);
@@ -61,7 +59,7 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.missionActive.set(true);
     this.actionStatus.set('starting');
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${API_ENDPOINT.MissionStart}`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set('moving'),
       error: () => this.actionStatus.set('error'),
     });
@@ -70,7 +68,7 @@ export class RobotStatsPage {
   protected stopMission(): void {
     this.actionStatus.set('stopping');
     const robotIds = this.robotData.selectedIdList();
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${API_ENDPOINT.MissionStop}`, { robots: robotIds }).subscribe({
       next: () => {
         this.actionStatus.set('stopped');
         this.missionActive.set(false);

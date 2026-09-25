@@ -38,21 +38,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-ament-cmake-xmllint \
  && rm -rf /var/lib/apt/lists/*
 
-# The Socket.IO client go2_controller uses to reach the website backend. There
-# is no C++ client for this protocol in the archive, and the one library that
-# exists speaks Engine.IO 3, which the backend's python-socketio 5.x server no
-# longer accepts; hence a Python node for that one job. See the note in
-# robot/README.md under "Web dashboard bridge".
-#
-# All three already arrive as a transitive dependency of something else in the
-# image today, which is exactly why they are named here: see the comment on the
-# linters above for what that accident costs when it stops being true.
-# python3-websocket is what lets the client upgrade from HTTP long polling to a
-# real WebSocket.
+# rosbridge, the website backend's way into the ROS graph. It exposes topics
+# and services over a WebSocket on port 9090, and the backend reaches it with
+# roslibpy. See robot/README.md under "Web dashboard bridge".
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-engineio \
-      python3-socketio \
-      python3-websocket \
+      ros-jazzy-rosbridge-suite \
  && rm -rf /var/lib/apt/lists/*
 
 # Gazebo Harmonic, ros_gz, ros2_control and robot description dependencies.

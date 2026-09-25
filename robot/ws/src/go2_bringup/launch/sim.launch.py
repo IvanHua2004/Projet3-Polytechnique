@@ -4,10 +4,12 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.launch_description_sources import (
+    AnyLaunchDescriptionSource,
+    PythonLaunchDescriptionSource,
+)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 
 # Declared here and passed straight through to robot.launch.py.
 ROBOT_ARGUMENTS = (
@@ -109,18 +111,16 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "web_bridge", default_value="true",
-            description="Start go2_controller, which is what lets the web "
-                        "dashboard run missions. Set false to keep /cmd_vel to "
-                        "yourself, for teleop or for a test that must not be "
-                        "disturbed.",
+            description="Start rosbridge and go2_controller, which is what "
+                        "lets the web dashboard run missions. Set false to keep "
+                        "/cmd_vel to yourself, for teleop or for a test that "
+                        "must not be disturbed.",
         ),
         DeclareLaunchArgument(
-            "backend_url", default_value="http://127.0.0.1:5050",
-            description="Where go2_controller looks for the website backend. "
-                        "The default works because this container runs with "
-                        "network_mode: host, which puts the backend's published "
-                        "port on the loopback interface. Point it elsewhere to "
-                        "drive the robot from another machine.",
+            "rosbridge_port", default_value="9090",
+            description="Port rosbridge listens on. The website backend "
+                        "connects to it with roslibpy; see ROSBRIDGE_PORT in "
+                        "website/backend/constants/server.py.",
         ),
     ]
 
@@ -143,15 +143,24 @@ def generate_launch_description():
         }.items(),
     )
 
+    # The website's way in. rosbridge exposes the ROS graph over a WebSocket,
+    # and the backend calls go2_controller's start_mission and stop_mission
+    # services through it and subscribes to /robot_state. rosbridge cannot
+    # start a process itself, which is why go2_controller exists at all.
+    rosbridge = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(get_package_share_directory("rosbridge_server"),
+                         "launch", "rosbridge_websocket_launch.xml")
+        ),
+        launch_arguments={"port": LaunchConfiguration("rosbridge_port")}.items(),
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
     web_bridge = Node(
         package="go2_controller",
         executable="node_controller",
         name="node_controller",
         output="screen",
-        parameters=[{
-            "backend_url": ParameterValue(
-                LaunchConfiguration("backend_url"), value_type=str),
-        }],
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )
 
@@ -165,5 +174,5 @@ def generate_launch_description():
     )
 
     return LaunchDescription(
-        declared_arguments + [world, robot, web_bridge, rviz]
+        declared_arguments + [world, robot, rosbridge, web_bridge, rviz]
     )

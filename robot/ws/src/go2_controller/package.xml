@@ -4,9 +4,8 @@
   <name>go2_controller</name>
   <version>0.1.0</version>
   <description>
-    Socket.IO bridge between the website backend and the robot's ROS 2 graph.
-    Starts and stops the mission algorithms in go2_algorithms on the
-    dashboard's behalf, and reports the state they publish back to it.
+    Starts and stops the mission algorithms in go2_algorithms on the website
+    backend's behalf, through two services it reaches over rosbridge.
   </description>
   <maintainer email="INF3995-102@poly.com">INF3995-102</maintainer>
   <license>MIT</license>
@@ -24,12 +23,6 @@
        to launch them. Both are runtime only: nothing here is imported. -->
   <exec_depend>go2_algorithms</exec_depend>
   <exec_depend>ros2launch</exec_depend>
-
-  <!-- The Socket.IO client. python3-websocket is optional as far as
-       python3-socketio is concerned, but without it the client falls back to
-       HTTP long polling instead of upgrading to a WebSocket. -->
-  <exec_depend>python3-socketio</exec_depend>
-  <exec_depend>python3-websocket</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

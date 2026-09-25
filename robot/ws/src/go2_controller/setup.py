@@ -14,7 +14,7 @@ setup(
     zip_safe=True,
     maintainer="INF3995-102",
     maintainer_email="INF3995-102@poly.com",
-    description="Socket.IO bridge between the website backend and the robot's ROS 2 graph.",
+    description="Starts and stops mission algorithms for the website backend, over rosbridge.",
     license="MIT",
     tests_require=["pytest"],
     entry_points={

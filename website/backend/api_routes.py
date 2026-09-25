@@ -2,11 +2,16 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from constants.http_status import NOT_IMPLEMENTED_CODE, NOT_IMPLEMENTED_MESSAGE
+from constants.http_status import (
+    MISSION_REFUSED_CODE,
+    NOT_IMPLEMENTED_CODE,
+    NOT_IMPLEMENTED_MESSAGE,
+    ROBOT_UNAVAILABLE_CODE,
+)
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
-from constants.socket_event import SocketEvent
-from extensions import socketio
+from extensions import robot_client
+from robot_client import RobotUnavailable
 
 # Routes defined in docs/api-contract.md. Most are placeholders that return 418;
 # the mission control pair at the bottom is the part that actually works.
@@ -106,21 +111,44 @@ def battery_threshold():
 # --- Mission control ---
 #
 # Singular "mission", unlike the contract's plural routes above, and the only
-# ones wired to anything: the dashboard posts here and the robot's
-# node_controller picks the matching event up over Socket.IO.
+# ones wired to anything: the dashboard posts here, and each route calls the
+# matching service on the robot through rosbridge and passes its answer on.
+#
+# One robot per rosbridge for now, so the robot id sent is empty, which the
+# robot's node_controller reads as "whichever robot you are". The ids the
+# dashboard posts are logged but not used to pick a robot yet.
 
 
 @api.route("/api/mission/start", methods=["POST"])
 def start_mission():
     robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
     logger.info("Mission start requested for robots: %s", robot_ids)
-    socketio.emit(SocketEvent.START_MISSION, {"ids": robot_ids, "algorithmId": DEFAULT_ALGORITHM_ID})
-    return jsonify(status=MissionStatus.MOVING, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID)
+
+    try:
+        accepted, message = robot_client.start_mission("", DEFAULT_ALGORITHM_ID)
+    except RobotUnavailable as error:
+        logger.warning("Mission start failed: %s", error)
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
+
+    if not accepted:
+        logger.warning("Mission start refused by the robot: %s", message)
+        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
+
+    # Accepted is not moving yet: the robot may still be waiting for its joint
+    # controller. The dashboard learns it has started from state_update.
+    return jsonify(status=MissionStatus.MOVING, robots=robot_ids,
+                   algorithmId=DEFAULT_ALGORITHM_ID, message=message)
 
 
 @api.route("/api/mission/stop", methods=["POST"])
 def stop_mission():
     robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
     logger.info("Mission stop requested for robots: %s", robot_ids)
-    socketio.emit(SocketEvent.STOP_MISSION, {"ids": robot_ids})
-    return jsonify(status=MissionStatus.STOPPED, robots=robot_ids)
+
+    try:
+        _, message = robot_client.stop_mission("")
+    except RobotUnavailable as error:
+        logger.warning("Mission stop failed: %s", error)
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
+
+    return jsonify(status=MissionStatus.STOPPED, robots=robot_ids, message=message)

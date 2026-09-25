@@ -139,26 +139,41 @@ The rest of this file is the target. This section is what actually runs, so
 that anyone reading the code is not left guessing which of the two they are
 looking at.
 
-The transport is Socket.IO, not a bare WebSocket, and there is one namespace
-rather than a path per robot: the backend broadcasts to every client and the
-robot's `node_controller` acts on what it receives. Robot ids are not filtered
-yet, because there is one robot.
+**Robot ↔ backend is rosbridge, not the per-robot WebSocket routes above.** The
+robot runs `rosbridge_server` on port 9090, which exposes its ROS graph as JSON
+over a WebSocket, and the backend is its client through `roslibpy`
+(`website/backend/robot_client.py`). Commands are ROS service calls, so each
+gets an answer; state is a topic subscription. There is one robot, so robot ids
+are not used to pick one yet.
 
-| Direction | Event | Payload | Implemented by |
-|---|---|---|---|
-| frontend → backend | `POST /api/mission/start` | `{ robots }` | `main.py` |
-| frontend → backend | `POST /api/mission/stop` | `{ robots }` | `main.py` |
-| backend → robot | `start_mission` | `{ ids, algorithmId }` | `main.py` → `node_controller.py` |
-| backend → robot | `stop_mission` | `{ ids }` | `main.py` → `node_controller.py` |
-| robot → backend | `state_update` | `{ id, state }` | `node_controller.py` → `main.py` |
-| backend → frontend | `state_update` | `{ id, state }` | `main.py` → `robot-socket.service.ts` |
+**Frontend ↔ backend is unchanged**: HTTP for commands, Socket.IO for state.
+
+| Direction | Over | Name | Payload | Implemented by |
+|---|---|---|---|---|
+| frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }` | `api_routes.py` |
+| frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }` | `api_routes.py` |
+| backend → robot | rosbridge service | `/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
+| backend → robot | rosbridge service | `/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
+| robot → backend | rosbridge topic | `/robot_state` | `go2_msgs/msg/RobotState` | algorithm, `node_controller.py` → `robot_client.py` |
+| backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
+
+The robot's answer decides the HTTP status of the two mission routes:
+
+| Robot | Status | Body |
+|---|---|---|
+| accepted | `200` | `{ status: "moving", robots, algorithmId, message }` |
+| refused (unknown algorithm, mission already running) | `409` | `{ status: "error", message }` |
+| rosbridge unreachable, or no answer in 5 s | `503` | `{ status: "error", message }` |
+
+`200` means accepted, not moving: the robot holds a mission until its joint
+controller is active. The dashboard learns it is moving from `state_update`.
 
 `algorithmId` names which algorithm the robot launches. It is not in the target
 contract above because the dashboard does not choose one yet; the backend sets
-it from `DEFAULT_ALGORITHM_ID`, and the robot resolves it through
-`go2_controller/algorithms.py`.
+it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
+it through `go2_controller/algorithms.py`.
 
 `state` uses the `RobotState` values from Conventions. The robot's own message,
-`go2_msgs/RobotState`, calls a running mission `EXPLORING`; `node_controller`
-translates that to the `MOVING` this contract uses, so the name is the
-contract's on every wire the frontend can see.
+`go2_msgs/RobotState`, is numeric and calls a running mission `EXPLORING`;
+`robot_client.py` translates it to the `MOVING` this contract uses, so the name
+is the contract's on every wire the frontend can see.
