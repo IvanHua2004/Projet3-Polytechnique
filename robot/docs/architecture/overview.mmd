@@ -1,0 +1,16 @@
+%% Vue d'ensemble : acteurs, composantes logicielles et frontières.
+flowchart TB
+  OP(["Opérateur"])
+  ST["Station au sol<br/>interface Web, serveur"]
+  AUT["Couche d'autonomie<br/>rosbridge, mission,<br/>navigation, perception"]
+
+  subgraph PLATEFORME["Plateforme, choisie au lancement"]
+    direction LR
+    SIM["Simulation Gazebo<br/>deux robots ou plus"]
+    REAL["Go2 X physiques<br/>SDK Unitree"]
+    SIM ~~~ REAL
+  end
+
+  OP -->|"navigateur"| ST
+  ST <-->|"commandes de mission seulement"| AUT
+  AUT <-->|"vitesse, capteurs"| PLATEFORME

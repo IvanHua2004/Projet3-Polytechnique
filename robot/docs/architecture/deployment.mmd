@@ -1,0 +1,24 @@
+%% Déploiement : machines, conteneurs, ports et réseau.
+%% Protocoles et ports sont détaillés dans le tableau de déploiement du rapport.
+flowchart LR
+  subgraph AGENCE["Réseau de l'Agence"]
+    direction LR
+    CLIENTS["Navigateurs<br/>ordinateur, tablette,<br/>téléphone"]
+
+    subgraph POSTE["Poste de la station au sol, Linux"]
+      direction LR
+      WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
+      subgraph ROBOT["docker compose robot<br/>réseau hôte"]
+        direction TB
+        AUT["rosbridge 9090<br/>autonomie<br/>robot1/, robot2/"]
+        GZ["Gazebo<br/>si platform:=sim"]
+      end
+    end
+
+    GO2["Go2 X n° 1 et 2<br/>SDK Unitree<br/>si platform:=real"]
+  end
+
+  CLIENTS --> WEB
+  WEB --> AUT
+  AUT --> GZ
+  AUT --> GO2

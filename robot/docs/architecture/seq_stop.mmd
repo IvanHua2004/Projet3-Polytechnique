@@ -1,0 +1,22 @@
+%% Arrêt de la mission en moins d'une seconde (R.F.2).
+sequenceDiagram
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant MM as mission_manager
+  participant CPT as Comportements
+  participant NAV as Nav2
+  participant PF as Plateforme
+
+  Note over BE: l'opérateur clique « Terminer la mission »
+  BE->>RB: /robotN/stop_mission
+  RB->>MM: StopMission
+  par en parallèle
+    MM->>NAV: annule tous les buts
+  and
+    MM->>CPT: désactivation
+  and
+    MM->>PF: vitesse nulle
+  end
+  PF->>PF: arrêt sur place, posture stable
+  MM-)RB: robot_state IDLE
+  Note over MM,PF: moins d'une seconde entre StopMission et l'arrêt

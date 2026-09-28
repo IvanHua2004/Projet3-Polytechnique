@@ -1434,6 +1434,22 @@ costmap query. Do not try to unit test node wiring: test the plain C++ classes
 underneath and keep the node a thin wrapper around them. That is also why the
 layout above separates `include/` from `src/`.
 
+### Architecture diagrams
+
+The autonomy architecture in the project report is drawn from the Mermaid sources
+in `docs/architecture/`. Edit those, never the images. The node styles in
+`components.mmd` carry each component's status; update them as work lands. To
+re-export at print resolution, outside the repository:
+
+```bash
+cd robot/docs/architecture
+OUT=~/architecture-png; mkdir -p "$OUT"
+for f in *.mmd; do
+  npx -y -p @mermaid-js/mermaid-cli mmdc -i "$f" -o "$OUT/${f%.mmd}.png" \
+    -c mermaid.json -b white -s 3
+done
+```
+
 ## Making a map
 
 ### Why

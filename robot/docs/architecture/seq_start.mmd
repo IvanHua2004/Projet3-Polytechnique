@@ -1,0 +1,23 @@
+%% Lancement d'une mission d'exploration (R.F.2, R.F.4).
+sequenceDiagram
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant MM as mission_manager
+  participant EXP as Exploration
+  participant NAV as Nav2
+  participant PF as Plateforme
+
+  Note over BE: l'opérateur clique « Lancer la mission »
+  BE->>RB: /robotN/start_mission
+  RB->>MM: StartMission (robot_id, algorithm_id)
+  MM->>MM: mémorise la pose de départ
+  MM->>EXP: activation
+  MM-->>RB: succès
+  RB-->>BE: succès
+  MM-)RB: robot_state EXPLORING, 1 Hz
+  loop tant qu'il reste des frontières
+    EXP->>EXP: choisit une frontière
+    EXP->>NAV: navigate_to_pose
+    NAV->>PF: cmd_vel, après collision_monitor
+    NAV-->>EXP: résultat du but
+  end
