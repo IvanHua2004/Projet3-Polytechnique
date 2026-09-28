@@ -1,9 +1,4 @@
 %% Machine à états de la mission, tenue par mission_manager et publiée dans robot_state.
-%% Les renvois (1) et (2) sont détaillés dans le tableau des déclencheurs du rapport :
-%% (1) return_home, batterie sous le seuil, ou station perdue ;
-%% (2) lien robot perdu, ou échecs de navigation répétés.
-%% IDENTIFYING est accessible depuis tout état sauf ERROR et revient ensuite à l'état
-%% précédent ; seul le cas depuis IDLE est dessiné.
 stateDiagram-v2
   direction TB
   [*] --> IDLE
