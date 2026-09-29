@@ -66,10 +66,20 @@ install(
         RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
-# Tests
+# Tests and linting
 if(BUILD_TESTING)
-
+  # The linters are invoked explicitly rather than through ament_lint_auto,
+  # because two of them need an argument and ament_lint_auto cannot pass one.
+  find_package(ament_cmake_cpplint REQUIRED)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_uncrustify REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
+
+  ament_cpplint()
+  ament_lint_cmake()
+  ament_uncrustify()
+  ament_xmllint()
 
   ament_add_gtest(test_frontier_explorer
           test/test_frontier_explorer.cpp
