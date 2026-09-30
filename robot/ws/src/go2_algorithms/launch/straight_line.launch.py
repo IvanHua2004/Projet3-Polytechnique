@@ -7,6 +7,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     declared_arguments = [
+        DeclareLaunchArgument("namespace", default_value=""),
         DeclareLaunchArgument(
             "robot_id", default_value="go2",
             description="Identifier stamped into every state this node "
@@ -29,6 +30,7 @@ def generate_launch_description():
         package="go2_algorithms",
         executable="straight_line_node",
         name="straight_line_algorithm",
+        namespace=LaunchConfiguration("namespace"),
         output="screen",
 
         parameters=[{

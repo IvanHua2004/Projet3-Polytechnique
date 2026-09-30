@@ -12,23 +12,18 @@ import rclpy
 from rclpy.node import Node
 import rclpy.signals
 
-# How often the controller manager is polled while a start waits for the robot.
 READY_POLL_PERIOD_SEC = 0.5
 ALGORITHM_WATCH_PERIOD_SEC = 0.5
 
 
-# Starts and stops mission algorithms on behalf of the web dashboard.
 class NodeController(Node):
 
     def __init__(self):
         super().__init__("node_controller")
 
-        self._robot_id = self.declare_parameter("robot_id", "go2").value
+        self._robot_id = (self.declare_parameter("robot_id", "").value
+                          or self.get_namespace().strip("/") or "go2")
         self._stop_grace_period = self.declare_parameter("stop_grace_period", 1.0).value
-
-        # Controller that must be active before a mission starts; empty skips
-        # the check. The wait is long because robot.launch.py holds that
-        # spawner behind a TimerAction.
         self._required_controller = self.declare_parameter(
             "required_controller", "joint_group_effort_controller").value
         self._ready_timeout = self.declare_parameter("ready_timeout", 60.0).value
@@ -37,15 +32,18 @@ class NodeController(Node):
         self._pending_start = None
         self._ready_future = None
         self._cmd_vel_publisher = self.create_publisher(Twist, "cmd_vel", 10)
-        self._robot_state_publisher = self.create_publisher(RobotState, "robot_state", 10)
+        self._robot_state_publisher = self.create_publisher(
+            RobotState, f"/{self._robot_id}/robot_state", 10)
         self._controllers_client = self.create_client(
             ListControllers, "controller_manager/list_controllers")
 
         self.create_subscription(
             RobotState, "algorithm_state", self._relay_algorithm_state, 10)
 
-        self.create_service(StartMission, "start_mission", self._handle_start_mission)
-        self.create_service(StopMission, "stop_mission", self._handle_stop_mission)
+        self.create_service(
+            StartMission, f"/{self._robot_id}/start_mission", self._handle_start_mission)
+        self.create_service(
+            StopMission, f"/{self._robot_id}/stop_mission", self._handle_stop_mission)
         self.create_timer(READY_POLL_PERIOD_SEC, self._serve_pending_start)
         self.create_timer(ALGORITHM_WATCH_PERIOD_SEC, self._watch_algorithm)
 
@@ -71,8 +69,6 @@ class NodeController(Node):
             response.success = True
             response.message = f"Mission '{algorithm_id}' accepted"
 
-        # Two call sites on purpose: rclpy ties a severity to the line that logs,
-        # and raises if one line logs at two severities, killing the node.
         if response.success:
             self.get_logger().info(f"start_mission: {response.message}")
         else:
@@ -133,9 +129,6 @@ class NodeController(Node):
                 f"'{self._required_controller}' is active: ros2 control list_controllers")
             self._publish_state(RobotState.ERROR)
 
-    # Whether the controller that moves the joints is active yet. Spread over
-    # two timer ticks rather than blocking: this runs on the executor's own
-    # thread, and a future of that executor cannot complete while we hold it.
     def _robot_is_drivable(self):
         if not self._required_controller:
             return True
@@ -160,12 +153,13 @@ class NodeController(Node):
         algorithm = ALGORITHMS[algorithm_id]
         self._last_algorithm_state = None
 
-        # Its own process group, so the stop signal reaches ros2 launch and
-        # every node it spawned, but not this controller.
-        self._algorithm_process = subprocess.Popen(
-            ["ros2", "launch", algorithm.package, algorithm.launch_file],
-            start_new_session=True,
-        )
+        command = ["ros2", "launch", algorithm.package, algorithm.launch_file,
+                   f"robot_id:={self._robot_id}"]
+        namespace = self.get_namespace().strip("/")
+        if namespace:
+            command.append(f"namespace:={namespace}")
+
+        self._algorithm_process = subprocess.Popen(command, start_new_session=True)
         self.get_logger().info(
             f"Started '{algorithm_id}' as pid {self._algorithm_process.pid} "
             f"({algorithm.package} {algorithm.launch_file})")

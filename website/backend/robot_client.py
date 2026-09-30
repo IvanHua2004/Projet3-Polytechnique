@@ -1,6 +1,7 @@
-# The backend's only link to the robot: its rosbridge server, through roslibpy
+# The backend's only link to the robots: their rosbridge server, through roslibpy
 
 import logging
+from typing import NamedTuple
 
 import roslibpy
 
@@ -14,45 +15,72 @@ class RobotUnavailable(Exception):
     """The robot could not be reached, or did not answer in time."""
 
 
+class UnknownRobot(Exception):
+    """The robot id is not in ROBOT_IDS."""
+
+
+class _RobotInterface(NamedTuple):
+    start: roslibpy.Service
+    stop: roslibpy.Service
+    state: roslibpy.Topic
+
+
 class RobotClient:
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, robot_ids):
         self._host = host
         self._port = port
         self._ros = roslibpy.Ros(host=host, port=port)
         self._ros.factory.maxDelay = RECONNECT_MAX_DELAY_SEC
-        self._start = roslibpy.Service(self._ros, "/start_mission", "go2_msgs/srv/StartMission")
-        self._stop = roslibpy.Service(self._ros, "/stop_mission", "go2_msgs/srv/StopMission")
-        self._state = roslibpy.Topic(self._ros, "/robot_state", "go2_msgs/msg/RobotState")
+        self._robots = {robot_id: self._interface(robot_id) for robot_id in robot_ids}
 
-    # Returns even if the robot is down; roslibpy keeps retrying in the background.
+    @property
+    def robot_ids(self):
+        return list(self._robots)
+
     def connect(self, on_state):
-        self._state.subscribe(lambda message: self._forward_state(message, on_state))
+        for robot_id, robot in self._robots.items():
+            robot.state.subscribe(
+                lambda message, robot_id=robot_id: on_state(robot_id, self._state_name(message)))
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
-            logger.info("Connected to the robot's rosbridge at %s:%s", self._host, self._port)
-        except Exception:  # roslibpy raises a bare Exception on timeout.
+            logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)
+        except Exception:
             logger.warning(
-                "Robot's rosbridge not reachable at %s:%s yet, retrying in the background",
+                "Robots' rosbridge not reachable at %s:%s yet, retrying in the background",
                 self._host, self._port)
 
     def start_mission(self, robot_id, algorithm_id):
-        return self._call(self._start, {"robot_id": robot_id, "algorithm_id": algorithm_id})
+        return self._call(self._robot(robot_id).start,
+                          {"robot_id": robot_id, "algorithm_id": algorithm_id})
 
     def stop_mission(self, robot_id):
-        return self._call(self._stop, {"robot_id": robot_id})
+        return self._call(self._robot(robot_id).stop, {"robot_id": robot_id})
 
-    # Returns the robot's (success, message).
+    def _interface(self, robot_id):
+        return _RobotInterface(
+            start=roslibpy.Service(
+                self._ros, f"/{robot_id}/start_mission", "go2_msgs/srv/StartMission"),
+            stop=roslibpy.Service(
+                self._ros, f"/{robot_id}/stop_mission", "go2_msgs/srv/StopMission"),
+            state=roslibpy.Topic(
+                self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
+        )
+
+    def _robot(self, robot_id):
+        if robot_id not in self._robots:
+            raise UnknownRobot(f"Unknown robot '{robot_id}'. Known: {self.robot_ids}")
+        return self._robots[robot_id]
+
     def _call(self, service, request):
         if not self._ros.is_connected:
-            raise RobotUnavailable(f"Robot's rosbridge not reachable at {self._host}:{self._port}")
+            raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
         try:
             response = service.call(roslibpy.ServiceRequest(request), timeout=SERVICE_TIMEOUT_SEC)
-        except Exception as error:  # timeout, or the service does not exist
+        except Exception as error:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
         return response["success"], response["message"]
 
     @staticmethod
-    def _forward_state(message, on_state):
-        state = STATE_NAMES.get(message.get("state"), RobotState.ERROR)
-        on_state(message.get("robot_id", ""), state)
+    def _state_name(message):
+        return STATE_NAMES.get(message.get("state"), RobotState.ERROR)

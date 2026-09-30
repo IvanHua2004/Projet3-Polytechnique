@@ -27,6 +27,7 @@ export class RobotStatsPage {
 
   protected readonly missionActive = signal(false);
   protected readonly actionStatus = signal<MissionActionStatus>('idle');
+  private readonly missionRobotIds = signal<string[]>([]);
 
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly robots = this.robotData.all;
@@ -55,6 +56,7 @@ export class RobotStatsPage {
       return;
     }
     const robotIds = this.robotData.selectedIdList();
+    this.missionRobotIds.set(robotIds);
     this.missionData.addMission(this.selectedNames());
     this.robotData.clearSelection();
     this.missionActive.set(true);
@@ -67,7 +69,7 @@ export class RobotStatsPage {
 
   protected stopMission(): void {
     this.actionStatus.set('stopping');
-    const robotIds = this.robotData.selectedIdList();
+    const robotIds = this.missionRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
       next: () => {
         this.actionStatus.set('stopped');

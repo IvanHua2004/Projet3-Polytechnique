@@ -302,7 +302,7 @@ through **roslibpy**.
 
 ```
 dashboard --POST /api/mission/start--> backend :5050
-                                          |  roslibpy: call /start_mission
+                                          |  roslibpy: call /go2/start_mission
                                           v  (go2_msgs/srv/StartMission)
                                   rosbridge :9090
                                           |
@@ -314,8 +314,8 @@ dashboard --POST /api/mission/start--> backend :5050
                                      v         |
                                      algorithm --> /cmd_vel
 
-node_controller --> /robot_state --> rosbridge --> backend --"state_update"--> dashboard
-                                                   roslibpy: subscribed to /robot_state
+node_controller --> /go2/robot_state --> rosbridge --> backend --"state_update"--> dashboard
+                                                       roslibpy: subscribed to /go2/robot_state
 ```
 
 Every command gets an answer. The backend turns it into the HTTP status the
@@ -358,9 +358,24 @@ ros2 launch go2_bringup sim.launch.py web_bridge:=false
 which is the quickest way to tell a robot problem from a backend one:
 
 ```bash
-ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: go2, algorithm_id: straight_line}"
-ros2 service call /stop_mission  go2_msgs/srv/StopMission  "{robot_id: go2}"
+ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: straight_line}"
+ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
 ```
+
+They always live under `/{robot_id}/`, and so does `robot_state`, which is what
+lets one rosbridge and one backend serve several robots. `robot_id` is the
+robot's namespace, or `go2` when it has none. Only this mission interface is
+prefixed that way: `cmd_vel`, `odom` and the algorithm follow the namespace, so
+the default launch keeps them at the root where SLAM and Nav2 expect them.
+
+| Launch | Mission interface | Driving |
+|---|---|---|
+| `sim.launch.py` | `/go2/start_mission`, `/go2/robot_state` | `/cmd_vel` |
+| `sim.launch.py namespace:=robot1` | `/robot1/start_mission`, `/robot1/robot_state` | `/robot1/cmd_vel` |
+
+The backend addresses the robots listed in `ROBOT_IDS`
+(`website/backend/constants/server.py`, or the `ROBOT_IDS` environment variable,
+comma separated).
 
 | Call | Answer |
 |---|---|
@@ -418,8 +433,8 @@ all it does. It stays in Python because process management is simplest there.
 
 ### What rosbridge lets through
 
-Only what the backend uses: calls to `/start_mission` and `/stop_mission`, and
-subscriptions to `/robot_state`. Publishing on any topic, calling any other
+Only what the backend uses: calls to `/*/start_mission` and `/*/stop_mission`,
+and subscriptions to `/*/robot_state`. Publishing on any topic, calling any other
 service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
@@ -439,7 +454,7 @@ Work down the chain:
 ros2 node list | grep -E "rosbridge|node_controller"
 
 # 2. does the robot answer on its own, with no website involved?
-ros2 service call /stop_mission go2_msgs/srv/StopMission "{robot_id: go2}"
+ros2 service call /go2/stop_mission go2_msgs/srv/StopMission "{}"
 
 # 3. did the backend reach rosbridge? Look for "Connected to the robot's
 #    rosbridge". A 503 from the dashboard means it did not.
@@ -448,7 +463,7 @@ docker logs -f website-backend-1
 # 4. is the algorithm actually driving?
 ros2 topic echo /cmd_vel        # 0.15 during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
-ros2 topic echo /robot_state      # what the backend gets: 1 EXPLORING, 0 IDLE
+ros2 topic echo /go2/robot_state  # what the backend gets: 1 EXPLORING, 0 IDLE
 ```
 
 ## Navigating

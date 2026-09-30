@@ -8,12 +8,9 @@ cycle. main.py binds it to the app with init_app at startup.
 
 from flask_socketio import SocketIO
 
-from constants.server import ROSBRIDGE_HOST, ROSBRIDGE_PORT
+from constants.server import ROBOT_IDS, ROSBRIDGE_HOST, ROSBRIDGE_PORT
 from robot_client import RobotClient
 
 socketio = SocketIO()
 
-# Created here for the same reason, but not connected: main.py connects it when
-# the server starts, so importing the app, as the tests do, never reaches for a
-# robot.
-robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT)
+robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)

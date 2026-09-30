@@ -143,27 +143,31 @@ looking at.
 robot runs `rosbridge_server` on port 9090, which exposes its ROS graph as JSON
 over a WebSocket, and the backend is its client through `roslibpy`
 (`website/backend/robot_client.py`). Commands are ROS service calls, so each
-gets an answer; state is a topic subscription. There is one robot, so robot ids
-are not used to pick one yet.
+gets an answer; state is a topic subscription. One rosbridge serves every
+robot: each robot's interface lives under `/{robot_id}/`, and the backend knows
+the robots from `ROBOT_IDS` in `constants/server.py`.
 
 **Frontend ↔ backend is unchanged**: HTTP for commands, Socket.IO for state.
 
 | Direction | Over | Name | Payload | Implemented by |
 |---|---|---|---|---|
-| frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }` | `api_routes.py` |
-| frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }` | `api_routes.py` |
-| backend → robot | rosbridge service | `/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
-| backend → robot | rosbridge service | `/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
-| robot → backend | rosbridge topic | `/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.py` → `robot_client.py` |
+| frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
+| frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
+| backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
+| backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
+| robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.py` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
 
-The robot's answer decides the HTTP status of the two mission routes:
+Each robot is sent the command in turn, and the body carries one result per
+robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them up:
 
-| Robot | Status | Body |
+| Robots | Status | Body |
 |---|---|---|
-| accepted | `200` | `{ status: "moving", robots, algorithmId, message }` |
-| refused (unknown algorithm, mission already running) | `409` | `{ status: "error", message }` |
-| rosbridge unreachable, or no answer in 5 s | `503` | `{ status: "error", message }` |
+| at least one accepted | `200` | `{ status: "moving" \| "stopped", robots, algorithmId, results }` |
+| none accepted (unknown robot, unknown algorithm, mission already running) | `409` | `{ status: "error", robots, results }` |
+| none reachable, or none answered in 5 s | `503` | `{ status: "error", robots, results }` |
+
+`algorithmId` is only in the start route's body.
 
 `200` means accepted, not moving: the robot holds a mission until its joint
 controller is active. The dashboard learns it is moving from `state_update`.

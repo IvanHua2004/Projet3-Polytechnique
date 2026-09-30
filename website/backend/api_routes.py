@@ -6,15 +6,14 @@ from constants.http_status import (
     MISSION_REFUSED_CODE,
     NOT_IMPLEMENTED_CODE,
     NOT_IMPLEMENTED_MESSAGE,
+    OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
 from extensions import robot_client
-from robot_client import RobotUnavailable
+from robot_client import RobotUnavailable, UnknownRobot
 
-# Routes defined in docs/api-contract.md. Most are placeholders that return 418;
-# the mission control pair at the bottom is the part that actually works.
 api = Blueprint("api", __name__)
 
 logger = logging.getLogger(__name__)
@@ -108,47 +107,44 @@ def battery_threshold():
     return _not_implemented()
 
 
-# --- Mission control ---
-#
-# Singular "mission", unlike the contract's plural routes above, and the only
-# ones wired to anything: the dashboard posts here, and each route calls the
-# matching service on the robot through rosbridge and passes its answer on.
-#
-# One robot per rosbridge for now, so the robot id sent is empty, which the
-# robot's node_controller reads as "whichever robot you are". The ids the
-# dashboard posts are logged but not used to pick a robot yet.
+def _send_to_robots(command):
+    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+    results = {}
+    unavailable = 0
+    for robot_id in robot_ids:
+        try:
+            accepted, message = command(robot_id)
+        except UnknownRobot as error:
+            accepted, message = False, str(error)
+        except RobotUnavailable as error:
+            accepted, message = False, str(error)
+            unavailable += 1
+        results[robot_id] = {"accepted": accepted, "message": message}
+
+    if any(result["accepted"] for result in results.values()):
+        status_code = OK_CODE
+    elif unavailable == len(results):
+        status_code = ROBOT_UNAVAILABLE_CODE
+    else:
+        status_code = MISSION_REFUSED_CODE
+    return robot_ids, results, status_code
 
 
 @api.route("/api/mission/start", methods=["POST"])
 def start_mission():
-    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
-    logger.info("Mission start requested for robots: %s", robot_ids)
+    robot_ids, results, status_code = _send_to_robots(
+        lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
+    logger.info("Mission start: %s", results)
 
-    try:
-        accepted, message = robot_client.start_mission("", DEFAULT_ALGORITHM_ID)
-    except RobotUnavailable as error:
-        logger.warning("Mission start failed: %s", error)
-        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
-
-    if not accepted:
-        logger.warning("Mission start refused by the robot: %s", message)
-        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
-
-    # Accepted is not moving yet: the robot may still be waiting for its joint
-    # controller. The dashboard learns it has started from state_update.
-    return jsonify(status=MissionStatus.MOVING, robots=robot_ids,
-                   algorithmId=DEFAULT_ALGORITHM_ID, message=message)
+    status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
+                   results=results), status_code
 
 
 @api.route("/api/mission/stop", methods=["POST"])
 def stop_mission():
-    robot_ids = (request.get_json(silent=True) or {}).get("robots", [])
-    logger.info("Mission stop requested for robots: %s", robot_ids)
+    robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission)
+    logger.info("Mission stop: %s", results)
 
-    try:
-        _, message = robot_client.stop_mission("")
-    except RobotUnavailable as error:
-        logger.warning("Mission stop failed: %s", error)
-        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
-
-    return jsonify(status=MissionStatus.STOPPED, robots=robot_ids, message=message)
+    status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results), status_code

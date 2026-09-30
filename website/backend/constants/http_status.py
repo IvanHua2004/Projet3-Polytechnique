@@ -1,8 +1,9 @@
+OK_CODE = 200
 NOT_IMPLEMENTED_CODE = 418
 NOT_IMPLEMENTED_MESSAGE = "not implemented"
 
-# The robot answered, and said no: unknown algorithm, wrong robot, or a
-# mission already running. The message says which.
+# No robot accepted: unknown robot, unknown algorithm, or a mission already
+# running. Each robot's message says which.
 MISSION_REFUSED_CODE = 409
-# The robot's rosbridge could not be reached, or did not answer in time.
+# No robot could be reached, or answered in time.
 ROBOT_UNAVAILABLE_CODE = 503
