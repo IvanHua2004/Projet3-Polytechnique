@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.8)
+project(go2_controller)
+
+add_compile_options(-std=c++17)
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(go2_msgs REQUIRED)
+
+set(dependencies
+  rclcpp
+  controller_manager_msgs
+  geometry_msgs
+  go2_msgs
+)
+
+add_executable(node_controller
+  src/main.cpp
+  src/node_controller.cpp
+  src/algorithm_process.cpp
+)
+target_include_directories(node_controller PRIVATE include)
+ament_target_dependencies(node_controller ${dependencies})
+
+install(TARGETS node_controller
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+
+  ament_lint_cmake()
+  ament_xmllint()
+endif()
+
+ament_package()
