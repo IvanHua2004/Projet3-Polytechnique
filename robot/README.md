@@ -308,12 +308,14 @@ dashboard --POST /api/mission/start--> backend :5050
                                           |
                                           v
                                    node_controller --answers--> {success, message}
-                                          |
-                            ros2 launch go2_algorithms <algorithm>
-                                          |
-                          /cmd_vel <--+--> /robot_state
-                                          |
-dashboard <--"state_update"-- backend <---+  roslibpy: subscribed to /robot_state
+                                     |         ^
+              ros2 launch go2_algorithms       | /algorithm_state
+                        <algorithm>            |
+                                     v         |
+                                     algorithm --> /cmd_vel
+
+node_controller --> /robot_state --> rosbridge --> backend --"state_update"--> dashboard
+                                                   roslibpy: subscribed to /robot_state
 ```
 
 Every command gets an answer. The backend turns it into the HTTP status the
@@ -393,10 +395,14 @@ rather than letting the dashboard choose; see `DEFAULT_ALGORITHM_ID` in
 
 Two things an algorithm owes the rest of the system:
 
-- **Publish `go2_msgs/RobotState` on `robot_state`.** That is the only way the
-  dashboard learns anything. `EXPLORING` while the mission runs, `IDLE` when it
-  is over. The backend translates those into the `MOVING` and `IDLE` the API
-  contract uses, in `website/backend/robot_client.py`.
+- **Publish `go2_msgs/RobotState` on `algorithm_state`**, never on
+  `robot_state`. `node_controller` is the only publisher of `robot_state`: it
+  relays what the algorithm says (`EXPLORING`, `RETURNING`, `IDENTIFYING`) and
+  adds what only it knows: `IDLE` once the algorithm is stopped, and `ERROR` if
+  the robot never became drivable or the algorithm exited on its own. An
+  algorithm that finishes by itself publishes `IDLE` before exiting, or its exit
+  is taken for a crash: `ros2 launch` returns 0 even when its node dies, so the
+  exit code cannot tell.
 - **Stop cleanly on SIGINT.** `node_controller` signals the whole process group
   and waits one second before resorting to SIGKILL. `straight_line_node.cpp`
   shows how: pass `SignalHandlerOptions::None` to `rclcpp::init` and take the
@@ -441,7 +447,8 @@ docker logs -f website-backend-1
 
 # 4. is the algorithm actually driving?
 ros2 topic echo /cmd_vel        # 0.15 during a mission, 0.0 after
-ros2 topic echo /robot_state    # state 1 is EXPLORING, 0 is IDLE
+ros2 topic echo /algorithm_state  # what the algorithm says
+ros2 topic echo /robot_state      # what the backend gets: 1 EXPLORING, 0 IDLE
 ```
 
 ## Navigating

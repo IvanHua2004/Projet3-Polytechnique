@@ -1,1 +1,1 @@
-export type ContractState = 'IDLE' | 'MOVING' | 'IDENTIFYING' | 'RETURNING' | 'ERROR' | 'OFFLINE';
+export type ContractState = 'IDLE' | 'EXPLORING' | 'IDENTIFYING' | 'RETURNING' | 'ERROR' | 'OFFLINE';

@@ -18,7 +18,7 @@ All bodies are JSON unless noted.
 | Value | Meaning |
 |---|---|
 | `IDLE` | Connected, no mission running |
-| `MOVING` | Navigating / mission in progress |
+| `EXPLORING` | Mission in progress |
 | `IDENTIFYING` | Identifying itself |
 | `RETURNING` | Heading back to start position |
 | `ERROR` | Robot reported a fault |
@@ -154,7 +154,7 @@ are not used to pick one yet.
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
 | backend → robot | rosbridge service | `/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
-| robot → backend | rosbridge topic | `/robot_state` | `go2_msgs/msg/RobotState` | algorithm, `node_controller.py` → `robot_client.py` |
+| robot → backend | rosbridge topic | `/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.py` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
 
 The robot's answer decides the HTTP status of the two mission routes:
@@ -174,6 +174,5 @@ it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
 it through `go2_controller/algorithms.py`.
 
 `state` uses the `RobotState` values from Conventions. The robot's own message,
-`go2_msgs/RobotState`, is numeric and calls a running mission `EXPLORING`;
-`robot_client.py` translates it to the `MOVING` this contract uses, so the name
-is the contract's on every wire the frontend can see.
+`go2_msgs/RobotState`, is numeric; `robot_client.py` translates the number to
+the name, which is the same on both sides.

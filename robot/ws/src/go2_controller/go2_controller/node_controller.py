@@ -14,6 +14,7 @@ import rclpy.signals
 
 # How often the controller manager is polled while a start waits for the robot.
 READY_POLL_PERIOD_SEC = 0.5
+ALGORITHM_WATCH_PERIOD_SEC = 0.5
 
 
 # Starts and stops mission algorithms on behalf of the web dashboard.
@@ -32,6 +33,7 @@ class NodeController(Node):
             "required_controller", "joint_group_effort_controller").value
         self._ready_timeout = self.declare_parameter("ready_timeout", 60.0).value
         self._algorithm_process = None
+        self._last_algorithm_state = None
         self._pending_start = None
         self._ready_future = None
         self._cmd_vel_publisher = self.create_publisher(Twist, "cmd_vel", 10)
@@ -39,9 +41,13 @@ class NodeController(Node):
         self._controllers_client = self.create_client(
             ListControllers, "controller_manager/list_controllers")
 
+        self.create_subscription(
+            RobotState, "algorithm_state", self._relay_algorithm_state, 10)
+
         self.create_service(StartMission, "start_mission", self._handle_start_mission)
         self.create_service(StopMission, "stop_mission", self._handle_stop_mission)
         self.create_timer(READY_POLL_PERIOD_SEC, self._serve_pending_start)
+        self.create_timer(ALGORITHM_WATCH_PERIOD_SEC, self._watch_algorithm)
 
     def shutdown(self):
         self._cancel_pending_start()
@@ -83,6 +89,25 @@ class NodeController(Node):
         response.message = "Mission stopped" if was_running else "No mission was running"
         self.get_logger().info(f"stop_mission: {response.message}")
         return response
+
+    def _relay_algorithm_state(self, message):
+        if self._algorithm_process is not None:
+            self._last_algorithm_state = message.state
+            self._publish_state(message.state)
+
+    def _watch_algorithm(self):
+        process = self._algorithm_process
+        if process is None or process.poll() is None:
+            return
+
+        self._algorithm_process = None
+        self._publish_zero_velocity()
+        if self._last_algorithm_state == RobotState.IDLE:
+            self.get_logger().info(f"pid {process.pid} finished its mission")
+            self._publish_state(RobotState.IDLE)
+        else:
+            self.get_logger().error(f"pid {process.pid} exited without finishing its mission")
+            self._publish_state(RobotState.ERROR)
 
     def _cancel_pending_start(self):
         if self._pending_start is not None:
@@ -133,6 +158,7 @@ class NodeController(Node):
 
     def _start_algorithm(self, algorithm_id):
         algorithm = ALGORITHMS[algorithm_id]
+        self._last_algorithm_state = None
 
         # Its own process group, so the stop signal reaches ros2 launch and
         # every node it spawned, but not this controller.
@@ -163,8 +189,6 @@ class NodeController(Node):
 
         # Again, now nothing is left alive to publish a velocity after ours.
         self._publish_zero_velocity()
-
-        # Likewise: a killed algorithm never publishes its own IDLE.
         self._publish_state(RobotState.IDLE)
 
     def _signal_process_group(self, process, signal_number):
