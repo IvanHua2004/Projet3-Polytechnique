@@ -395,13 +395,14 @@ answer.
 ### Adding an algorithm
 
 An algorithm is one launch file in `go2_algorithms` plus one line in
-`go2_controller/algorithms.py`. `node_controller` itself never changes:
+`go2_controller/include/go2_controller/algorithms.hpp`, then a rebuild of
+`go2_controller`. The rest of `node_controller` never changes:
 
-```python
-ALGORITHMS = {
-    "straight_line": Algorithm("go2_algorithms", "straight_line.launch.py"),
-    "my_algorithm": Algorithm("go2_algorithms", "my_algorithm.launch.py"),
-}
+```cpp
+inline const std::map<std::string, Algorithm> ALGORITHMS = {
+  {"straight_line", {"go2_algorithms", "straight_line.launch.py"}},
+  {"my_algorithm", {"go2_algorithms", "my_algorithm.launch.py"}},
+};
 ```
 
 The id travels in `StartMission`'s `algorithm_id`. The backend picks one today
@@ -429,7 +430,18 @@ Two things an algorithm owes the rest of the system:
 rosbridge exposes topics, services and actions; it cannot start or stop a
 process. Launching an algorithm, holding it until the robot can walk, and
 killing its process group on stop is what `node_controller` does, and it is
-all it does. It stays in Python because process management is simplest there.
+all it does. It runs during every mission, so it is C++ like the rest.
+
+| File | Role |
+|---|---|
+| `include/go2_controller/algorithms.hpp` | which launch file each algorithm id starts |
+| `src/algorithm_process.cpp` | starts `ros2 launch` in its own process group, stops it (SIGINT, then SIGKILL after `stop_grace_period`), tells when it exited |
+| `src/node_controller.cpp` | the services, the relay from `algorithm_state` to `robot_state`, the wait for the joint controller |
+| `src/main.cpp` | takes SIGINT and SIGTERM itself, so the zero velocity still goes out on shutdown |
+
+The child process only calls `setpgid` and `execvp` between `fork` and `exec`:
+the node already runs DDS threads, and anything else there, a log line or an
+allocation, can deadlock on a lock one of those threads held.
 
 ### What rosbridge lets through
 

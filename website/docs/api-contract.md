@@ -161,9 +161,9 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 |---|---|---|---|---|
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
-| backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
-| backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.py` |
-| robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.py` → `robot_client.py` |
+| backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
+| backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
+| robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
 
 Each robot is sent the command in turn, and the body carries one result per
@@ -183,6 +183,6 @@ controller is active. The dashboard learns it is moving from `state_update`.
 `algorithmId` names which algorithm the robot launches. It is not in the target
 contract above because the dashboard does not choose one yet; the backend sets
 it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
-it through `go2_controller/algorithms.py`.
+it through `go2_controller/algorithms.hpp`.
 
 `state` uses the `RobotState` values from Conventions.

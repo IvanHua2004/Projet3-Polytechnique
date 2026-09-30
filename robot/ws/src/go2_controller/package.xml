@@ -10,26 +10,24 @@
   <maintainer email="INF3995-102@poly.com">INF3995-102</maintainer>
   <license>MIT</license>
 
-  <buildtool_depend>ament_python</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
   <!-- Asked whether the joint controller is active before a mission is
        allowed to start; driving before it is topples the robot. -->
   <depend>controller_manager_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>go2_msgs</depend>
-  <depend>rclpy</depend>
+  <depend>rclcpp</depend>
 
   <!-- The algorithms this node launches, and the `ros2 launch` verb it uses
        to launch them. Both are runtime only: nothing here is imported. -->
   <exec_depend>go2_algorithms</exec_depend>
   <exec_depend>ros2launch</exec_depend>
 
-  <test_depend>ament_flake8</test_depend>
-  <test_depend>ament_pep257</test_depend>
-  <test_depend>ament_xmllint</test_depend>
-  <test_depend>python3-pytest</test_depend>
+  <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_xmllint</test_depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
