@@ -160,12 +160,27 @@ def generate_launch_description():
     # and the backend calls go2_controller's start_mission and stop_mission
     # services through it and subscribes to /robot_state. rosbridge cannot
     # start a process itself, which is why go2_controller exists at all.
+    #
+    # Only what the backend uses is let through. Unfiltered, any client on the
+    # network could publish /cmd_vel or call the controller manager, since this
+    # container listens on the host's interfaces. An empty glob means "allow
+    # everything" and "[]" means "allow nothing", so the two are not
+    # interchangeable. A new backend feature needs its topic or service added
+    # here. The inner quotes matter: without them the launch system reads
+    # "[...]" as a YAML list, rosbridge expects a string, and both rosbridge
+    # and rosapi die at startup.
     rosbridge = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(
             os.path.join(get_package_share_directory("rosbridge_server"),
                          "launch", "rosbridge_websocket_launch.xml")
         ),
-        launch_arguments={"port": LaunchConfiguration("rosbridge_port")}.items(),
+        launch_arguments={
+            "port": LaunchConfiguration("rosbridge_port"),
+            "services_glob": "'[/start_mission, /stop_mission]'",
+            "topics_sub_glob": "'[/robot_state]'",
+            "topics_pub_glob": "'[]'",
+            "params_glob": "'[]'",
+        }.items(),
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )
 

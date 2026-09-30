@@ -410,6 +410,20 @@ process. Launching an algorithm, holding it until the robot can walk, and
 killing its process group on stop is what `node_controller` does, and it is
 all it does. It stays in Python because process management is simplest there.
 
+### What rosbridge lets through
+
+Only what the backend uses: calls to `/start_mission` and `/stop_mission`, and
+subscriptions to `/robot_state`. Publishing on any topic, calling any other
+service and touching parameters are refused. This container listens on the
+host's network interfaces, so without the filter anyone who can reach port 9090
+could publish `/cmd_vel` and drive the robot.
+
+The lists are the `services_glob`, `topics_sub_glob`, `topics_pub_glob` and
+`params_glob` arguments of the rosbridge include in `sim.launch.py`. When a
+backend feature needs a new topic or service, add it there, or rosbridge
+refuses it and the backend reports the robot as not answering. An empty list
+`""` means "allow everything", not nothing; `"[]"` is what refuses all.
+
 ### When nothing happens
 
 Work down the chain:
