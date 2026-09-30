@@ -1,0 +1,99 @@
+cmake_minimum_required(VERSION 3.8)
+project(go2_self_exploration)
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
+# ROS 2 dependencies
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(go2_msgs REQUIRED)
+
+# Frontier Explorer library
+add_library(frontier_explorer
+        src/frontier_explorer.cpp
+        src/robot_utils.cpp
+)
+
+target_include_directories(frontier_explorer PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+)
+
+ament_target_dependencies(frontier_explorer
+        nav_msgs
+)
+
+
+# Frontier Explorer ROS 2 node
+add_executable(frontier_explorer_node
+        src/frontier_explorer_node.cpp
+)
+
+target_link_libraries(frontier_explorer_node
+        frontier_explorer
+)
+
+ament_target_dependencies(frontier_explorer_node
+        rclcpp
+        rclcpp_action
+        nav_msgs
+        geometry_msgs
+        tf2
+        tf2_ros
+        nav2_msgs
+        go2_msgs
+)
+
+# Install
+install(
+        DIRECTORY include/
+        DESTINATION include
+)
+
+install(
+        TARGETS frontier_explorer
+        frontier_explorer_node
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION lib/${PROJECT_NAME}
+)
+
+# Tests and linting
+if(BUILD_TESTING)
+  # The linters are invoked explicitly rather than through ament_lint_auto,
+  # because two of them need an argument and ament_lint_auto cannot pass one.
+  find_package(ament_cmake_cpplint REQUIRED)
+  find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_uncrustify REQUIRED)
+  find_package(ament_cmake_xmllint REQUIRED)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_cpplint()
+  ament_lint_cmake()
+  ament_uncrustify()
+  ament_xmllint()
+
+  ament_add_gtest(test_frontier_explorer
+          test/test_frontier_explorer.cpp
+  )
+
+  target_link_libraries(test_frontier_explorer
+          frontier_explorer
+  )
+
+  ament_target_dependencies(test_frontier_explorer
+          nav_msgs
+  )
+
+endif()
+
+
+ament_package()

@@ -369,6 +369,58 @@ running, which is normal and not a symptom.
 Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
 and the viewer is not.
 
+### Autonomous exploration
+
+Start the node which contain topic (robot_state) and services (start_mission, stop_mission, etc...). For the moment the robot id is go2_1
+
+```bash
+ros2 launch go2_bringup exploration.launch.py
+```
+
+To call 'Start mission' request (the self exploration on map):
+```bash
+ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: 'go2_1'}"
+```
+
+To call 'Stop mission' request
+```bash
+ros2 service call /stop_mission go2_msgs/srv/StopMission "{robot_id: 'go2_1'}"
+```
+
+To track the robot state 
+```bash
+ros2 topic echo /robot_state
+```
+
+to see the robot exploring from rviz2 (more convenient for pc with no GPU)
+```bash
+rviz2 -d $(ros2 pkg prefix unitree_go2_sim)/share/unitree_go2_sim/rviz/rviz.rviz
+```
+
+to see the robot discover the map and see the different point where the robot goes
+```bash
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz       --ros-args -p use_sim_time:=true
+```
+
+Wait until the robot is standing, then let the explorer drive it. For a
+headless run, use `gui:=false rviz:=false`.
+
+ros2 launch exploration.launch.py
+        │
+        ▼
+  frontier_explorer_node (processus)
+        │
+        ├── create the service  /start_mission   ┐
+        ├── create the service  /stop_mission
+        └── publish the topic   /robot_state
+
+rosbridge_server
+        │
+        ▼
+  web site (connect one time with websocket)
+        ├── call the service /start_mission
+        └── subscribe to topic /robot_state to get the robot state or battery percent
+
 ### Checking it is healthy
 
 Run these in order. The first one that is wrong tells you where to stop looking,
@@ -858,7 +910,7 @@ next time we update it.
 
 ```bash
 cd /home/ws/src
-ros2 pkg create --build-type ament_cmake go2_autonomy \
+ros2 pkg create --build-type ament_cmake go2_self_exploration \
   --dependencies rclcpp geometry_msgs sensor_msgs nav_msgs
 ```
 
@@ -866,7 +918,7 @@ Then build it and check it appears:
 
 ```bash
 cd /home/ws
-colcon build --packages-select go2_autonomy
+colcon build --packages-select go2_self_exploration
 source install/setup.bash     # only because the package is new to this shell
 ros2 pkg list | grep go2
 ```
@@ -901,19 +953,19 @@ physical robot does not have.
 ### Package layout
 
 ```
-go2_autonomy/
+go2_self_exploration/
 ├── package.xml            dependencies, one <depend> per package you include
 ├── CMakeLists.txt         targets and install rules
 ├── include/
-│   └── go2_autonomy/      headers, .hpp, namespaced by package
+│   └── go2_self_exploration/      headers, .hpp, namespaced by package
 ├── src/                   implementation, .cpp
 ├── launch/                .launch.py
 ├── config/                .yaml parameter files
 └── test/                  unit tests
 ```
 
-The `include/go2_autonomy/` nesting is not optional. It means other packages
-include your header as `#include "go2_autonomy/explorer.hpp"`, which is what
+The `include/go2_self_exploration/` nesting is not optional. It means other packages
+include your header as `#include "go2_self_exploration/explorer.hpp"`, which is what
 makes the include unambiguous once several packages are on the path.
 
 Interface packages have a smaller layout because they generate ROS 2 types
@@ -955,7 +1007,7 @@ on a clean checkout, this is almost always why.
 cd /home/ws
 
 colcon build --symlink-install                    # everything, first time
-colcon build --packages-select go2_autonomy       # just one package
+colcon build --packages-select go2_self_exploration       # just one package
 colcon build --packages-up-to go2_bringup         # a package and its dependencies
 ```
 
@@ -1013,7 +1065,7 @@ agree instead of fighting.
 | Variables | `snake_case` | `current_pose` |
 | Member variables | `snake_case_` | `robot_state_` |
 | Constants and macros | `CAPITALS_WITH_UNDERSCORES` | `MAX_LINEAR_VELOCITY` |
-| Namespaces | `snake_case` | `namespace go2_autonomy` |
+| Namespaces | `snake_case` | `namespace go2_self_exploration` |
 
 Method naming is the main place the two differ: `compute_next_goal()`, not
 `ComputeNextGoal()`. Types stay `CamelCase` in both. This also means ROS 2's own
@@ -1030,7 +1082,7 @@ ROS 2 names are always `snake_case`. That covers package names, node names,
 topics, services, actions, parameters and message fields:
 
 ```
-go2_autonomy            package
+go2_self_exploration            package
 frontier_explorer       node
 /exploration/goal       topic
 max_linear_velocity     parameter
@@ -1118,6 +1170,27 @@ about where a multi-line docstring summary starts. ament already ignores `D212`,
 so ignoring `D213` as well would leave neither enforced. We keep the summary on
 the first line, which is what `D212` describes.
 
+```cpp
+// Copyright 2026 INF3995-102
+```
+
+Without it you get three `No copyright message found` failures per file and a
+red build, which is confusing when you never turned the copyright linter on.
+Leave the `ament_cmake_copyright_FOUND` line alone; cpplint already covers it.
+
+You do not have to fix formatting by hand. This rewrites the files in place:
+
+```bash
+ament_uncrustify --reformat src/go2_self_exploration
+```
+
+Run the linters on their own for fast feedback, rather than a full `colcon test`
+cycle:
+
+```bash
+ament_uncrustify src/go2_self_exploration
+ament_cpplint src/go2_self_exploration
+```
 Nothing else is suppressed. When the linter fails, it has found something.
 
 None of these check naming. Uncrustify does whitespace, braces and line width;
@@ -1164,7 +1237,7 @@ your class. That is what `target_link_libraries` above is for.
 Then:
 
 ```bash
-colcon test --packages-select go2_autonomy
+colcon test --packages-select go2_self_exploration
 colcon test-result --verbose
 ```
 
