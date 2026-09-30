@@ -1,24 +1,3 @@
-"""Go2 simulation, without mapping or navigation.
-
-A world and one robot in it. The everyday entry point, and the single-robot
-control case against which the namespaced setup is judged: with the default
-empty namespace this produces exactly the graph it always did.
-
-    ros2 launch go2_bringup sim.launch.py
-    ros2 launch go2_bringup sim.launch.py namespace:=robot1
-
-For more than one robot, start the two halves yourself, because the world is a
-singleton:
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
-
-The RealSense D455 and the 4D Lidar L1 are off by default. Both are rendered
-sensors, and they cost more than the simulation can afford. The Velodyne stays
-on because SLAM and Nav2 consume it.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -29,7 +8,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Declared here and passed straight through to robot.launch.py.
+
 ROBOT_ARGUMENTS = (
     "namespace",
     "robot_name",
@@ -77,6 +56,17 @@ def generate_launch_description():
                         "world is still reachable with "
                         "world:=$(ros2 pkg prefix --share "
                         "unitree_go2_description)/worlds/default.sdf",
+        ),
+        DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Two successive launches give two different "
+                        "environments without restarting the container.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
         ),
         DeclareLaunchArgument(
             "namespace", default_value="",
@@ -136,6 +126,8 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 
