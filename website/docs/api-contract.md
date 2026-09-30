@@ -2,10 +2,11 @@
 
 Interfaces between:
 - **Frontend ↔ Backend** — Angular dashboard consuming robot/mission data.
-- **Robot ↔ Backend** — onboard client (sim or physical) reporting state and receiving mission commands. WebSocket only — no HTTP on this side.
+- **Robot ↔ Backend** — the robot's ROS services and topics, reached through its rosbridge server. No HTTP on this side.
 
 Base URL (HTTP): `http://<backend-host>:5050`
-Base URL (WebSocket): `ws://<backend-host>:5050`
+Base URL (WebSocket, frontend): `ws://<backend-host>:5050`
+Base URL (rosbridge, backend → robot): `ws://<robot-host>:9090`
 
 All bodies are JSON unless noted.
 
@@ -15,14 +16,18 @@ All bodies are JSON unless noted.
 
 ### `RobotState`
 
-| Value | Meaning |
-|---|---|
-| `IDLE` | Connected, no mission running |
-| `EXPLORING` | Mission in progress |
-| `IDENTIFYING` | Identifying itself |
-| `RETURNING` | Heading back to start position |
-| `ERROR` | Robot reported a fault |
-| `OFFLINE` | No recent heartbeat |
+The names and numbers of `go2_msgs/msg/RobotState`. The robot sends the number,
+`robot_client.py` (`STATE_NAMES`) turns it into the name, and the name is what
+the frontend receives.
+
+| `go2_msgs` | Value | Meaning |
+|---|---|---|
+| `0` | `IDLE` | Connected, no mission running |
+| `1` | `EXPLORING` | Mission in progress |
+| `2` | `RETURNING` | Heading back to start position |
+| `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
+| `4` | `IDENTIFYING` | Identifying itself |
+| — | `OFFLINE` | Backend only, not in `go2_msgs`: no recent state from the robot. Not emitted yet |
 
 ### `Point`
 ```json
@@ -107,29 +112,31 @@ One shared map per mission (not per-robot).
 
 ---
 
-## WebSocket Routes (Robot ↔ Backend) — `/ws/robots/:id`
+## ROS Interface (Robot ↔ Backend) — rosbridge
 
-Every mission command travels here — there is no HTTP side for the robot.
+The backend is a `roslibpy` client of the robot's rosbridge server. Every name
+is under `/{robot_id}/`, so one rosbridge serves several robots. rosbridge only
+lets through the names listed in its whitelist (`sim.launch.py`), so each new
+entry below must be added there too.
 
-**Client (robot) → Server**
+**Services (backend → robot)**. Each call gets an answer, `{ success, message }`.
 
-| Type | Payload | Notes |
-|---|---|---|
-| `register` | `{ id, platform }` | Sent once on connect |
-| `telemetry` | `{ state, position, battery, sensors }` | Periodic, ≥1Hz. `sensors` (e.g. distances) feeds the R.C.1 log |
-| `map_update` | `{ data }` | This robot's contribution; backend merges and republishes on `/ws/map` |
+| Service | Type | Notes | Status |
+|---|---|---|---|
+| `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` | | Implemented |
+| `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` | Robot must be fully stopped in <1s (R.F.2) | Implemented |
+| `/{robot_id}/identify` | — | R.F.1 | To define |
+| `/{robot_id}/goto` | — `{ points }` | R.F.13 | To define |
+| `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
+| `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
+| `/{robot_id}/set_battery_threshold` | — `{ value }` | R.F.7 | To define |
 
-**Server → Client**
+**Topics (robot → backend)**
 
-| Type | Payload | Notes |
-|---|---|---|
-| `mission_start` | `{ missionId }` | |
-| `mission_end` | — | Robot must be fully stopped in <1s (R.F.2) — treat as highest priority |
-| `identify` | — | R.F.1 |
-| `goto` | `{ points }` | R.F.13 |
-| `return_to_base` | — | R.F.6 / auto-triggered for R.F.7 |
-| `set_geofence` | `{ min, max }` | R.F.19 |
-| `set_battery_threshold` | `{ value }` | R.F.7 |
+| Topic | Type | Notes | Status |
+|---|---|---|---|
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only. The backend forwards `state` for now | Implemented (`state`) |
+| `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
 
@@ -139,9 +146,10 @@ The rest of this file is the target. This section is what actually runs, so
 that anyone reading the code is not left guessing which of the two they are
 looking at.
 
-**Robot ↔ backend is rosbridge, not the per-robot WebSocket routes above.** The
-robot runs `rosbridge_server` on port 9090, which exposes its ROS graph as JSON
-over a WebSocket, and the backend is its client through `roslibpy`
+**Robot ↔ backend**: of the ROS interface above, `start_mission`,
+`stop_mission` and the `state` field of `robot_state` are wired. The robot runs
+`rosbridge_server` on port 9090, which exposes its ROS graph as JSON over a
+WebSocket, and the backend is its client through `roslibpy`
 (`website/backend/robot_client.py`). Commands are ROS service calls, so each
 gets an answer; state is a topic subscription. One rosbridge serves every
 robot: each robot's interface lives under `/{robot_id}/`, and the backend knows
@@ -177,6 +185,4 @@ contract above because the dashboard does not choose one yet; the backend sets
 it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
 it through `go2_controller/algorithms.py`.
 
-`state` uses the `RobotState` values from Conventions. The robot's own message,
-`go2_msgs/RobotState`, is numeric; `robot_client.py` translates the number to
-the name, which is the same on both sides.
+`state` uses the `RobotState` values from Conventions.
