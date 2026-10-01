@@ -59,6 +59,11 @@ install(
 )
 
 install(
+        DIRECTORY launch
+        DESTINATION share/${PROJECT_NAME}
+)
+
+install(
         TARGETS frontier_explorer
         frontier_explorer_node
         ARCHIVE DESTINATION lib

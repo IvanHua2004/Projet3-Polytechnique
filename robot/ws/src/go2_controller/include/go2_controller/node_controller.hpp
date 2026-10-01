@@ -12,7 +12,9 @@
 #include <go2_msgs/msg/robot_state.hpp>
 #include <go2_msgs/srv/start_mission.hpp>
 #include <go2_msgs/srv/stop_mission.hpp>
+#include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp_action/rclcpp_action.hpp>
 
 #include "go2_controller/algorithm_process.hpp"
 #include "go2_controller/algorithms.hpp"
@@ -28,6 +30,7 @@ public:
 
 private:
   using ListControllers = controller_manager_msgs::srv::ListControllers;
+  using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using RobotState = go2_msgs::msg::RobotState;
   using StartMission = go2_msgs::srv::StartMission;
   using StopMission = go2_msgs::srv::StopMission;
@@ -64,11 +67,13 @@ private:
   void relay_algorithm_state(const RobotState & message);
   std::vector<std::string> build_launch_command(const Algorithm & algorithm) const;
 
+  void halt_robot();
   void publish_zero_velocity();
+  void cancel_navigation_goals();
   void publish_state(uint8_t state);
 
   bool mission_in_progress() const;
-  bool robot_is_drivable() const;
+  bool robot_is_ready_for(const Algorithm & algorithm) const;
   std::string namespace_without_slash() const;
 
   std::string robot_id_;
@@ -77,6 +82,7 @@ private:
   double ready_timeout_;
 
   AlgorithmProcess algorithm_process_;
+  std::optional<Algorithm> running_algorithm_;
   std::optional<PendingStart> pending_start_;
   std::optional<uint8_t> last_algorithm_state_;
   bool required_controller_active_ = false;
@@ -86,10 +92,11 @@ private:
   rclcpp::Publisher<RobotState>::SharedPtr robot_state_publisher_;
   rclcpp::Subscription<RobotState>::SharedPtr algorithm_state_subscription_;
   rclcpp::Client<ListControllers>::SharedPtr controller_manager_client_;
+  rclcpp_action::Client<NavigateToPose>::SharedPtr navigation_client_;
   rclcpp::Service<StartMission>::SharedPtr start_mission_service_;
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;
   rclcpp::TimerBase::SharedPtr pending_start_timer_;
   rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
 };
 
-}  
+}

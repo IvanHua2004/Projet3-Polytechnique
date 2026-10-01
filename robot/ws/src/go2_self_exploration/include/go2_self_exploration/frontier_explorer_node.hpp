@@ -17,8 +17,6 @@
 
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
-#include "go2_msgs/srv/start_mission.hpp"
-#include "go2_msgs/srv/stop_mission.hpp"
 
 namespace go2_self_exploration
 {
@@ -29,6 +27,7 @@ public:
   using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 
   FrontierExplorerNode();
+  bool explorationFinished() const;
 
 private:
   struct BannedGoal
@@ -38,7 +37,6 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 5;
-  static constexpr double BAN_RADIUS = 0.3;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
   static constexpr std::chrono::seconds STATE_PUBLISH_PERIOD{1};
@@ -52,22 +50,21 @@ private:
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr exploration_timer_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr state_publisher_;
-  rclcpp::Service<go2_msgs::srv::StartMission>::SharedPtr start_mission_service_;
-  rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_mission_service_;
+  rclcpp::TimerBase::SharedPtr state_publish_timer_;
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;
-  bool exploring_{false};
+
+  std::string robot_id_;
+  uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
+  bool exploration_finished_{false};
   int consecutive_empty_goals_{0};
   bool goal_active_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   std::vector<BannedGoal> banned_goals_;
 
-  std::string robot_id_;
-  rclcpp::TimerBase::SharedPtr state_publish_timer_;
-  uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
-
   void publishCurrentState();
   void setState(uint8_t state);
+  void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();
   void purgeExpiredBans();
@@ -76,13 +73,6 @@ private:
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);
   void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);
   void resultCallback(const GoalHandleNavigateToPose::WrappedResult & result);
-  void handleStartMission(
-    const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
-    std::shared_ptr<go2_msgs::srv::StartMission::Response> response);
-  void handleStopMission(
-    const std::shared_ptr<go2_msgs::srv::StopMission::Request> request,
-    std::shared_ptr<go2_msgs::srv::StopMission::Response> response);
-  void publishState(uint8_t state);
 };
 
 }  // namespace go2_self_exploration

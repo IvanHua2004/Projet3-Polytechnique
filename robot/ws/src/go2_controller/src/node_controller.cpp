@@ -71,6 +71,7 @@ void NodeController::create_ros_interfaces()
 
   controller_manager_client_ =
     create_client<ListControllers>("controller_manager/list_controllers");
+  navigation_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
   start_mission_service_ = create_service<StartMission>(
     mission_prefix + "start_mission",
@@ -152,7 +153,7 @@ void NodeController::serve_pending_start()
     return;
   }
 
-  if (robot_is_drivable()) {
+  if (robot_is_ready_for(ALGORITHMS.at(pending_start_->algorithm_id))) {
     const std::string algorithm_id = pending_start_->algorithm_id;
     pending_start_.reset();
     start_algorithm(algorithm_id);
@@ -163,8 +164,8 @@ void NodeController::serve_pending_start()
   if (gave_up_waiting) {
     RCLCPP_ERROR(
       get_logger(),
-      "Robot still not drivable after %.0fs, giving up on '%s'. Check that the simulation is "
-      "up and that '%s' is active: ros2 control list_controllers",
+      "Robot still not ready after %.0fs, giving up on '%s'. Check that '%s' is active "
+      "(ros2 control list_controllers) and, for a Nav2 algorithm, that Nav2 is up",
       ready_timeout_, pending_start_->algorithm_id.c_str(), required_controller_.c_str());
     pending_start_.reset();
     publish_state(RobotState::ERROR);
@@ -217,6 +218,7 @@ void NodeController::start_algorithm(const std::string & algorithm_id)
     return;
   }
 
+  running_algorithm_ = algorithm;
   RCLCPP_INFO(
     get_logger(), "Started '%s' as pid %d (%s %s)", algorithm_id.c_str(),
     algorithm_process_.pid(), algorithm.package.c_str(), algorithm.launch_file.c_str());
@@ -224,7 +226,7 @@ void NodeController::start_algorithm(const std::string & algorithm_id)
 
 void NodeController::stop_algorithm()
 {
-  publish_zero_velocity();
+  halt_robot();
   if (!algorithm_process_.is_running()) {
     return;
   }
@@ -237,7 +239,8 @@ void NodeController::stop_algorithm()
       get_logger(), "pid %d ignored SIGINT for %.1fs, killed it", pid, stop_grace_period_);
   }
 
-  publish_zero_velocity();
+  halt_robot();
+  running_algorithm_.reset();
   publish_state(RobotState::IDLE);
 }
 
@@ -248,7 +251,8 @@ void NodeController::watch_algorithm()
     return;
   }
 
-  publish_zero_velocity();
+  halt_robot();
+  running_algorithm_.reset();
 
   const bool finished_its_mission = last_algorithm_state_ == RobotState::IDLE;
   if (finished_its_mission) {
@@ -266,7 +270,10 @@ void NodeController::relay_algorithm_state(const RobotState & message)
     return;
   }
   last_algorithm_state_ = message.state;
-  publish_state(message.state);
+
+  RobotState relayed = message;
+  relayed.robot_id = robot_id_;
+  robot_state_publisher_->publish(relayed);
 }
 
 std::vector<std::string> NodeController::build_launch_command(const Algorithm & algorithm) const
@@ -281,9 +288,24 @@ std::vector<std::string> NodeController::build_launch_command(const Algorithm & 
   return command;
 }
 
+void NodeController::halt_robot()
+{
+  publish_zero_velocity();
+  if (running_algorithm_ && running_algorithm_->uses_nav2) {
+    cancel_navigation_goals();
+  }
+}
+
 void NodeController::publish_zero_velocity()
 {
   cmd_vel_publisher_->publish(Twist());
+}
+
+void NodeController::cancel_navigation_goals()
+{
+  if (navigation_client_->action_server_is_ready()) {
+    navigation_client_->async_cancel_all_goals();
+  }
 }
 
 void NodeController::publish_state(uint8_t state)
@@ -299,9 +321,12 @@ bool NodeController::mission_in_progress() const
   return algorithm_process_.is_running() || pending_start_.has_value();
 }
 
-bool NodeController::robot_is_drivable() const
+bool NodeController::robot_is_ready_for(const Algorithm & algorithm) const
 {
-  return required_controller_.empty() || required_controller_active_;
+  const bool joints_ready = required_controller_.empty() || required_controller_active_;
+  const bool navigation_ready = !algorithm.uses_nav2 ||
+    navigation_client_->action_server_is_ready();
+  return joints_ready && navigation_ready;
 }
 
 std::string NodeController::namespace_without_slash() const
@@ -311,4 +336,4 @@ std::string NodeController::namespace_without_slash() const
   return robot_namespace;
 }
 
-} 
+}

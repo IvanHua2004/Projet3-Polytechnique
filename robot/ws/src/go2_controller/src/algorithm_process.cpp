@@ -25,7 +25,7 @@ std::vector<char *> to_argv(const std::vector<std::string> & command)
   return argv;
 }
 
-} 
+}
 
 bool AlgorithmProcess::start(const std::vector<std::string> & command)
 {
@@ -108,4 +108,4 @@ void AlgorithmProcess::wait_until_exited()
   pid_ = -1;
 }
 
-} 
+}

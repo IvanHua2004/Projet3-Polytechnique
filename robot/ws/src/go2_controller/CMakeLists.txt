@@ -8,12 +8,16 @@ find_package(rclcpp REQUIRED)
 find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(rclcpp_action REQUIRED)
 
 set(dependencies
   rclcpp
   controller_manager_msgs
   geometry_msgs
   go2_msgs
+  nav2_msgs
+  rclcpp_action
 )
 
 add_executable(node_controller

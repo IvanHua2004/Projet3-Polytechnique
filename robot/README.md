@@ -309,10 +309,10 @@ dashboard --POST /api/mission/start--> backend :5050
                                           v
                                    node_controller --answers--> {success, message}
                                      |         ^
-              ros2 launch go2_algorithms       | /algorithm_state
-                        <algorithm>            |
+     ros2 launch go2_self_exploration          | /algorithm_state
+          frontier_exploration.launch.py       |
                                      v         |
-                                     algorithm --> /cmd_vel
+                         frontier_explorer_node --goals--> Nav2 --> /cmd_vel
 
 node_controller --> /go2/robot_state --> rosbridge --> backend --"state_update"--> dashboard
                                                        roslibpy: subscribed to /go2/robot_state
@@ -322,11 +322,11 @@ Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
 refused, 503 when rosbridge could not be reached.
 
-It comes up with the simulation, rosbridge included, so there is nothing extra
-to start:
+It comes up with the simulation, rosbridge included. The exploration needs a
+map and Nav2 as well, so start the launch file that brings up both:
 
 ```bash
-ros2 launch go2_bringup sim.launch.py
+ros2 launch go2_bringup exploration.launch.py
 ```
 
 The website has to be running too, in another terminal on the host:
@@ -336,8 +336,8 @@ cd website && docker compose up -d
 ```
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
-mission". The Go2 card turns "En mission" and the robot walks forward; "Terminer
-la mission" stops it.
+mission". The Go2 card turns "En mission" and the robot explores the arena while
+the map grows in RViz; "Terminer la mission" stops it.
 
 The backend looks for rosbridge at `host.docker.internal:9090`, which is this
 machine: `website/docker-compose.yml` maps that name to the host, because this
@@ -358,7 +358,7 @@ ros2 launch go2_bringup sim.launch.py web_bridge:=false
 which is the quickest way to tell a robot problem from a backend one:
 
 ```bash
-ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: straight_line}"
+ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
 ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
 ```
 
@@ -379,7 +379,7 @@ comma separated).
 
 | Call | Answer |
 |---|---|
-| start, all fine | `success: true`, "Mission 'straight_line' accepted" |
+| start, all fine | `success: true`, "Mission 'frontier_exploration' accepted" |
 | start, unknown algorithm | `success: false`, with the ids it knows |
 | start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
 | start, mission already running | `success: false` |
@@ -388,22 +388,39 @@ comma separated).
 Accepted is not started. The dashboard's button works from the first second,
 but the robot's legs have no controller until `joint_group_effort_controller`
 is spawned, and a gait nothing executes throws the robot over once it catches
-up. So an accepted mission is held until that controller is active, then
+up. So an accepted mission is held until that controller is active, and, for
+an algorithm that uses Nav2, until Nav2's `navigate_to_pose` server is up, then
 launched. The dashboard learns it is moving from `/robot_state`, not from the
 answer.
 
 ### Adding an algorithm
 
-An algorithm is one launch file in `go2_algorithms` plus one line in
+An algorithm is a package with a launch file, plus one line in
 `go2_controller/include/go2_controller/algorithms.hpp`, then a rebuild of
 `go2_controller`. The rest of `node_controller` never changes:
 
 ```cpp
 inline const std::map<std::string, Algorithm> ALGORITHMS = {
-  {"straight_line", {"go2_algorithms", "straight_line.launch.py"}},
-  {"my_algorithm", {"go2_algorithms", "my_algorithm.launch.py"}},
+  {"frontier_exploration", {"go2_self_exploration", "frontier_exploration.launch.py", true}},
+  {"my_algorithm", {"my_package", "my_algorithm.launch.py", false}},
 };
 ```
+
+The last field says whether the algorithm drives through Nav2. It decides what
+`node_controller` waits for before launching it and how it stops the robot:
+
+| | `uses_nav2 = false` | `uses_nav2 = true` |
+|---|---|---|
+| Waits for | `joint_group_effort_controller` | that, and Nav2's `navigate_to_pose` server |
+| Stops the robot with | a zero `cmd_vel` | a zero `cmd_vel` and the cancellation of every Nav2 goal |
+
+Cancelling matters because a Nav2 algorithm never drives the robot itself: it
+hands goals to Nav2, and Nav2 keeps driving to the last one after the algorithm
+is gone, overwriting a zero `cmd_vel` on its next cycle. `node_controller`
+cancels before the SIGINT, after the algorithm exits, and when it crashes.
+
+The launch file takes two arguments, `robot_id` and `namespace`, which
+`node_controller` passes on.
 
 The id travels in `StartMission`'s `algorithm_id`. The backend picks one today
 rather than letting the dashboard choose; see `DEFAULT_ALGORITHM_ID` in
@@ -419,11 +436,9 @@ Two things an algorithm owes the rest of the system:
   algorithm that finishes by itself publishes `IDLE` before exiting, or its exit
   is taken for a crash: `ros2 launch` returns 0 even when its node dies, so the
   exit code cannot tell.
-- **Stop cleanly on SIGINT.** `node_controller` signals the whole process group
-  and waits one second before resorting to SIGKILL. `straight_line_node.cpp`
-  shows how: pass `SignalHandlerOptions::None` to `rclcpp::init` and take the
-  signal yourself, because rclcpp's own handler tears the context down first,
-  and a dead context cannot publish the zero velocity that halts the robot.
+- **Exit on SIGINT within a second.** `node_controller` signals the whole
+  process group and resorts to SIGKILL after `stop_grace_period`. Halting the
+  robot is `node_controller`'s job, so rclcpp's default handler is enough.
 
 ### Why node_controller exists when rosbridge does
 
@@ -436,7 +451,7 @@ all it does. It runs during every mission, so it is C++ like the rest.
 |---|---|
 | `include/go2_controller/algorithms.hpp` | which launch file each algorithm id starts |
 | `src/algorithm_process.cpp` | starts `ros2 launch` in its own process group, stops it (SIGINT, then SIGKILL after `stop_grace_period`), tells when it exited |
-| `src/node_controller.cpp` | the services, the relay from `algorithm_state` to `robot_state`, the wait for the joint controller |
+| `src/node_controller.cpp` | the services, the relay from `algorithm_state` to `robot_state`, the wait for the joint controller and Nav2, halting the robot |
 | `src/main.cpp` | takes SIGINT and SIGTERM itself, so the zero velocity still goes out on shutdown |
 
 The child process only calls `setpgid` and `execvp` between `fork` and `exec`:
@@ -473,7 +488,8 @@ ros2 service call /go2/stop_mission go2_msgs/srv/StopMission "{}"
 docker logs -f website-backend-1
 
 # 4. is the algorithm actually driving?
-ros2 topic echo /cmd_vel        # 0.15 during a mission, 0.0 after
+ros2 action list                # /navigate_to_pose must be there
+ros2 topic echo /cmd_vel        # non zero during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
 ros2 topic echo /go2/robot_state  # what the backend gets: 1 EXPLORING, 0 IDLE
 ```
@@ -556,55 +572,33 @@ and the viewer is not.
 
 ### Autonomous exploration
 
-Start the node which contain topic (robot_state) and services (start_mission, stop_mission, etc...). For the moment the robot id is go2_1
+`go2_self_exploration` explores on its own: it looks for frontiers, the free
+cells next to unknown ones in `/map`, and sends the most useful one to Nav2 as
+a goal, again every second, until none is left. It is a mission algorithm, so
+`node_controller` starts and stops it; it serves no service itself.
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py
 ```
 
-To call 'Start mission' request (the self exploration on map):
+Wait until the robot is standing, then press "Lancer la mission" on the
+dashboard, or call the service directly:
+
 ```bash
-ros2 service call /start_mission go2_msgs/srv/StartMission "{robot_id: 'go2_1'}"
+ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{}"
+ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
+ros2 topic echo /go2/robot_state
 ```
 
-To call 'Stop mission' request
+When no reachable frontier remains, the explorer publishes `IDLE` and exits,
+and `node_controller` reports the mission as finished. For a headless run, use
+`gui:=false rviz:=false`.
+
+To watch the map grow and the goals it picks:
+
 ```bash
-ros2 service call /stop_mission go2_msgs/srv/StopMission "{robot_id: 'go2_1'}"
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz --ros-args -p use_sim_time:=true
 ```
-
-To track the robot state 
-```bash
-ros2 topic echo /robot_state
-```
-
-to see the robot exploring from rviz2 (more convenient for pc with no GPU)
-```bash
-rviz2 -d $(ros2 pkg prefix unitree_go2_sim)/share/unitree_go2_sim/rviz/rviz.rviz
-```
-
-to see the robot discover the map and see the different point where the robot goes
-```bash
-rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz       --ros-args -p use_sim_time:=true
-```
-
-Wait until the robot is standing, then let the explorer drive it. For a
-headless run, use `gui:=false rviz:=false`.
-
-ros2 launch exploration.launch.py
-        │
-        ▼
-  frontier_explorer_node (processus)
-        │
-        ├── create the service  /start_mission   ┐
-        ├── create the service  /stop_mission
-        └── publish the topic   /robot_state
-
-rosbridge_server
-        │
-        ▼
-  web site (connect one time with websocket)
-        ├── call the service /start_mission
-        └── subscribe to topic /robot_state to get the robot state or battery percent
 
 ### Checking it is healthy
 
@@ -1062,7 +1056,7 @@ robot/
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration
     │   ├── go2_msgs/            robot state message and mission services
     │   ├── go2_controller/      starts and stops algorithms for the website
-    │   └── go2_algorithms/      the mission algorithms the bridge launches
+    │   └── go2_self_exploration/ frontier exploration, a mission algorithm
     ├── build/                   generated by colcon
     ├── install/                 generated by colcon
     └── log/                     generated by colcon
@@ -1084,7 +1078,7 @@ services and actions, never by including each other's headers.
 | `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps | exists |
 | `go2_msgs` | `RobotState` message and mission control services | exists |
 | `go2_controller` | starts and stops algorithms for the website, over rosbridge | exists |
-| `go2_algorithms` | the mission algorithms, one launch file each | exists |
+| `go2_self_exploration` | frontier exploration, launched by `go2_controller` | exists |
 
 `go2_bringup` is the single command that ties everything together, which is
 what satisfies R.C.2. When you add a package, it gets composed in there rather
@@ -1670,11 +1664,9 @@ still while Nav2 reports a perfectly good plan. Under a namespace every one of
 those is prefixed, `/robot1/cmd_vel` and so on, and the remap that feeds CHAMP
 is relative for exactly that reason.
 
-A mission algorithm writes to `/cmd_vel` directly, at the far end of that chain,
-so it and Nav2 are two publishers on one topic and whichever wrote last wins.
-That is fine today, because no algorithm navigates yet, and it is why
-`web_bridge:=false` exists. An algorithm that wants to navigate must send goals
-to Nav2 instead of velocities to the robot.
+A mission algorithm that navigates sends goals to Nav2 rather than velocities
+to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier
+explorer works that way, and `node_controller` cancels its goals on stop.
 
 ## Vendored code
 
