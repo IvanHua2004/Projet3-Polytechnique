@@ -15,6 +15,7 @@
 
   <exec_depend>go2_controller</exec_depend>
   <exec_depend>go2_nav</exec_depend>
+  <exec_depend>go2_self_exploration</exec_depend>
   <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
