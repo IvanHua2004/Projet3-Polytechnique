@@ -11,6 +11,7 @@ from launch.actions import (
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetParameter
+from launch_ros.parameter_descriptions import ParameterValue
 
 CORE_BRIDGES = (
     "imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU",
@@ -40,8 +41,8 @@ VELODYNE_BRIDGES = (
 )
 
 
+# Build a parameter_bridge whose topics are absolute and namespace prefixed.
 def _bridge(name, specs, prefix, condition=None):
-    """Build a parameter_bridge whose topics are absolute and namespace prefixed."""
     return Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
@@ -52,13 +53,9 @@ def _bridge(name, specs, prefix, condition=None):
     )
 
 
+# Build the robot. An OpaqueFunction so the namespace resolves to a plain
+# string: as a substitution it would make every topic name here unreadable.
 def launch_setup(context, *args, **kwargs):
-    """Build the robot, with the namespace resolved to a plain string.
-
-    An OpaqueFunction rather than nested substitutions: the namespace decides
-    whether a prefix is present at all, and expressing that with
-    PythonExpression would make every topic name in this file unreadable.
-    """
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
     unitree_go2_description = get_package_share_directory("unitree_go2_description")
     champ_base = get_package_share_directory("champ_base")
@@ -90,7 +87,9 @@ def launch_setup(context, *args, **kwargs):
         " disable_lidar_l1:=", LaunchConfiguration("disable_lidar_l1"),
         " disable_velodyne_lidar:=", LaunchConfiguration("disable_velodyne_lidar"),
     ])
-    robot_description = {"robot_description": description_command}
+    robot_description = {
+        "robot_description": ParameterValue(description_command, value_type=str)
+    }
 
     robot_state_publisher_node = Node(
         package="robot_state_publisher",
@@ -116,6 +115,7 @@ def launch_setup(context, *args, **kwargs):
             {"hardware_connected": False},
             {"close_loop_odom": True},
         ],
+        # All its topics are relative, so it follows the namespace on its own.
         remappings=[("cmd_vel/smooth", "cmd_vel")],
     )
 
@@ -125,6 +125,7 @@ def launch_setup(context, *args, **kwargs):
         output="screen",
     )
 
+    # champ builds its frame ids from get_namespace(), so no prefix needed.
     state_estimator_node = Node(
         package="champ_base",
         executable="state_estimation_node",
@@ -138,6 +139,8 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    # robot_localization has no frame prefix parameter, so override the three
+    # frame names instead of duplicating the yaml per robot.
     base_to_footprint_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -170,6 +173,7 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom")],
     )
 
+    # map is shared between robots; only the child frame is per robot.
     map_to_odom_tf_node = Node(
         package="tf2_ros",
         name="map_to_odom_tf_node",
@@ -208,10 +212,11 @@ def launch_setup(context, *args, **kwargs):
                 UnlessCondition(LaunchConfiguration("disable_velodyne_lidar"))),
     ]
 
+    # Absolute, matching the namespace gz_ros2_control was given in the xacro.
     controller_manager = "/" + prefix + "controller_manager"
 
     controller_spawner_js = TimerAction(
-        period=20.0,
+        period=10.0,
         actions=[
             Node(
                 package="controller_manager",
@@ -227,7 +232,7 @@ def launch_setup(context, *args, **kwargs):
     )
 
     controller_spawner_effort = TimerAction(
-        period=30.0,
+        period=12.0,
         actions=[
             Node(
                 package="controller_manager",
@@ -257,6 +262,7 @@ def launch_setup(context, *args, **kwargs):
         controller_spawner_effort,
     ]
 
+    # PushROSNamespace("") is not the same as no namespace, so only push a real one.
     if namespace:
         inner.insert(0, PushROSNamespace(namespace))
 
@@ -280,8 +286,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(

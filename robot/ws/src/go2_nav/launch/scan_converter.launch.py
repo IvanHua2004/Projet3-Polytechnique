@@ -1,14 +1,3 @@
-"""Turns the Velodyne point cloud into a 2D LaserScan on /scan.
-
-Both slam.launch.py and navigation.launch.py need this, so it lives on its own.
-
-The Go2's Velodyne is a gpu_lidar bridged to sensor_msgs/PointCloud2 on
-/velodyne_points/points. slam_toolbox only accepts sensor_msgs/LaserScan and
-the Nav2 obstacle layers are configured for the same. Nothing in the vendored
-stack bridges that gap, which is one of the two reasons SLAM does not work
-there out of the box.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
