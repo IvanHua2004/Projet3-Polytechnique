@@ -1,28 +1,16 @@
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from go2_bringup.constants.launch_arguments import ROBOT_ARGUMENTS
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.launch_description_sources import (
+    AnyLaunchDescriptionSource,
+    PythonLaunchDescriptionSource,
+)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-
-
-ROBOT_ARGUMENTS = (
-    "namespace",
-    "robot_name",
-    "world_init_x",
-    "world_init_y",
-    "world_init_z",
-    "world_init_heading",
-    "command_interface",
-    "publish_map_odom_tf",
-    "disable_camera",
-    "disable_d455",
-    "disable_lidar_l1",
-    "disable_velodyne_lidar",
-)
 
 
 def generate_launch_description():
@@ -83,8 +71,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
@@ -117,6 +105,19 @@ def generate_launch_description():
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
+        DeclareLaunchArgument(
+            "web_bridge", default_value="true",
+            description="Start rosbridge and go2_controller, which is what "
+                        "lets the web dashboard run missions. Set false to keep "
+                        "/cmd_vel to yourself, for teleop or for a test that "
+                        "must not be disturbed.",
+        ),
+        DeclareLaunchArgument(
+            "rosbridge_port", default_value="9090",
+            description="Port rosbridge listens on. The website backend "
+                        "connects to it with roslibpy; see ROSBRIDGE_PORT in "
+                        "website/backend/constants/server.py.",
+        ),
     ]
 
     world = IncludeLaunchDescription(
@@ -140,6 +141,30 @@ def generate_launch_description():
         }.items(),
     )
 
+    rosbridge = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(get_package_share_directory("rosbridge_server"),
+                         "launch", "rosbridge_websocket_launch.xml")
+        ),
+        launch_arguments={
+            "port": LaunchConfiguration("rosbridge_port"),
+            "services_glob": "'[/*/start_mission, /*/stop_mission]'",
+            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_pub_glob": "'[]'",
+            "params_glob": "'[]'",
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
+    web_bridge = Node(
+        package="go2_controller",
+        executable="node_controller",
+        name="node_controller",
+        namespace=LaunchConfiguration("namespace"),
+        output="screen",
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
     rviz = Node(
         package="rviz2",
         executable="rviz2",
@@ -149,4 +174,6 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
-    return LaunchDescription(declared_arguments + [world, robot, rviz])
+    return LaunchDescription(
+        declared_arguments + [world, robot, rosbridge, web_bridge, rviz]
+    )

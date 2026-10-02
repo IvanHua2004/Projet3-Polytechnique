@@ -5,21 +5,29 @@ import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 @Injectable({ providedIn: 'root' })
 export class RobotDataService {
-  private readonly robotList = signal<RobotStat[]>(ROBOTS);
+  private readonly robots = signal<RobotStat[]>(ROBOTS);
   private readonly selectedIds = signal(new Set<string>());
 
-  readonly robots = this.robotList.asReadonly();
+  readonly all = this.robots.asReadonly();
 
   readonly selectedCount = computed(() => this.selectedIds().size);
 
   readonly selectedNames = computed(() =>
-    this.robotList().filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
+    this.robots()
+      .filter((robot) => this.selectedIds().has(robot.id))
+      .map((robot) => robot.name),
   );
 
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
   getById(id: string): RobotStat | undefined {
-    return this.robotList().find((robot) => robot.id === id);
+    return this.robots().find((robot) => robot.id === id);
+  }
+
+  setStatus(id: string, status: RobotStatus): void {
+    this.robots.update((current) =>
+      current.map((robot) => (robot.id === id ? { ...robot, status } : robot)),
+    );
   }
 
   isSelectable(robot: RobotStat): boolean {
@@ -43,10 +51,6 @@ export class RobotDataService {
       }
       return next;
     });
-  }
-
-  setStatus(id: string, status: RobotStatus): void {
-    this.robotList.update((current) => current.map((robot) => (robot.id === id ? { ...robot, status } : robot)));
   }
 
   clearSelection(): void {

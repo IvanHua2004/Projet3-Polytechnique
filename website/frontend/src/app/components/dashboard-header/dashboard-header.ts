@@ -1,10 +1,6 @@
 import { Component } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
-
-interface NavTab {
-  label: string;
-  route: string;
-}
+import { NAV_TABS } from '@app/constants/const/navigation.const';
 
 @Component({
   selector: 'app-dashboard-header',
@@ -13,9 +9,5 @@ interface NavTab {
   styleUrl: './dashboard-header.scss',
 })
 export class DashboardHeader {
-  protected readonly tabs: NavTab[] = [
-    { label: 'Robot Stats', route: '/robot-stats' },
-    { label: 'Missions', route: '/missions' },
-    { label: 'Cartes', route: '/cartes' },
-  ];
+  protected readonly tabs = NAV_TABS;
 }

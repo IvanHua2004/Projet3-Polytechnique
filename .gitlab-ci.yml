@@ -61,15 +61,7 @@ backend:verify:
     - cd website/backend
     - pip install --no-cache-dir -r requirements.txt
     - python -m compileall -q .
-    - |
-      python - <<'PY'
-      from main import app
-
-      with app.test_client() as client:
-          response = client.get("/")
-          assert response.status_code == 200
-          assert response.get_data(as_text=True) == "Hello world"
-      PY
+    - python -m pytest
 
 # The robot has no job in the quality stage on purpose. Its linters are ament
 # linters, which are ctest tests, so `colcon test` below already runs them and

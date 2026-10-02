@@ -14,7 +14,7 @@ import { RobotDataService } from '@app/services/robot-data.service';
 export class CartePage {
   private readonly robotData = inject(RobotDataService);
 
-  protected readonly robots = this.robotData.robots;
+  protected readonly robots = this.robotData.all;
   protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
   protected readonly isSelectable = this.robotData.isSelectable;
   protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
