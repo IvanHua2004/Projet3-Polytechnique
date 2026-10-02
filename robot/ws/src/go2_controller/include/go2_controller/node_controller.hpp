@@ -1,23 +1,14 @@
 #pragma once
 
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
-#include <controller_manager_msgs/srv/list_controllers.hpp>
-#include <geometry_msgs/msg/twist.hpp>
 #include <go2_msgs/msg/robot_state.hpp>
 #include <go2_msgs/srv/start_mission.hpp>
 #include <go2_msgs/srv/stop_mission.hpp>
-#include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include <rclcpp_action/rclcpp_action.hpp>
-
-#include "go2_controller/algorithm_process.hpp"
-#include "go2_controller/algorithms.hpp"
 
 namespace go2_controller
 {
@@ -29,23 +20,12 @@ public:
   void shutdown();
 
 private:
-  using ListControllers = controller_manager_msgs::srv::ListControllers;
-  using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using RobotState = go2_msgs::msg::RobotState;
   using StartMission = go2_msgs::srv::StartMission;
   using StopMission = go2_msgs::srv::StopMission;
-  using Twist = geometry_msgs::msg::Twist;
-  using Clock = std::chrono::steady_clock;
-
-  struct PendingStart
-  {
-    std::string algorithm_id;
-    Clock::time_point deadline;
-  };
 
   void declare_parameters();
   void create_ros_interfaces();
-
   void handle_start_mission(
     const std::shared_ptr<StartMission::Request> request,
     std::shared_ptr<StartMission::Response> response);
@@ -54,52 +34,21 @@ private:
     std::shared_ptr<StopMission::Response> response);
   std::optional<std::string> refusal_reason(
     const StartMission::Request & request, const std::string & algorithm_id) const;
-
-  void serve_pending_start();
-  void ask_controller_manager();
-  bool is_required_controller_active(
-    const std::vector<controller_manager_msgs::msg::ControllerState> & controllers) const;
-  void cancel_pending_start();
-
-  void start_algorithm(const std::string & algorithm_id);
-  void stop_algorithm();
-  void watch_algorithm();
   void relay_manager_state(const RobotState & message);
-  std::vector<std::string> build_launch_command(const Algorithm & algorithm) const;
-
-  void halt_robot();
-  void publish_zero_velocity();
-  void cancel_navigation_goals();
-  void publish_state(uint8_t state);
-
   bool mission_in_progress() const;
-  bool robot_is_ready_for(const Algorithm & algorithm) const;
   std::string namespace_without_slash() const;
 
   std::string robot_id_;
-  double stop_grace_period_;
-  std::string required_controller_;
-  double ready_timeout_;
+  uint8_t manager_state_{RobotState::IDLE};
+  bool manager_start_pending_{false};
+  bool manager_stop_pending_{false};
 
-  AlgorithmProcess algorithm_process_;
-  std::optional<Algorithm> running_algorithm_;
-  std::optional<PendingStart> pending_start_;
-  std::optional<uint8_t> last_algorithm_state_;
-  bool required_controller_active_ = false;
-  bool controller_manager_request_in_flight_ = false;
-  uint8_t manager_state_ = RobotState::IDLE;
-
-  rclcpp::Publisher<Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<RobotState>::SharedPtr robot_state_publisher_;
   rclcpp::Subscription<RobotState>::SharedPtr manager_state_subscription_;
-  rclcpp::Client<ListControllers>::SharedPtr controller_manager_client_;
   rclcpp::Client<StartMission>::SharedPtr manager_start_client_;
   rclcpp::Client<StopMission>::SharedPtr manager_stop_client_;
-  rclcpp_action::Client<NavigateToPose>::SharedPtr navigation_client_;
   rclcpp::Service<StartMission>::SharedPtr start_mission_service_;
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;
-  rclcpp::TimerBase::SharedPtr pending_start_timer_;
-  rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
 };
 
-}
+}  // namespace go2_controller
