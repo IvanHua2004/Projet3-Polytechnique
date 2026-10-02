@@ -404,6 +404,27 @@ gtest is not wired in by `ros2 pkg create`. A package that wants tests adds
 The algorithm has to live in a library target, and the test has to link it,
 otherwise the test cannot see your class.
 
+## Architecture diagrams
+
+The architecture sections of the project report are drawn from the Mermaid
+sources in `robot/docs/architecture/`: `autonomie/` for the autonomy layer,
+`simulation/` for the simulated environment, both styled by the shared
+`mermaid.json`. Edit those, never the images. They describe the target
+architecture, not the current state of each branch. To re-export at print
+resolution, outside the repository:
+
+```bash
+cd robot/docs/architecture
+OUT=~/architecture-png
+for d in autonomie simulation; do
+  mkdir -p "$OUT/$d"
+  for f in "$d"/*.mmd; do
+    npx -y -p @mermaid-js/mermaid-cli mmdc -i "$f" -o "$OUT/${f%.mmd}.png" \
+      -c mermaid.json -b white -s 3
+  done
+done
+```
+
 ## Vendored code
 
 `src/unitree_go2_ros2/` is a copy of

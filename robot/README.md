@@ -28,7 +28,7 @@ past that lives in [`docs/`](docs/):
 | [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |
 | [multi-robot.md](docs/multi-robot.md) | running several namespaced robots in one world |
-| [development.md](docs/development.md) | creating packages, building, naming, linters, unit tests, vendored code |
+| [development.md](docs/development.md) | creating packages, building, naming, linters, unit tests, architecture diagrams, vendored code |
 | [troubleshooting.md](docs/troubleshooting.md) | something is wrong; also rendering and performance |
 
 ## What you need on your machine
