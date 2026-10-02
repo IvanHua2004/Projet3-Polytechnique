@@ -29,7 +29,7 @@ def _not_implemented():
 
 @api.route("/api/robots", methods=["GET"])
 def list_robots():
-    return _not_implemented()
+    return jsonify(robots=robot_client.robots())
 
 
 @api.route("/api/robots/<robot_id>/identify", methods=["POST"])

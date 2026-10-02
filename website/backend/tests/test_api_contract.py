@@ -10,7 +10,16 @@ ROBOTS = {"robots": ["go2"]}
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/robots").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/missions").status_code == NOT_IMPLEMENTED_CODE
+
+
+def test_list_robots_returns_every_configured_robot_offline_until_it_reports(client):
+    response = client.get("/api/robots")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {
+        "robots": [{"id": robot_id, "state": "OFFLINE", "battery": None}
+                   for robot_id in extensions.robot_client.robot_ids]}
 
 
 def test_mission_start_without_a_robot_answers_503(client):

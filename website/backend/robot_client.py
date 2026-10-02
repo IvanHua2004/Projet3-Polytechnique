@@ -33,15 +33,26 @@ class RobotClient:
         self._ros = roslibpy.Ros(host=host, port=port)
         self._ros.factory.maxDelay = RECONNECT_MAX_DELAY_SEC
         self._robots = {robot_id: self._interface(robot_id) for robot_id in robot_ids}
+        # Last state and battery each robot reported. OFFLINE until its first message.
+        self._status = {robot_id: {"state": RobotState.OFFLINE, "battery": None}
+                        for robot_id in robot_ids}
 
     @property
     def robot_ids(self):
         return list(self._robots)
 
+    def robots(self):
+        return [{"id": robot_id, **status} for robot_id, status in self._status.items()]
+
     def connect(self, on_state):
+        def on_message(robot_id, message):
+            state = self._state_name(message)
+            self._status[robot_id] = {"state": state, "battery": message.get("battery_percent")}
+            on_state(robot_id, state)
+
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(
-                lambda message, robot_id=robot_id: on_state(robot_id, self._state_name(message)))
+                lambda message, robot_id=robot_id: on_message(robot_id, message))
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
             logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)

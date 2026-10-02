@@ -3,6 +3,7 @@ export enum SocketEvent {
 }
 
 export enum ApiEndpoint {
+  Robots = '/robots',
   MissionStart = '/mission/start',
   MissionStop = '/mission/stop',
 }

@@ -27,7 +27,7 @@ the frontend receives.
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
-| — | `OFFLINE` | Backend only, not in `go2_msgs`: no recent state from the robot. Not emitted yet |
+| — | `OFFLINE` | Backend only, not in `go2_msgs`: no recent state from the robot. Only returned by `GET /api/robots`, for a robot that has not reported yet |
 
 ### `Point`
 ```json
@@ -42,13 +42,16 @@ the frontend receives.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/robots` | List connected robots with state/battery |
+| GET | `/api/robots` | List the configured robots (`ROBOT_IDS`) with their last state/battery |
 | POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1) |
 | POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
 | POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
 ```jsonc
+// GET robots: battery is null until the robot's first robot_state message
+// → 200 { "robots": [{ "id": "go2", "state": "IDLE", "battery": 87.5 }] }
+
 // POST goto
 { "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
 // → 202 { "id": "robot-1", "status": "accepted" }

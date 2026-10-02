@@ -27,6 +27,7 @@
 
 .robot-card {
   display: flex;
+  max-width: 33%;
   flex-direction: column;
   gap: 0.9rem;
   padding: clamp(1.25rem, 3vw, 2rem);
