@@ -99,8 +99,7 @@ public:
       std::bind(&StateManager::return_home_callback, this,
         std::placeholders::_1, std::placeholders::_2));
 
-    // Nav2 goal sending/cancellation remains a placeholder until its action
-    // interface is merged. The state machine is independent of that client.
+    // Navigation goal sending remains isolated from exploration coordination.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
     timer_ = this->create_wall_timer(500ms, std::bind(&StateManager::publish_state, this));
     exploration_start_client_ = create_client<go2_msgs::srv::StartExploration>(
@@ -133,7 +132,8 @@ private:
   bool start_mission()
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
-      state_ != go2_msgs::msg::RobotState::IDLE)
+      state_ != go2_msgs::msg::RobotState::IDLE || mission_start_pending_ ||
+      mission_stop_pending_)
     {
       return false;
     }
@@ -149,18 +149,24 @@ private:
       request,
       [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
         mission_start_pending_ = false;
-        if (future.get()->success) {
-          consecutive_aborts_ = 0;
-          transition_to(go2_msgs::msg::RobotState::EXPLORING);
-        } else {
+        const auto response = future.get();
+        if (!response->success) {
+          RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
           transition_to(go2_msgs::msg::RobotState::ERROR);
+          return;
         }
+        consecutive_aborts_ = 0;
+        transition_to(go2_msgs::msg::RobotState::EXPLORING);
       });
     return true;
   }
 
   bool stop_mission()
   {
+    if (mission_start_pending_ || mission_stop_pending_) {
+      return false;
+    }
+
     if (state_ != go2_msgs::msg::RobotState::NAVIGATING &&
       state_ != go2_msgs::msg::RobotState::EXPLORING &&
       state_ != go2_msgs::msg::RobotState::RETURNING)
@@ -168,12 +174,27 @@ private:
       return false;
     }
 
-    if (state_ == go2_msgs::msg::RobotState::EXPLORING &&
-      exploration_stop_client_->service_is_ready())
-    {
+    if (state_ == go2_msgs::msg::RobotState::EXPLORING) {
+      if (!exploration_stop_client_->service_is_ready()) {
+        return false;
+      }
       auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
       request->robot_id = robot_id_;
-      exploration_stop_client_->async_send_request(request);
+      mission_stop_pending_ = true;
+      exploration_stop_client_->async_send_request(
+        request,
+        [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture future) {
+          mission_stop_pending_ = false;
+          const auto response = future.get();
+          if (response->success) {
+            navigation_active_ = false;
+            transition_to(go2_msgs::msg::RobotState::IDLE);
+          } else {
+            RCLCPP_ERROR(get_logger(), "Exploration rejected stop: %s", response->message.c_str());
+            transition_to(go2_msgs::msg::RobotState::ERROR);
+          }
+        });
+      return true;
     }
     navigation_active_ = false;
     transition_to(go2_msgs::msg::RobotState::IDLE);
@@ -265,8 +286,10 @@ private:
       return;
     }
     if (message->state == go2_msgs::msg::RobotState::IDLE) {
+      navigation_active_ = false;
       transition_to(go2_msgs::msg::RobotState::IDLE);
     } else if (message->state == go2_msgs::msg::RobotState::ERROR) {
+      navigation_active_ = false;
       transition_to(go2_msgs::msg::RobotState::ERROR);
     }
   }
@@ -343,6 +366,7 @@ private:
   bool has_odom_{false};
   bool navigation_active_{false};
   bool mission_start_pending_{false};
+  bool mission_stop_pending_{false};
   uint8_t state_{go2_msgs::msg::RobotState::IDLE};
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;

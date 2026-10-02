@@ -84,6 +84,7 @@ void FrontierExplorerNode::startExploration(
   exploration_active_ = true;
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
+  consecutive_goal_failures_ = 0;
   setState(go2_msgs::msg::RobotState::EXPLORING);
   response->success = true;
   response->message = "Exploration started";
@@ -106,6 +107,7 @@ void FrontierExplorerNode::stopExploration(
   }
   goal_active_ = false;
   exploration_finished_ = false;
+  consecutive_goal_failures_ = 0;
   setState(go2_msgs::msg::RobotState::IDLE);
   response->success = true;
   response->message = "Exploration stopped";
@@ -239,6 +241,12 @@ void FrontierExplorerNode::goalResponseCallback(
   if (!goal_handle) {
     RCLCPP_WARN(this->get_logger(), "Nav2 rejected the exploration goal.");
     goal_active_ = false;
+    ++consecutive_goal_failures_;
+    if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
+      exploration_active_ = false;
+      exploration_finished_ = true;
+      setState(go2_msgs::msg::RobotState::ERROR);
+    }
     return;
   }
 
@@ -255,16 +263,26 @@ void FrontierExplorerNode::resultCallback(
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
+      consecutive_goal_failures_ = 0;
       break;
 
     case rclcpp_action::ResultCode::ABORTED:
-    case rclcpp_action::ResultCode::CANCELED:
       RCLCPP_WARN(
         this->get_logger(),
         "Exploration goal failed (x=%.2f, y=%.2f), banning for %lds.",
         last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
       banned_goals_.push_back(
         {last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      ++consecutive_goal_failures_;
+      if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
+        exploration_active_ = false;
+        exploration_finished_ = true;
+        setState(go2_msgs::msg::RobotState::ERROR);
+      }
+      break;
+
+    case rclcpp_action::ResultCode::CANCELED:
+      RCLCPP_INFO(this->get_logger(), "Exploration goal canceled.");
       break;
 
     default:

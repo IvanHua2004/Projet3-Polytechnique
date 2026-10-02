@@ -39,6 +39,7 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 5;
+  static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 3;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
   static constexpr std::chrono::seconds STATE_PUBLISH_PERIOD{1};
@@ -64,6 +65,7 @@ private:
   bool exploration_finished_{false};
   bool exploration_active_{false};
   int consecutive_empty_goals_{0};
+  int consecutive_goal_failures_{0};
   bool goal_active_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   std::vector<BannedGoal> banned_goals_;
