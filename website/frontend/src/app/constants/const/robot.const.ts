@@ -1,4 +1,5 @@
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
@@ -10,7 +11,27 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
 
 export const SELECTABLE_STATUSES: RobotStatus[] = ['online', 'mission'];
 
-export const ROBOTS: RobotStat[] = [
+export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
+  ['IDLE', 'online'],
+  ['EXPLORING', 'mission'],
+  ['IDENTIFYING', 'online'],
+  ['RETURNING', 'mission'],
+  ['ERROR', 'maintenance'],
+  ['OFFLINE', 'offline'],
+]);
+
+export const ROBOTS: RobotStat[] = [ // A ENLEVER
+  {
+    id: 'go2',
+    name: 'Go2',
+    status: 'online',
+    battery: 100,
+    zone: 'Arène',
+    mission: null,
+    timeRemainingMin: null,
+    position: { x: 50, y: 50, label: 'Go2' },
+    obstacles: [],
+  },
   {
     id: 'alpha-01',
     name: 'Alpha-01',

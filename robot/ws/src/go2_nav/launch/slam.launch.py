@@ -1,13 +1,3 @@
-"""Live mapping with slam_toolbox, plus the Nav2 servers for obstacle avoidance.
-
-Assumes the simulator is already running and that it is NOT publishing a static
-map->odom transform. slam_toolbox owns that edge. go2_bringup/slam.launch.py
-starts both halves correctly; use that unless you know why you are not.
-
-There is no map server and no AMCL here. slam_toolbox provides the map and the
-localisation while mapping.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory

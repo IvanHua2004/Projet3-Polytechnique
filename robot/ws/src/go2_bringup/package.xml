@@ -11,12 +11,15 @@
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
 
+  <exec_depend>go2_controller</exec_depend>
   <exec_depend>go2_nav</exec_depend>
   <exec_depend>go2_state_manager</exec_depend>
   <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rosbridge_server</exec_depend>
   <exec_depend>unitree_go2_description</exec_depend>
   <exec_depend>unitree_go2_sim</exec_depend>
 

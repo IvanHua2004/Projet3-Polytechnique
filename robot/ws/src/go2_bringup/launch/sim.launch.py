@@ -1,49 +1,16 @@
-"""Go2 simulation, without mapping or navigation.
-
-A world and one robot in it. The everyday entry point, and the single-robot
-control case against which the namespaced setup is judged: with the default
-empty namespace this produces exactly the graph it always did.
-
-    ros2 launch go2_bringup sim.launch.py
-    ros2 launch go2_bringup sim.launch.py namespace:=robot1
-
-For more than one robot, start the two halves yourself, because the world is a
-singleton:
-
-    ros2 launch go2_bringup world.launch.py
-    ros2 launch go2_bringup robot.launch.py namespace:=robot1
-    ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.0
-
-The RealSense D455 and the 4D Lidar L1 are off by default. Both are rendered
-sensors, and they cost more than the simulation can afford. The Velodyne stays
-on because SLAM and Nav2 consume it.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from go2_bringup.constants.launch_arguments import ROBOT_ARGUMENTS
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.launch_description_sources import (
+    AnyLaunchDescriptionSource,
+    PythonLaunchDescriptionSource,
+)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-
-# Declared here and passed straight through to robot.launch.py.
-ROBOT_ARGUMENTS = (
-    "namespace",
-    "robot_name",
-    "world_init_x",
-    "world_init_y",
-    "world_init_z",
-    "world_init_heading",
-    "command_interface",
-    "publish_map_odom_tf",
-    "disable_camera",
-    "disable_d455",
-    "disable_lidar_l1",
-    "disable_velodyne_lidar",
-)
 
 
 def generate_launch_description():
@@ -79,6 +46,17 @@ def generate_launch_description():
                         "unitree_go2_description)/worlds/default.sdf",
         ),
         DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Two successive launches give two different "
+                        "environments without restarting the container.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
+        ),
+        DeclareLaunchArgument(
             "namespace", default_value="",
             description="Per robot namespace, for example robot1. Empty, the "
                         "default, reproduces the un-namespaced graph exactly, "
@@ -93,8 +71,8 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
@@ -127,6 +105,19 @@ def generate_launch_description():
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
+        DeclareLaunchArgument(
+            "web_bridge", default_value="true",
+            description="Start rosbridge and go2_controller, which is what "
+                        "lets the web dashboard run missions. Set false to keep "
+                        "/cmd_vel to yourself, for teleop or for a test that "
+                        "must not be disturbed.",
+        ),
+        DeclareLaunchArgument(
+            "rosbridge_port", default_value="9090",
+            description="Port rosbridge listens on. The website backend "
+                        "connects to it with roslibpy; see ROSBRIDGE_PORT in "
+                        "website/backend/constants/server.py.",
+        ),
     ]
 
     world = IncludeLaunchDescription(
@@ -136,6 +127,8 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 
@@ -148,6 +141,30 @@ def generate_launch_description():
         }.items(),
     )
 
+    rosbridge = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(get_package_share_directory("rosbridge_server"),
+                         "launch", "rosbridge_websocket_launch.xml")
+        ),
+        launch_arguments={
+            "port": LaunchConfiguration("rosbridge_port"),
+            "services_glob": "'[/*/start_mission, /*/stop_mission]'",
+            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_pub_glob": "'[]'",
+            "params_glob": "'[]'",
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
+    web_bridge = Node(
+        package="go2_controller",
+        executable="node_controller",
+        name="node_controller",
+        namespace=LaunchConfiguration("namespace"),
+        output="screen",
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
     rviz = Node(
         package="rviz2",
         executable="rviz2",
@@ -157,4 +174,6 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
-    return LaunchDescription(declared_arguments + [world, robot, rviz])
+    return LaunchDescription(
+        declared_arguments + [world, robot, rosbridge, web_bridge, rviz]
+    )

@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>go2_controller</name>
+  <version>0.1.0</version>
+  <description>
+    Starts and stops the mission algorithms, such as go2_self_exploration, on the website
+    backend's behalf, through two services it reaches over rosbridge.
+  </description>
+  <maintainer email="INF3995-102@poly.com">INF3995-102</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Asked whether the joint controller is active before a mission is
+       allowed to start; driving before it is topples the robot. -->
+  <depend>controller_manager_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>go2_msgs</depend>
+  <depend>nav2_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+
+  <!-- The algorithms this node launches, and the `ros2 launch` verb it uses
+       to launch them. Both are runtime only: nothing here is imported. -->
+  <exec_depend>go2_self_exploration</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+
+  <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_xmllint</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,25 +1,33 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { ROBOTS, SELECTABLE_STATUSES } from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 @Injectable({ providedIn: 'root' })
 export class RobotDataService {
+  private readonly robots = signal<RobotStat[]>(ROBOTS);
   private readonly selectedIds = signal(new Set<string>());
+
+  readonly all = this.robots.asReadonly();
 
   readonly selectedCount = computed(() => this.selectedIds().size);
 
   readonly selectedNames = computed(() =>
-    ROBOTS.filter((robot) => this.selectedIds().has(robot.id)).map((robot) => robot.name),
+    this.robots()
+      .filter((robot) => this.selectedIds().has(robot.id))
+      .map((robot) => robot.name),
   );
 
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
-  getAll(): RobotStat[] {
-    return ROBOTS;
+  getById(id: string): RobotStat | undefined {
+    return this.robots().find((robot) => robot.id === id);
   }
 
-  getById(id: string): RobotStat | undefined {
-    return ROBOTS.find((robot) => robot.id === id);
+  setStatus(id: string, status: RobotStatus): void {
+    this.robots.update((current) =>
+      current.map((robot) => (robot.id === id ? { ...robot, status } : robot)),
+    );
   }
 
   isSelectable(robot: RobotStat): boolean {

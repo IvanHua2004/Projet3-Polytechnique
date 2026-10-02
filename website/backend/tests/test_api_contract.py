@@ -1,0 +1,89 @@
+import extensions
+from constants.http_status import (
+    MISSION_REFUSED_CODE,
+    NOT_IMPLEMENTED_CODE,
+    ROBOT_UNAVAILABLE_CODE,
+)
+from constants.mission import DEFAULT_ALGORITHM_ID
+
+ROBOTS = {"robots": ["go2"]}
+
+
+def test_unimplemented_route_is_registered(client):
+    assert client.get("/api/robots").status_code == NOT_IMPLEMENTED_CODE
+
+
+def test_mission_start_without_a_robot_answers_503(client):
+    response = client.post("/api/mission/start", json=ROBOTS)
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
+    assert response.get_json()["results"]["go2"]["message"]
+
+
+def test_mission_stop_without_a_robot_answers_503(client):
+    response = client.post("/api/mission/stop", json=ROBOTS)
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
+
+
+def test_mission_start_on_an_unknown_robot_answers_409(client):
+    response = client.post("/api/mission/start", json={"robots": ["alpha-01"]})
+
+    assert response.status_code == MISSION_REFUSED_CODE, response.status_code
+    assert "Unknown robot" in response.get_json()["results"]["alpha-01"]["message"]
+
+
+def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
+    sent = {}
+
+    def accept(robot_id, algorithm_id):
+        sent[robot_id] = algorithm_id
+        return True, "accepted"
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", accept)
+    response = client.post("/api/mission/start", json=ROBOTS)
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json()["algorithmId"] == DEFAULT_ALGORITHM_ID
+    assert sent == {"go2": DEFAULT_ALGORITHM_ID}
+
+
+def test_mission_start_refused_answers_409_with_the_reason(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: (False, "A mission is already running"))
+    response = client.post("/api/mission/start", json=ROBOTS)
+
+    assert response.status_code == MISSION_REFUSED_CODE, response.status_code
+    assert response.get_json()["results"]["go2"]["message"] == "A mission is already running"
+
+
+def test_mission_start_answers_200_when_one_robot_accepts(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "_call", lambda service, request: (True, "ok"))
+    response = client.post("/api/mission/start", json={"robots": ["go2", "alpha-01"]})
+
+    results = response.get_json()["results"]
+    assert response.status_code == 200, response.status_code
+    assert results["go2"]["accepted"] is True
+    assert results["alpha-01"]["accepted"] is False
+
+
+def test_mission_stop_without_robots_stops_every_known_robot(client, monkeypatch):
+    stopped = []
+
+    def stop(robot_id):
+        stopped.append(robot_id)
+        return True, "Mission stopped"
+
+    monkeypatch.setattr(extensions.robot_client, "stop_mission", stop)
+    response = client.post("/api/mission/stop", json={"robots": []})
+
+    assert response.status_code == 200, response.status_code
+    assert stopped == extensions.robot_client.robot_ids
+
+
+def test_mission_stop_accepted(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "stop_mission",
+                        lambda robot_id: (True, "Mission stopped"))
+    response = client.post("/api/mission/stop", json=ROBOTS)
+
+    assert response.status_code == 200, response.status_code

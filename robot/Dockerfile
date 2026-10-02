@@ -38,6 +38,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-ament-cmake-xmllint \
  && rm -rf /var/lib/apt/lists/*
 
+# rosbridge, the website backend's way into the ROS graph. It exposes topics
+# and services over a WebSocket on port 9090, and the backend reaches it with
+# roslibpy. See robot/README.md under "Web dashboard bridge".
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-jazzy-rosbridge-suite \
+ && rm -rf /var/lib/apt/lists/*
+
 # Gazebo Harmonic, ros_gz, ros2_control and robot description dependencies.
 # gz-ros2-control is the Jazzy replacement for gazebo-ros2-control, which does
 # not exist on this distro. realsense2-description is required because
