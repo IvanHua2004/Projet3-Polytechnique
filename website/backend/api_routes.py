@@ -11,7 +11,7 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
-from extensions import robot_client
+from extensions import mission_logger, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 
 api = Blueprint("api", __name__)
@@ -135,6 +135,8 @@ def start_mission():
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
+    if status_code == OK_CODE:
+        mission_logger.start()
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
@@ -145,6 +147,8 @@ def start_mission():
 def stop_mission():
     robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission)
     logger.info("Mission stop: %s", results)
+    if status_code == OK_CODE:
+        mission_logger.stop()
 
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
