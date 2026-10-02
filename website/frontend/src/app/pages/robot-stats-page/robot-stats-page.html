@@ -48,10 +48,10 @@
 
   <div class="mission-action">
     <span class="mission-action-hint">
-      @if (selectedCount() < 2) {
-        Sélectionnez au moins 2 robots disponibles pour lancer une mission commune.
+      @if (selectedCount() < 1) {
+        Sélectionnez au moins 1 robot disponible pour lancer une mission.
       } @else {
-        {{ selectedCount() }} robots sélectionnés&nbsp;: {{ selectedNames().join(', ') }}
+        {{ selectedCount() }} {{ selectedCount() === 1 ? 'robot sélectionné' : 'robots sélectionnés' }}&nbsp;: {{ selectedNames().join(', ') }}
       }
       @switch (actionStatus()) {
         @case ('starting') { <span class="stop-status">— démarrage…</span> }
@@ -62,7 +62,7 @@
       }
     </span>
     <div class="mission-action-buttons">
-      <button class="start-mission-btn" [disabled]="selectedCount() < 2" (click)="startMission()">
+      <button class="start-mission-btn" [disabled]="selectedCount() < 1" (click)="startMission()">
         Lancer la mission
       </button>
       @if (missionActive()) {

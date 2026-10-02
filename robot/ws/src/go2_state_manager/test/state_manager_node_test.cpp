@@ -241,10 +241,12 @@ TEST_F(StateManagerTest, RepeatedAbortedGoalsEnterErrorOncePerGoal)
 
 TEST_F(StateManagerTest, MissingOdometryEntersLatchedError)
 {
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->last_odom_ = manager->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
   manager->publish_state();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
 
-  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   manager->odom_callback(odom);
   manager->publish_state();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
@@ -256,7 +258,7 @@ TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
   ASSERT_NE(manager->identify_timer_, nullptr);
 
-  manager->identify_timer_->execute_callback();
+  manager->identify_timer_->execute_callback(nullptr);
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 

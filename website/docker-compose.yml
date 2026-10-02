@@ -6,17 +6,13 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
-
     depends_on:
       - backend
-    
+
   backend:
     build: ./backend
     ports:
       - "5050:5050"
-    # The robot container runs with network_mode: host, so its rosbridge
-    # listens on this machine rather than on a Docker network. This gives the
-    # backend a name for the machine. A robot elsewhere is ROSBRIDGE_HOST.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

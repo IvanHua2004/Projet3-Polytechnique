@@ -368,7 +368,7 @@ private:
     battery_percent_ = std::max(0.0, battery_percent_ - (moving ? moving_drain_ : idle_drain_) * elapsed);
 
     // ERROR is latched until an explicit recovery policy is implemented.
-    if (!has_odom_ || (this->get_clock()->now() - last_odom_).seconds() > odom_timeout_) {
+    if (has_odom_ && (this->get_clock()->now() - last_odom_).seconds() > odom_timeout_) {
       transition_to(go2_msgs::msg::RobotState::ERROR);
     }
 

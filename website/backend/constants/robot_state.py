@@ -14,4 +14,5 @@ STATE_NAMES = {
     2: RobotState.RETURNING,
     3: RobotState.ERROR,
     4: RobotState.IDENTIFYING,
+    5: RobotState.EXPLORING,
 }

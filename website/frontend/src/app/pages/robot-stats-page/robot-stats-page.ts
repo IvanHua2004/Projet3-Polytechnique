@@ -52,7 +52,7 @@ export class RobotStatsPage {
   }
 
   protected startMission(): void {
-    if (this.selectedCount() < 2) {
+    if (this.selectedCount() < 1) {
       return;
     }
     const robotIds = this.robotData.selectedIdList();
