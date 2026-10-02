@@ -8,8 +8,10 @@
 #include <vector>
 
 #include <controller_manager_msgs/srv/list_controllers.hpp>
+#include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <go2_msgs/msg/robot_state.hpp>
+#include <go2_msgs/srv/self_identify.hpp>
 #include <go2_msgs/srv/start_mission.hpp>
 #include <go2_msgs/srv/stop_mission.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
@@ -18,6 +20,7 @@
 
 #include "go2_controller/algorithm_process.hpp"
 #include "go2_controller/algorithms.hpp"
+#include "go2_controller/identify_gesture.hpp"
 
 namespace go2_controller
 {
@@ -31,7 +34,9 @@ public:
 private:
   using ListControllers = controller_manager_msgs::srv::ListControllers;
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
+  using Pose = geometry_msgs::msg::Pose;
   using RobotState = go2_msgs::msg::RobotState;
+  using SelfIdentify = go2_msgs::srv::SelfIdentify;
   using StartMission = go2_msgs::srv::StartMission;
   using StopMission = go2_msgs::srv::StopMission;
   using Twist = geometry_msgs::msg::Twist;
@@ -56,6 +61,15 @@ private:
     std::shared_ptr<StopMission::Response> response);
   std::optional<std::string> refusal_reason(
     const StartMission::Request & request, const std::string & algorithm_id) const;
+  void handle_identify(
+    const std::shared_ptr<SelfIdentify::Request> request,
+    std::shared_ptr<SelfIdentify::Response> response);
+  std::optional<std::string> identify_refusal_reason(const SelfIdentify::Request & request) const;
+
+  void start_identify();
+  void play_identify();
+  void stop_identify();
+  bool is_identifying() const;
 
   void serve_pending_start();
   void ask_controller_manager();
@@ -87,10 +101,12 @@ private:
   double stop_grace_period_;
   std::string required_controller_;
   double ready_timeout_;
+  IdentifyGesture identify_gesture_;
 
   AlgorithmProcess algorithm_process_;
   std::optional<Algorithm> running_algorithm_;
   std::optional<PendingStart> pending_start_;
+  std::optional<Clock::time_point> identify_started_;
   std::optional<uint8_t> last_algorithm_state_;
   bool required_controller_active_ = false;
   bool controller_manager_request_in_flight_ = false;
@@ -98,15 +114,18 @@ private:
   RobotState current_state_;
 
   rclcpp::Publisher<Twist>::SharedPtr cmd_vel_publisher_;
+  rclcpp::Publisher<Pose>::SharedPtr body_pose_publisher_;
   rclcpp::Publisher<RobotState>::SharedPtr robot_state_publisher_;
   rclcpp::Subscription<RobotState>::SharedPtr algorithm_state_subscription_;
   rclcpp::Client<ListControllers>::SharedPtr controller_manager_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr navigation_client_;
   rclcpp::Service<StartMission>::SharedPtr start_mission_service_;
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;
+  rclcpp::Service<SelfIdentify>::SharedPtr identify_service_;
   rclcpp::TimerBase::SharedPtr pending_start_timer_;
   rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
   rclcpp::TimerBase::SharedPtr heartbeat_timer_;
+  rclcpp::TimerBase::SharedPtr identify_timer_;
 };
 
 }

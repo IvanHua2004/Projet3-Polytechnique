@@ -44,7 +44,7 @@ the frontend receives.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/robots` | List the configured robots (`ROBOT_IDS`) with their last state/battery |
-| POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1) |
+| POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1). Simulation only for now, see below |
 | POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
 | POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
@@ -52,6 +52,11 @@ the frontend receives.
 ```jsonc
 // GET robots: battery is null until the robot's first robot_state message
 // → 200 { "robots": [{ "id": "go2", "state": "IDLE", "battery": 87.5 }] }
+
+// POST identify: 200 accepted, 409 refused (unknown robot, mission running,
+// already identifying), 503 robot unreachable. The robot_state that follows
+// says IDENTIFYING for the length of the gesture, then IDLE.
+// → 200 { "id": "go2", "accepted": true, "message": "Identifying" }
 
 // POST goto
 { "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
@@ -129,7 +134,7 @@ entry below must be added there too.
 |---|---|---|---|
 | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` | | Implemented |
 | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` | Robot must be fully stopped in <1s (R.F.2) | Implemented |
-| `/{robot_id}/identify` | — | R.F.1 | To define |
+| `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` | R.F.1. Answers at once; the robot wiggles its body for 3 s. Simulation only: nothing on the physical robot yet (`robot/docs/web-bridge.md`) | Implemented (sim) |
 | `/{robot_id}/goto` | — `{ points }` | R.F.13 | To define |
 | `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
 | `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
@@ -151,7 +156,7 @@ that anyone reading the code is not left guessing which of the two they are
 looking at.
 
 **Robot ↔ backend**: of the ROS interface above, `start_mission`,
-`stop_mission` and the `state` field of `robot_state` are wired. The robot runs
+`stop_mission`, `identify` (simulation only) and the `state` field of `robot_state` are wired. The robot runs
 `rosbridge_server` on port 9090, which exposes its ROS graph as JSON over a
 WebSocket, and the backend is its client through `roslibpy`
 (`website/backend/robot_client.py`). Commands are ROS service calls, so each
@@ -165,8 +170,10 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 |---|---|---|---|---|
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
+| frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
+| backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
 

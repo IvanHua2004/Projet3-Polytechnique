@@ -21,7 +21,7 @@ export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
   [ContractState.Idle, RobotStatus.Online],
   [ContractState.Starting, RobotStatus.Starting],
   [ContractState.Exploring, RobotStatus.Mission],
-  [ContractState.Identifying, RobotStatus.Online],
+  [ContractState.Identifying, RobotStatus.Identifying],
   [ContractState.Returning, RobotStatus.Mission],
   [ContractState.Error, RobotStatus.Maintenance],
   [ContractState.Offline, RobotStatus.Offline],

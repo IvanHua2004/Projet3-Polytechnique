@@ -117,9 +117,10 @@ export class RobotStatsPage {
     if (this.isIdentifying(robot)) {
       return;
     }
+    const previousStatus = robot.status;
     this.robotData.setStatus(robot.id, RobotStatus.Identifying);
     this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
-      error: () => this.robotData.setStatus(robot.id, RobotStatus.Error),
+      error: () => this.robotData.setStatus(robot.id, previousStatus),
     });
   }
 }

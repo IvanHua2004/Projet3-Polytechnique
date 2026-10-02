@@ -61,6 +61,12 @@ describe('RobotDataService', () => {
     expect(service.missionInProgress()).toBe(true);
   });
 
+  it('should report an IDENTIFYING robot as identifying', () => {
+    answerRobots([{ id: 'go2', state: ContractState.Identifying, battery: null }]);
+
+    expect(service.getById('go2')?.status).toBe(RobotStatus.Identifying);
+  });
+
   it('should let no robot be selected while a mission is starting or running', () => {
     answerRobots([
       { id: 'go2', state: ContractState.Idle, battery: null },

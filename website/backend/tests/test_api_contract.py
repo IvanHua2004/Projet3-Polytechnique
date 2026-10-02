@@ -111,3 +111,41 @@ def test_mission_stop_accepted(client, monkeypatch):
     response = client.post("/api/mission/stop", json=ROBOTS)
 
     assert response.status_code == 200, response.status_code
+
+
+def test_identify_without_a_robot_answers_503(client):
+    response = client.post("/api/robots/go2/identify")
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
+    assert response.get_json()["accepted"] is False
+
+
+def test_identify_an_unknown_robot_answers_409(client):
+    response = client.post("/api/robots/alpha-01/identify")
+
+    assert response.status_code == MISSION_REFUSED_CODE, response.status_code
+    assert "Unknown robot" in response.get_json()["message"]
+
+
+def test_identify_accepted(client, monkeypatch):
+    identified = []
+
+    def identify(robot_id):
+        identified.append(robot_id)
+        return True, "Identifying"
+
+    monkeypatch.setattr(extensions.robot_client, "identify", identify)
+    response = client.post("/api/robots/go2/identify")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"id": "go2", "accepted": True, "message": "Identifying"}
+    assert identified == ["go2"]
+
+
+def test_identify_refused_answers_409_with_the_reason(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "identify",
+                        lambda robot_id: (False, "A mission is running"))
+    response = client.post("/api/robots/go2/identify")
+
+    assert response.status_code == MISSION_REFUSED_CODE, response.status_code
+    assert response.get_json()["message"] == "A mission is running"

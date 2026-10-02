@@ -13,6 +13,7 @@ constexpr auto ALGORITHM_WATCH_PERIOD = std::chrono::milliseconds(500);
 // robot_state is otherwise only published on a change, so an idle robot would stay silent.
 // The backend marks a robot OFFLINE after a few missed beats (OFFLINE_TIMEOUT_SEC).
 constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds(1);
+constexpr auto IDENTIFY_PERIOD = std::chrono::milliseconds(20);
 constexpr auto DEFAULT_ROBOT_ID = "go2";
 
 std::string known_algorithm_ids()
@@ -42,6 +43,7 @@ NodeController::NodeController()
 
 void NodeController::shutdown()
 {
+  stop_identify();
   cancel_pending_start();
   if (algorithm_process_.is_running()) {
     stop_algorithm();
@@ -61,6 +63,10 @@ void NodeController::declare_parameters()
   required_controller_ = declare_parameter(
     "required_controller", std::string("joint_group_effort_controller"));
   ready_timeout_ = declare_parameter("ready_timeout", 60.0);
+
+  identify_gesture_.duration = declare_parameter("identify_duration", 3.0);
+  identify_gesture_.amplitude = declare_parameter("identify_amplitude", 0.25);
+  identify_gesture_.frequency = declare_parameter("identify_frequency", 1.0);
 }
 
 void NodeController::create_ros_interfaces()
@@ -68,6 +74,7 @@ void NodeController::create_ros_interfaces()
   const std::string mission_prefix = "/" + robot_id_ + "/";
 
   cmd_vel_publisher_ = create_publisher<Twist>("cmd_vel", 10);
+  body_pose_publisher_ = create_publisher<Pose>("body_pose", 10);
   robot_state_publisher_ = create_publisher<RobotState>(mission_prefix + "robot_state", 10);
 
   algorithm_state_subscription_ = create_subscription<RobotState>(
@@ -92,6 +99,13 @@ void NodeController::create_ros_interfaces()
       const std::shared_ptr<StopMission::Request> request,
       std::shared_ptr<StopMission::Response> response) {
       handle_stop_mission(request, response);
+    });
+  identify_service_ = create_service<SelfIdentify>(
+    mission_prefix + "identify",
+    [this](
+      const std::shared_ptr<SelfIdentify::Request> request,
+      std::shared_ptr<SelfIdentify::Response> response) {
+      handle_identify(request, response);
     });
 
   pending_start_timer_ =
@@ -130,11 +144,19 @@ void NodeController::handle_stop_mission(
   std::shared_ptr<StopMission::Response> response)
 {
   const bool was_in_progress = mission_in_progress();
+  const bool was_identifying = is_identifying();
+  stop_identify();
   cancel_pending_start();
   stop_algorithm();
 
   response->success = true;
-  response->message = was_in_progress ? "Mission stopped" : "No mission was running";
+  if (was_in_progress) {
+    response->message = "Mission stopped";
+  } else if (was_identifying) {
+    response->message = "Identify stopped";
+  } else {
+    response->message = "No mission was running";
+  }
   RCLCPP_INFO(get_logger(), "stop_mission: %s", response->message.c_str());
 }
 
@@ -152,7 +174,83 @@ std::optional<std::string> NodeController::refusal_reason(
   if (mission_in_progress()) {
     return "A mission is already running";
   }
+  if (is_identifying()) {
+    return "The robot is identifying itself";
+  }
   return std::nullopt;
+}
+
+void NodeController::handle_identify(
+  const std::shared_ptr<SelfIdentify::Request> request,
+  std::shared_ptr<SelfIdentify::Response> response)
+{
+  const std::optional<std::string> refusal = identify_refusal_reason(*request);
+  if (refusal) {
+    RCLCPP_WARN(get_logger(), "identify: %s", refusal->c_str());
+    response->success = false;
+    response->message = *refusal;
+    return;
+  }
+
+  start_identify();
+  response->success = true;
+  response->message = "Identifying";
+  RCLCPP_INFO(get_logger(), "identify: wiggling for %.1fs", identify_gesture_.duration);
+}
+
+std::optional<std::string> NodeController::identify_refusal_reason(
+  const SelfIdentify::Request & request) const
+{
+  const bool addressed_to_another_robot =
+    !request.robot_id.empty() && request.robot_id != robot_id_;
+  if (addressed_to_another_robot) {
+    return "This is robot '" + robot_id_ + "', not '" + request.robot_id + "'";
+  }
+  if (mission_in_progress()) {
+    return "A mission is running";
+  }
+  if (is_identifying()) {
+    return "Already identifying";
+  }
+  return std::nullopt;
+}
+
+void NodeController::start_identify()
+{
+  identify_started_ = Clock::now();
+  publish_state(RobotState::IDENTIFYING);
+  identify_timer_ = create_wall_timer(IDENTIFY_PERIOD, [this] {play_identify();});
+}
+
+void NodeController::play_identify()
+{
+  if (!identify_started_) {
+    return;
+  }
+  const double elapsed =
+    std::chrono::duration<double>(Clock::now() - *identify_started_).count();
+  if (elapsed >= identify_gesture_.duration) {
+    stop_identify();
+    return;
+  }
+  body_pose_publisher_->publish(identify_pose(identify_gesture_, elapsed));
+}
+
+void NodeController::stop_identify()
+{
+  if (!is_identifying()) {
+    return;
+  }
+  // Cancelled rather than reset: this can run inside the timer's own callback.
+  identify_timer_->cancel();
+  identify_started_.reset();
+  body_pose_publisher_->publish(Pose());
+  publish_state(RobotState::IDLE);
+}
+
+bool NodeController::is_identifying() const
+{
+  return identify_started_.has_value();
 }
 
 void NodeController::serve_pending_start()

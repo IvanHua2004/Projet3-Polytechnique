@@ -12,8 +12,7 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
-from constants.socket_event import SocketEvent
-from extensions import robot_client, socketio
+from extensions import robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 
 api = Blueprint("api", __name__)
@@ -35,9 +34,15 @@ def list_robots():
 
 @api.route("/api/robots/<robot_id>/identify", methods=["POST"])
 def identify_robot(robot_id):
-    logger.info("Identify requested for robot: %s", robot_id)
-    socketio.emit(SocketEvent.IDENTIFY, {"ids": [robot_id]})
-    return jsonify(status="identifying", id=robot_id)
+    try:
+        accepted, message = robot_client.identify(robot_id)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Identify %s: %s", robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])

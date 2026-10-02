@@ -57,7 +57,7 @@ measurement nothing else may disturb:
 ros2 launch go2_bringup sim.launch.py web_bridge:=false
 ```
 
-## The two services
+## The services
 
 `node_controller` serves them, and they can be called without any website,
 which is the quickest way to tell a robot problem from a backend one:
@@ -65,6 +65,7 @@ which is the quickest way to tell a robot problem from a backend one:
 ```bash
 ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
 ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
+ros2 service call /go2/identify      go2_msgs/srv/SelfIdentify "{}"
 ```
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
@@ -90,7 +91,11 @@ comma separated).
 | start, unknown algorithm | `success: false`, with the ids it knows |
 | start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
 | start, mission already running | `success: false` |
-| stop | always `success: true`, saying whether a mission was running |
+| start, robot identifying itself | `success: false` |
+| stop | always `success: true`, saying whether a mission was running. Also ends an identify |
+| identify, robot idle | `success: true`, "Identifying", at once |
+| identify, mission starting or running | `success: false` |
+| identify, already identifying | `success: false` |
 
 `start_mission` answers only once the mission is launched. The robot's legs
 have no controller until `joint_group_effort_controller` is spawned, and a gait
@@ -100,6 +105,50 @@ Nav2's `navigate_to_pose` server is up. While it waits, `robot_state` says
 `STARTING`. After `ready_timeout` (60 s) it gives up, answers with the reason
 and goes back to `IDLE`. rosbridge's `default_call_service_timeout` is raised
 to 70 s in `sim.launch.py` so the call survives that wait.
+
+## Identify (R.F.1)
+
+The dashboard's "Identifier" button makes the robot wiggle its body side to
+side for 3 s, standing in place. `node_controller` publishes a body pose offset
+on `body_pose` (relative, so it follows the namespace like `cmd_vel`) at 50 Hz,
+which CHAMP's `quadruped_controller` turns into a roll of the trunk while the
+feet stay planted. The roll fades in and out over the gesture
+(`src/identify_gesture.cpp`), so the body never jerks, and ends on the neutral
+pose. `robot_state` says `IDENTIFYING` meanwhile, then `IDLE`.
+
+The robot never walks during it, so it needs neither Nav2 nor free space, and
+cannot fall. That is also why it is refused during a mission: the algorithm and
+Nav2 own the robot then, and the dashboard greys the button out anyway.
+
+| Parameter | Default | |
+|---|---|---|
+| `identify_duration` | `3.0` | seconds |
+| `identify_amplitude` | `0.25` | peak roll, radians (about 14°) |
+| `identify_frequency` | `1.0` | wiggles per second |
+
+### Not on the physical robot
+
+This only works in simulation. `body_pose` is a CHAMP topic, and the physical
+Go2 does not run CHAMP: its own firmware does the locomotion, through Unitree's
+SDK. Nobody has checked yet which Go2 model the lab has, and that decides what
+is possible:
+
+- **Go2 EDU** exposes `unitree_sdk2` over DDS. Its `SportClient` has
+  `Euler(roll, pitch, yaw)`, which is the same body wiggle as here, and canned
+  gestures (`Hello()`, a paw wave, `Stretch()`, `Dance1()`, `Dance2()`). The
+  dances last many seconds and cannot be interrupted cleanly, which fights
+  R.F.2's stop in under a second, so prefer `Euler` or `Hello()`. `VuiClient`
+  can also blink the head light (`SetBrightness`).
+- **Go2 AIR/PRO** has no SDK access, only the WebRTC protocol of the mobile app,
+  through the unofficial
+  [`unitree_webrtc_connect`](https://github.com/legion1581/unitree_webrtc_connect).
+- **Sound**: the Go2 has a speaker, but `unitree_sdk2` cannot play audio on it.
+  Only the WebRTC audio channel can, which means a second connection stack next
+  to DDS. Gazebo has no sound at all.
+
+Whichever it is, the place to add it is `NodeController::play_identify`, behind
+a parameter choosing the simulator or the robot. The service, the backend and
+the dashboard stay as they are.
 
 ## Adding an algorithm
 
@@ -152,13 +201,14 @@ Two things an algorithm owes the rest of the system:
 
 rosbridge exposes topics, services and actions; it cannot start or stop a
 process. Launching an algorithm, holding it until the robot can walk, and
-killing its process group on stop is what `node_controller` does, and it is
-all it does. It runs during every mission, so it is C++ like the rest.
+killing its process group on stop is what `node_controller` does, along with
+the identify gesture. It runs during every mission, so it is C++ like the rest.
 
 | File | Role |
 |---|---|
 | `include/go2_controller/algorithms.hpp` | which launch file each algorithm id starts |
 | `src/algorithm_process.cpp` | starts `ros2 launch` in its own process group, stops it (SIGINT, then SIGKILL after `stop_grace_period`), tells when it exited |
+| `src/identify_gesture.cpp` | the body pose of the identify wiggle at a given time |
 | `src/node_controller.cpp` | the services, the relay from `algorithm_state` to `robot_state`, the wait for the joint controller and Nav2, halting the robot |
 | `src/main.cpp` | takes SIGINT and SIGTERM itself, so the zero velocity still goes out on shutdown |
 
@@ -168,8 +218,8 @@ allocation, can deadlock on a lock one of those threads held.
 
 ## What rosbridge lets through
 
-Only what the backend uses: calls to `/*/start_mission` and `/*/stop_mission`,
-and subscriptions to `/*/robot_state`. Publishing on any topic, calling any
+Only what the backend uses: calls to `/*/start_mission`, `/*/stop_mission` and
+`/*/identify`, and subscriptions to `/*/robot_state`. Publishing on any topic, calling any
 other service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
