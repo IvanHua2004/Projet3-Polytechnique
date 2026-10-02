@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -35,6 +36,11 @@ protected:
   void SetUp() override
   {
     node = std::make_shared<FrontierExplorerNode>();
+  }
+
+  void TearDown() override
+  {
+    node.reset();
   }
 
   std::shared_ptr<FrontierExplorerNode> node;

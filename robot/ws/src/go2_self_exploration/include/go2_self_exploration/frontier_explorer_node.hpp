@@ -17,8 +17,8 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
-#include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
+#include "go2_self_exploration/frontier_explorer.hpp"
 
 namespace go2_self_exploration
 {
@@ -28,7 +28,8 @@ public:
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 
-  FrontierExplorerNode();
+  explicit FrontierExplorerNode(
+    const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   bool explorationFinished() const;
 
 private:

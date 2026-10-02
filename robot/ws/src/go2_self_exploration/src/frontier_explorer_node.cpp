@@ -6,10 +6,10 @@
 
 namespace go2_self_exploration
 {
-FrontierExplorerNode::FrontierExplorerNode()
-: Node("frontier_explorer_node"),
+FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
+: Node("frontier_explorer_node", options),
   tf_buffer_(this->get_clock()),
-  tf_listener_(tf_buffer_)
+  tf_listener_(tf_buffer_, this, false)
 {
   robot_id_ = this->declare_parameter<std::string>("robot_id", "go2");
 
@@ -193,7 +193,7 @@ bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
 {
   try {
     const auto transform =
-    tf_buffer_.lookupTransform("map", base_frame_, tf2::TimePointZero);
+      tf_buffer_.lookupTransform("map", base_frame_, tf2::TimePointZero);
     robot_pose.position.x = transform.transform.translation.x;
     robot_pose.position.y = transform.transform.translation.y;
     robot_pose.position.z = transform.transform.translation.z;
