@@ -135,11 +135,9 @@ void NodeController::handle_stop_mission(
 std::optional<std::string> NodeController::refusal_reason(
   const StartMission::Request & request, const std::string & algorithm_id) const
 {
+  (void)algorithm_id;
   if (!request.robot_id.empty() && request.robot_id != robot_id_) {
     return "This is robot '" + robot_id_ + "', not '" + request.robot_id + "'";
-  }
-  if (algorithm_id != DEFAULT_ALGORITHM) {
-    return "Unknown algorithm '" + algorithm_id + "'";
   }
   if (mission_in_progress() || manager_start_pending_ || manager_stop_pending_) {
     return "A mission is already running";

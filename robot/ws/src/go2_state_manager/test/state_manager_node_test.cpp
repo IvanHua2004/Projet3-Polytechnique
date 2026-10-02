@@ -60,8 +60,10 @@ protected:
         response->success = true;
         response->message = "Exploration stopped";
       });
-    ASSERT_TRUE(manager->exploration_start_client_->wait_for_service(1s));
-    ASSERT_TRUE(manager->exploration_stop_client_->wait_for_service(1s));
+    ASSERT_TRUE(
+      manager->behavior_clients_.at("frontier_exploration").start->wait_for_service(1s));
+    ASSERT_TRUE(
+      manager->behavior_clients_.at("frontier_exploration").stop->wait_for_service(1s));
   }
 
   void spin_nodes()
@@ -97,7 +99,7 @@ TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
 
 TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
 {
-  EXPECT_TRUE(manager->start_mission());
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
   EXPECT_TRUE(manager->mission_start_pending_);
   spin_nodes();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
@@ -112,16 +114,28 @@ TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
 TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
 {
   EXPECT_FALSE(manager->stop_mission());
-  EXPECT_TRUE(manager->start_mission());
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  EXPECT_FALSE(manager->start_mission());
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_TRUE(manager->stop_mission());
   spin_nodes();
 
   manager->transition_to(go2_msgs::msg::RobotState::ERROR);
-  EXPECT_FALSE(manager->start_mission());
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_FALSE(manager->return_home());
   EXPECT_FALSE(manager->self_identify());
+}
+
+TEST_F(StateManagerTest, RejectsUnregisteredBehavior)
+{
+  EXPECT_FALSE(manager->start_mission("unknown_behavior"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, RejectsRegisteredBehaviorWhenServiceIsUnavailable)
+{
+  EXPECT_FALSE(manager->start_mission("straight_line_test"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, ServiceCallbacksValidateRobotIdAndSetResponses)
@@ -156,7 +170,7 @@ TEST_F(StateManagerTest, ReturnHomeStoresPoseAndEntersReturning)
 
 TEST_F(StateManagerTest, NavigationSuccessDoesNotEndExploration)
 {
-  ASSERT_TRUE(manager->start_mission());
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
@@ -175,7 +189,7 @@ TEST_F(StateManagerTest, NavigationSuccessDoesNotEndExploration)
 
 TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
 {
-  ASSERT_TRUE(manager->start_mission());
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
@@ -189,7 +203,7 @@ TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
 
 TEST_F(StateManagerTest, ExplorationFailureEntersError)
 {
-  ASSERT_TRUE(manager->start_mission());
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 

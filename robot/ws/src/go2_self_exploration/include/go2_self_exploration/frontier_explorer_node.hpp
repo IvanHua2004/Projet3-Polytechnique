@@ -61,6 +61,7 @@ private:
   tf2_ros::TransformListener tf_listener_;
 
   std::string robot_id_;
+  std::string base_frame_{"base_footprint"};
   uint8_t current_status_{go2_msgs::msg::ExplorationStatus::IDLE};
   bool exploration_finished_{false};
   bool exploration_active_{false};

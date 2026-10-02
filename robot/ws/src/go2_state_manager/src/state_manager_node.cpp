@@ -48,6 +48,20 @@ Remaining implementation work:
 
 using namespace std::chrono_literals;
 
+struct BehaviorDefinition
+{
+  std::string start_service;
+  std::string stop_service;
+};
+
+const std::map<std::string, BehaviorDefinition> BEHAVIORS = {
+  {"frontier_exploration", {"exploration/start", "exploration/stop"}},
+  {"straight_line_test", {"straight_line/start", "straight_line/stop"}},
+  {"trajectory_planner", {"trajectory_planner/start", "trajectory_planner/stop"}},
+};
+
+constexpr auto DEFAULT_BEHAVIOR = "frontier_exploration";
+
 class StateManager final : public rclcpp::Node
 {
 public:
@@ -103,10 +117,11 @@ public:
     // Navigation goal sending remains isolated from exploration coordination.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
     timer_ = this->create_wall_timer(500ms, std::bind(&StateManager::publish_state, this));
-    exploration_start_client_ = create_client<go2_msgs::srv::StartExploration>(
-      "exploration/start");
-    exploration_stop_client_ = create_client<go2_msgs::srv::StopExploration>(
-      "exploration/stop");
+    for (const auto & [algorithm_id, definition] : BEHAVIORS) {
+      auto & clients = behavior_clients_[algorithm_id];
+      clients.start = create_client<go2_msgs::srv::StartExploration>(definition.start_service);
+      clients.stop = create_client<go2_msgs::srv::StopExploration>(definition.stop_service);
+    }
     exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
       "exploration_status", 10,
       std::bind(&StateManager::exploration_status_callback, this, std::placeholders::_1));
@@ -130,7 +145,7 @@ private:
     state_ = next_state;
   }
 
-  bool start_mission()
+  bool start_mission(const std::string & algorithm_id)
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
       state_ != go2_msgs::msg::RobotState::IDLE || mission_start_pending_ ||
@@ -139,20 +154,23 @@ private:
       return false;
     }
 
-    if (!exploration_start_client_->service_is_ready()) {
+    const auto behavior = behavior_clients_.find(algorithm_id);
+    if (behavior == behavior_clients_.end() || !behavior->second.start->service_is_ready()) {
       return false;
     }
 
     auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
     request->robot_id = robot_id_;
+    active_algorithm_ = algorithm_id;
     mission_start_pending_ = true;
-    exploration_start_client_->async_send_request(
+    behavior->second.start->async_send_request(
       request,
       [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
         mission_start_pending_ = false;
         const auto response = future.get();
         if (!response->success) {
           RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
+          active_algorithm_.clear();
           transition_to(go2_msgs::msg::RobotState::ERROR);
           return;
         }
@@ -176,19 +194,21 @@ private:
     }
 
     if (state_ == go2_msgs::msg::RobotState::EXPLORING) {
-      if (!exploration_stop_client_->service_is_ready()) {
+      const auto behavior = behavior_clients_.find(active_algorithm_);
+      if (behavior == behavior_clients_.end() || !behavior->second.stop->service_is_ready()) {
         return false;
       }
       auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
       request->robot_id = robot_id_;
       mission_stop_pending_ = true;
-      exploration_stop_client_->async_send_request(
+      behavior->second.stop->async_send_request(
         request,
         [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture future) {
           mission_stop_pending_ = false;
           const auto response = future.get();
           if (response->success) {
             navigation_active_ = false;
+            active_algorithm_.clear();
             transition_to(go2_msgs::msg::RobotState::IDLE);
           } else {
             RCLCPP_ERROR(get_logger(), "Exploration rejected stop: %s", response->message.c_str());
@@ -198,6 +218,7 @@ private:
       return true;
     }
     navigation_active_ = false;
+    active_algorithm_.clear();
     transition_to(go2_msgs::msg::RobotState::IDLE);
     return true;
   }
@@ -242,7 +263,9 @@ private:
     const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
     std::shared_ptr<go2_msgs::srv::StartMission::Response> response)
   {
-    response->success = valid_robot(request->robot_id) && start_mission();
+    const std::string algorithm_id =
+      request->algorithm_id.empty() ? DEFAULT_BEHAVIOR : request->algorithm_id;
+    response->success = valid_robot(request->robot_id) && start_mission(algorithm_id);
     response->message = response->success ? "Mission started" : "Mission rejected";
   }
 
@@ -291,9 +314,11 @@ private:
       message->status == go2_msgs::msg::ExplorationStatus::CANCELED)
     {
       navigation_active_ = false;
+      active_algorithm_.clear();
       transition_to(go2_msgs::msg::RobotState::IDLE);
     } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {
       navigation_active_ = false;
+      active_algorithm_.clear();
       transition_to(go2_msgs::msg::RobotState::ERROR);
     }
   }
@@ -371,6 +396,7 @@ private:
   bool navigation_active_{false};
   bool mission_start_pending_{false};
   bool mission_stop_pending_{false};
+  std::string active_algorithm_;
   uint8_t state_{go2_msgs::msg::RobotState::IDLE};
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
@@ -388,8 +414,12 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
-  rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr exploration_start_client_;
-  rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr exploration_stop_client_;
+  struct BehaviorClients
+  {
+    rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr start;
+    rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr stop;
+  };
+  std::map<std::string, BehaviorClients> behavior_clients_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

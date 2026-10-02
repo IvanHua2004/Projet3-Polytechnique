@@ -68,7 +68,7 @@ protected:
   rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_service;
 };
 
-TEST_F(NodeControllerTest, RejectsUnknownAlgorithm)
+TEST_F(NodeControllerTest, ForwardsAlgorithmSelectionToManager)
 {
   auto request = std::make_shared<go2_msgs::srv::StartMission::Request>();
   request->algorithm_id = "unknown";
@@ -76,8 +76,8 @@ TEST_F(NodeControllerTest, RejectsUnknownAlgorithm)
 
   controller->handle_start_mission(request, response);
 
-  EXPECT_FALSE(response->success);
-  EXPECT_EQ(controller->manager_state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(response->success);
+  EXPECT_TRUE(controller->manager_start_pending_);
 }
 
 TEST_F(NodeControllerTest, RejectsAnotherRobot)

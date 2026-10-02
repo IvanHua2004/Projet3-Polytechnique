@@ -67,6 +67,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # cloud into the LaserScan that slam_toolbox and the Nav2 costmaps need.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-navigation2 \
+      ros-jazzy-nav2-msgs \
       ros-jazzy-nav2-bringup \
       ros-jazzy-slam-toolbox \
       ros-jazzy-pointcloud-to-laserscan \
