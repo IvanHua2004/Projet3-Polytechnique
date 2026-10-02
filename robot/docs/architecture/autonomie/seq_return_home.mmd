@@ -3,7 +3,7 @@ sequenceDiagram
   participant BE as Station au sol
   participant RB as rosbridge
   participant MM as mission_manager
-  participant CPT as Comportements
+  participant NC as node_controller
   participant NAV as Nav2
 
   alt demande de l'opérateur
@@ -14,7 +14,8 @@ sequenceDiagram
   else station perdue
     MM->>MM: aucun battement pendant le délai
   end
-  MM->>CPT: désactivation
+  MM->>NC: arrête l'algorithme
+  NC-->>MM: algorithme arrêté
   MM->>NAV: annule le but en cours
   MM->>NAV: navigate_to_pose vers la pose de départ
   MM-)RB: robot_state RETURNING

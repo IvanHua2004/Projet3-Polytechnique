@@ -1436,17 +1436,22 @@ layout above separates `include/` from `src/`.
 
 ### Architecture diagrams
 
-The autonomy architecture in the project report is drawn from the Mermaid sources
-in `docs/architecture/`. Edit those, never the images. The node styles in
-`components.mmd` carry each component's status; update them as work lands. To
-re-export at print resolution, outside the repository:
+The architecture sections of the project report are drawn from the Mermaid
+sources in `docs/architecture/`: `autonomie/` for the autonomy layer,
+`simulation/` for the simulated environment, both styled by the shared
+`mermaid.json`. Edit those, never the images. They describe the target
+architecture, not the current state of each branch. To re-export at print
+resolution, outside the repository:
 
 ```bash
 cd robot/docs/architecture
-OUT=~/architecture-png; mkdir -p "$OUT"
-for f in *.mmd; do
-  npx -y -p @mermaid-js/mermaid-cli mmdc -i "$f" -o "$OUT/${f%.mmd}.png" \
-    -c mermaid.json -b white -s 3
+OUT=~/architecture-png
+for d in autonomie simulation; do
+  mkdir -p "$OUT/$d"
+  for f in "$d"/*.mmd; do
+    npx -y -p @mermaid-js/mermaid-cli mmdc -i "$f" -o "$OUT/${f%.mmd}.png" \
+      -c mermaid.json -b white -s 3
+  done
 done
 ```
 
