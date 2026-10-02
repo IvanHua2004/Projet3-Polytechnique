@@ -40,9 +40,6 @@ NodeController::NodeController()
 void NodeController::shutdown()
 {
   cancel_pending_start();
-  if (algorithm_process_.is_running()) {
-    stop_algorithm();
-  }
 }
 
 void NodeController::declare_parameters()
@@ -65,12 +62,14 @@ void NodeController::create_ros_interfaces()
   cmd_vel_publisher_ = create_publisher<Twist>("cmd_vel", 10);
   robot_state_publisher_ = create_publisher<RobotState>(mission_prefix + "robot_state", 10);
 
-  algorithm_state_subscription_ = create_subscription<RobotState>(
-    "algorithm_state", 10,
-    [this](const RobotState & message) {relay_algorithm_state(message);});
+  manager_state_subscription_ = create_subscription<RobotState>(
+    "state", 10,
+    [this](const RobotState & message) {relay_manager_state(message);});
 
   controller_manager_client_ =
     create_client<ListControllers>("controller_manager/list_controllers");
+  manager_start_client_ = create_client<StartMission>("mission_manager/start");
+  manager_stop_client_ = create_client<StopMission>("mission_manager/stop");
   navigation_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
   start_mission_service_ = create_service<StartMission>(
@@ -109,11 +108,19 @@ void NodeController::handle_start_mission(
     return;
   }
 
-  pending_start_ = PendingStart{algorithm_id, seconds_from_now(ready_timeout_)};
-  required_controller_active_ = false;
+  if (!manager_start_client_->service_is_ready()) {
+    response->success = false;
+    response->message = "Mission manager is unavailable";
+    return;
+  }
+
+  auto manager_request = std::make_shared<StartMission::Request>(*request);
+  manager_request->robot_id = robot_id_;
+  manager_request->algorithm_id = algorithm_id;
+  manager_start_client_->async_send_request(manager_request);
 
   response->success = true;
-  response->message = "Mission '" + algorithm_id + "' accepted";
+  response->message = "Mission '" + algorithm_id + "' forwarded";
   RCLCPP_INFO(get_logger(), "start_mission: %s", response->message.c_str());
 }
 
@@ -121,12 +128,15 @@ void NodeController::handle_stop_mission(
   const std::shared_ptr<StopMission::Request>,
   std::shared_ptr<StopMission::Response> response)
 {
-  const bool was_in_progress = mission_in_progress();
   cancel_pending_start();
-  stop_algorithm();
+  if (manager_stop_client_->service_is_ready()) {
+    auto manager_request = std::make_shared<StopMission::Request>();
+    manager_request->robot_id = robot_id_;
+    manager_stop_client_->async_send_request(manager_request);
+  }
 
-  response->success = true;
-  response->message = was_in_progress ? "Mission stopped" : "No mission was running";
+  response->success = manager_stop_client_->service_is_ready();
+  response->message = response->success ? "Stop forwarded" : "Mission manager is unavailable";
   RCLCPP_INFO(get_logger(), "stop_mission: %s", response->message.c_str());
 }
 
@@ -264,13 +274,9 @@ void NodeController::watch_algorithm()
   }
 }
 
-void NodeController::relay_algorithm_state(const RobotState & message)
+void NodeController::relay_manager_state(const RobotState & message)
 {
-  if (!algorithm_process_.is_running()) {
-    return;
-  }
-  last_algorithm_state_ = message.state;
-
+  manager_state_ = message.state;
   RobotState relayed = message;
   relayed.robot_id = robot_id_;
   robot_state_publisher_->publish(relayed);
@@ -318,7 +324,8 @@ void NodeController::publish_state(uint8_t state)
 
 bool NodeController::mission_in_progress() const
 {
-  return algorithm_process_.is_running() || pending_start_.has_value();
+  return pending_start_.has_value() ||
+    (manager_state_ != RobotState::IDLE && manager_state_ != RobotState::ERROR);
 }
 
 bool NodeController::robot_is_ready_for(const Algorithm & algorithm) const

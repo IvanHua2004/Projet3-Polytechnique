@@ -12,7 +12,9 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -81,19 +83,19 @@ public:
       "navigate_to_pose/_action/status", 10,
       std::bind(&StateManager::nav_status_callback, this, std::placeholders::_1));
     start_mission_service_ = create_service<go2_msgs::srv::StartMission>(
-      "start_mission",
+      "mission_manager/start",
       std::bind(&StateManager::start_mission_callback, this,
         std::placeholders::_1, std::placeholders::_2));
     stop_mission_service_ = create_service<go2_msgs::srv::StopMission>(
-      "stop_mission",
+      "mission_manager/stop",
       std::bind(&StateManager::stop_mission_callback, this,
         std::placeholders::_1, std::placeholders::_2));
     self_identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
-      "self_identify",
+      "mission_manager/self_identify",
       std::bind(&StateManager::self_identify_callback, this,
         std::placeholders::_1, std::placeholders::_2));
     return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
-      "return_home",
+      "mission_manager/return_home",
       std::bind(&StateManager::return_home_callback, this,
         std::placeholders::_1, std::placeholders::_2));
 
@@ -101,6 +103,13 @@ public:
     // interface is merged. The state machine is independent of that client.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
     timer_ = this->create_wall_timer(500ms, std::bind(&StateManager::publish_state, this));
+    exploration_start_client_ = create_client<go2_msgs::srv::StartExploration>(
+      "exploration/start");
+    exploration_stop_client_ = create_client<go2_msgs::srv::StopExploration>(
+      "exploration/stop");
+    algorithm_state_subscription_ = create_subscription<go2_msgs::msg::RobotState>(
+      "algorithm_state", 10,
+      std::bind(&StateManager::algorithm_state_callback, this, std::placeholders::_1));
   }
 
 private:
@@ -129,22 +138,43 @@ private:
       return false;
     }
 
-    consecutive_aborts_ = 0;
-    navigation_active_ = true;
-    // TODO: send the mission goal to Nav2.
-    transition_to(go2_msgs::msg::RobotState::NAVIGATING);
+    if (!exploration_start_client_->service_is_ready()) {
+      return false;
+    }
+
+    auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
+    request->robot_id = robot_id_;
+    mission_start_pending_ = true;
+    exploration_start_client_->async_send_request(
+      request,
+      [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
+        mission_start_pending_ = false;
+        if (future.get()->success) {
+          consecutive_aborts_ = 0;
+          transition_to(go2_msgs::msg::RobotState::EXPLORING);
+        } else {
+          transition_to(go2_msgs::msg::RobotState::ERROR);
+        }
+      });
     return true;
   }
 
   bool stop_mission()
   {
     if (state_ != go2_msgs::msg::RobotState::NAVIGATING &&
+      state_ != go2_msgs::msg::RobotState::EXPLORING &&
       state_ != go2_msgs::msg::RobotState::RETURNING)
     {
       return false;
     }
 
-    // TODO: cancel the active Nav2 goal.
+    if (state_ == go2_msgs::msg::RobotState::EXPLORING &&
+      exploration_stop_client_->service_is_ready())
+    {
+      auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
+      request->robot_id = robot_id_;
+      exploration_stop_client_->async_send_request(request);
+    }
     navigation_active_ = false;
     transition_to(go2_msgs::msg::RobotState::IDLE);
     return true;
@@ -229,6 +259,18 @@ private:
     has_odom_ = true;
   }
 
+  void algorithm_state_callback(const go2_msgs::msg::RobotState::SharedPtr message)
+  {
+    if (state_ != go2_msgs::msg::RobotState::EXPLORING) {
+      return;
+    }
+    if (message->state == go2_msgs::msg::RobotState::IDLE) {
+      transition_to(go2_msgs::msg::RobotState::IDLE);
+    } else if (message->state == go2_msgs::msg::RobotState::ERROR) {
+      transition_to(go2_msgs::msg::RobotState::ERROR);
+    }
+  }
+
   void nav_status_callback(const action_msgs::msg::GoalStatusArray::SharedPtr message)
   {
     // Nav2 republishes the same terminal status more than once. Store one
@@ -300,6 +342,7 @@ private:
   double angular_speed_{0.0};
   bool has_odom_{false};
   bool navigation_active_{false};
+  bool mission_start_pending_{false};
   uint8_t state_{go2_msgs::msg::RobotState::IDLE};
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
@@ -315,7 +358,10 @@ private:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<go2_msgs::msg::RobotState>::SharedPtr algorithm_state_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
+  rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr exploration_start_client_;
+  rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr exploration_stop_client_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

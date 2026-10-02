@@ -11,6 +11,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/StartMission.srv"
   "srv/StopMission.srv"
   "srv/ReturnHome.srv"
+  "srv/StartExploration.srv"
+  "srv/StopExploration.srv"
   DEPENDENCIES geometry_msgs
 )
 

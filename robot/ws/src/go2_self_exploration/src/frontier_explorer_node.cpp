@@ -25,12 +25,20 @@ FrontierExplorerNode::FrontierExplorerNode()
     STATE_PUBLISH_PERIOD,
     std::bind(&FrontierExplorerNode::publishCurrentState, this));
 
+  start_service_ = this->create_service<go2_msgs::srv::StartExploration>(
+    "exploration/start",
+    std::bind(&FrontierExplorerNode::startExploration, this,
+      std::placeholders::_1, std::placeholders::_2));
+  stop_service_ = this->create_service<go2_msgs::srv::StopExploration>(
+    "exploration/stop",
+    std::bind(&FrontierExplorerNode::stopExploration, this,
+      std::placeholders::_1, std::placeholders::_2));
+
   exploration_timer_ = this->create_wall_timer(
     EXPLORATION_PERIOD,
     std::bind(&FrontierExplorerNode::explorationLoop, this));
 
-  setState(go2_msgs::msg::RobotState::EXPLORING);
-  RCLCPP_INFO(this->get_logger(), "Frontier exploration started.");
+  RCLCPP_INFO(this->get_logger(), "Frontier exploration ready.");
 }
 
 bool FrontierExplorerNode::explorationFinished() const
@@ -58,16 +66,62 @@ void FrontierExplorerNode::publishCurrentState()
   state_publisher_->publish(msg);
 }
 
+void FrontierExplorerNode::startExploration(
+  const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
+  std::shared_ptr<go2_msgs::srv::StartExploration::Response> response)
+{
+  if (!request->robot_id.empty() && request->robot_id != robot_id_) {
+    response->success = false;
+    response->message = "Robot ID does not match";
+    return;
+  }
+  if (exploration_active_) {
+    response->success = false;
+    response->message = "Exploration is already active";
+    return;
+  }
+
+  exploration_active_ = true;
+  exploration_finished_ = false;
+  consecutive_empty_goals_ = 0;
+  setState(go2_msgs::msg::RobotState::EXPLORING);
+  response->success = true;
+  response->message = "Exploration started";
+}
+
+void FrontierExplorerNode::stopExploration(
+  const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
+  std::shared_ptr<go2_msgs::srv::StopExploration::Response> response)
+{
+  if (!request->robot_id.empty() && request->robot_id != robot_id_) {
+    response->success = false;
+    response->message = "Robot ID does not match";
+    return;
+  }
+
+  exploration_active_ = false;
+  if (active_goal_handle_) {
+    nav_client_->async_cancel_goal(active_goal_handle_);
+    active_goal_handle_.reset();
+  }
+  goal_active_ = false;
+  exploration_finished_ = false;
+  setState(go2_msgs::msg::RobotState::IDLE);
+  response->success = true;
+  response->message = "Exploration stopped";
+}
+
 void FrontierExplorerNode::finishExploration()
 {
   RCLCPP_INFO(this->get_logger(), "Exploration complete, no reachable frontier remains.");
   setState(go2_msgs::msg::RobotState::IDLE);
+  exploration_active_ = false;
   exploration_finished_ = true;
 }
 
 void FrontierExplorerNode::explorationLoop()
 {
-  if (exploration_finished_) {
+  if (!exploration_active_ || exploration_finished_) {
     return;
   }
 
@@ -189,12 +243,14 @@ void FrontierExplorerNode::goalResponseCallback(
   }
 
   RCLCPP_INFO(this->get_logger(), "Nav2 accepted the exploration goal.");
+  active_goal_handle_ = goal_handle;
 }
 
 void FrontierExplorerNode::resultCallback(
   const GoalHandleNavigateToPose::WrappedResult & result)
 {
   goal_active_ = false;
+  active_goal_handle_.reset();
 
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
@@ -229,7 +285,7 @@ int main(int argc, char ** argv)
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node);
 
-  while (rclcpp::ok() && !node->explorationFinished()) {
+  while (rclcpp::ok()) {
     executor.spin_once(SPIN_PERIOD);
   }
 

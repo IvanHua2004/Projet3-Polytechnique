@@ -143,6 +143,18 @@ def launch_setup(context, *args, **kwargs):
         package="go2_state_manager",
         executable="state_manager_node",
         output="screen",
+        parameters=[{"robot_id": robot_name}],
+    )
+
+    exploration_node = Node(
+        package="go2_self_exploration",
+        executable="frontier_explorer_node",
+        name="frontier_explorer_node",
+        output="screen",
+        parameters=[
+            {"use_sim_time": True},
+            {"robot_id": robot_name},
+        ],
     )
 
     # robot_localization has no frame prefix parameter, so override the three
@@ -262,6 +274,7 @@ def launch_setup(context, *args, **kwargs):
         foot_contacts_bridge_node,
         state_estimator_node,
         state_manager_node,
+        exploration_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         map_to_odom_tf_node,

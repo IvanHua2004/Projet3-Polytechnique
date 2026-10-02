@@ -64,7 +64,7 @@ private:
   void start_algorithm(const std::string & algorithm_id);
   void stop_algorithm();
   void watch_algorithm();
-  void relay_algorithm_state(const RobotState & message);
+  void relay_manager_state(const RobotState & message);
   std::vector<std::string> build_launch_command(const Algorithm & algorithm) const;
 
   void halt_robot();
@@ -87,11 +87,14 @@ private:
   std::optional<uint8_t> last_algorithm_state_;
   bool required_controller_active_ = false;
   bool controller_manager_request_in_flight_ = false;
+  uint8_t manager_state_ = RobotState::IDLE;
 
   rclcpp::Publisher<Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<RobotState>::SharedPtr robot_state_publisher_;
-  rclcpp::Subscription<RobotState>::SharedPtr algorithm_state_subscription_;
+  rclcpp::Subscription<RobotState>::SharedPtr manager_state_subscription_;
   rclcpp::Client<ListControllers>::SharedPtr controller_manager_client_;
+  rclcpp::Client<StartMission>::SharedPtr manager_start_client_;
+  rclcpp::Client<StopMission>::SharedPtr manager_stop_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr navigation_client_;
   rclcpp::Service<StartMission>::SharedPtr start_mission_service_;
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;

@@ -10,6 +10,8 @@
 #include <vector>
 
 #include <geometry_msgs/msg/pose.hpp>
+#include <go2_msgs/srv/start_exploration.hpp>
+#include <go2_msgs/srv/stop_exploration.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -51,18 +53,28 @@ private:
   rclcpp::TimerBase::SharedPtr exploration_timer_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr state_publisher_;
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
+  rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
+  rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
+  GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;
 
   std::string robot_id_;
   uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
   bool exploration_finished_{false};
+  bool exploration_active_{false};
   int consecutive_empty_goals_{0};
   bool goal_active_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   std::vector<BannedGoal> banned_goals_;
 
   void publishCurrentState();
+  void startExploration(
+    const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartExploration::Response> response);
+  void stopExploration(
+    const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StopExploration::Response> response);
   void setState(uint8_t state);
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);

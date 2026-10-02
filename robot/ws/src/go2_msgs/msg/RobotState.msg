@@ -6,6 +6,7 @@ uint8 NAVIGATING=1
 uint8 RETURNING=2
 uint8 ERROR=3
 uint8 IDENTIFYING=4
+uint8 EXPLORING=5
 
 uint8 state 0
 
