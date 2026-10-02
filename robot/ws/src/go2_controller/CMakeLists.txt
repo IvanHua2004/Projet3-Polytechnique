@@ -24,6 +24,7 @@ add_executable(node_controller
   src/main.cpp
   src/node_controller.cpp
   src/algorithm_process.cpp
+  src/identify_gesture.cpp
 )
 target_include_directories(node_controller PRIVATE include)
 ament_target_dependencies(node_controller ${dependencies})
@@ -36,8 +37,17 @@ if(BUILD_TESTING)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
+  find_package(ament_cmake_gtest REQUIRED)
+
   ament_lint_cmake()
   ament_xmllint()
+
+  ament_add_gtest(test_identify_gesture
+    test/test_identify_gesture.cpp
+    src/identify_gesture.cpp
+  )
+  target_include_directories(test_identify_gesture PRIVATE include)
+  ament_target_dependencies(test_identify_gesture geometry_msgs)
 endif()
 
 ament_package()

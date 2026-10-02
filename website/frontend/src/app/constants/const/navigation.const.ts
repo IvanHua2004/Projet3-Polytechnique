@@ -1,29 +1,30 @@
 import { NavTab } from '@app/constants/interfaces/nav-tab.interface';
+import { TabIcon } from '@app/constants/types/tab-icon.type';
 
-export const ROUTE_PATH = {
-  home: '',
-  robotStats: 'robot-stats',
-  missions: 'missions',
-  cartes: 'cartes',
-} as const;
+export enum RoutePath {
+  Home = '',
+  RobotStats = 'robot-stats',
+  Missions = 'missions',
+  Cartes = 'cartes',
+}
 
 export const NAV_TABS: NavTab[] = [
   {
     label: 'Robot Stats',
-    icon: 'robot',
+    icon: TabIcon.Robot,
     description: "Suivez l'état et les performances de vos robots en temps réel",
-    route: `/${ROUTE_PATH.robotStats}`,
+    route: `/${RoutePath.RobotStats}`,
   },
   {
     label: 'Missions',
-    icon: 'target',
+    icon: TabIcon.Target,
     description: 'Gérez et assignez les missions à votre flotte robotique',
-    route: `/${ROUTE_PATH.missions}`,
+    route: `/${RoutePath.Missions}`,
   },
   {
     label: 'Cartes',
-    icon: 'map',
+    icon: TabIcon.Map,
     description: 'Visualisez la position de vos robots sur la carte interactive',
-    route: `/${ROUTE_PATH.cartes}`,
+    route: `/${RoutePath.Cartes}`,
   },
 ];

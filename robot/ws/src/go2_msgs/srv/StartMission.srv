@@ -1,8 +1,9 @@
 # StartMission.srv
 string robot_id
-# Which mission algorithm to run, by the id go2_controller/algorithms.py knows
-# it under, for example "straight_line". Empty means the controller's default.
+# Which mission algorithm to run, by its id in go2_controller/algorithms.hpp,
+# for example "frontier_exploration". Empty means the controller's default.
 string algorithm_id
 ---
+# Answered once the algorithm is launched, or once that failed or was cancelled.
 bool success
 string message

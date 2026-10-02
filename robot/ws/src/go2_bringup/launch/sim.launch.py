@@ -148,10 +148,13 @@ def generate_launch_description():
         ),
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
-            "services_glob": "'[/*/start_mission, /*/stop_mission]'",
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
             "topics_sub_glob": "'[/*/robot_state]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
+            # start_mission can wait up to node_controller's ready_timeout
+            # (60 s); roslibpy cannot raise the 5 s default per call.
+            "default_call_service_timeout": "70.0",
         }.items(),
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )

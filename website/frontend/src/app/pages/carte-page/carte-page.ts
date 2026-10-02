@@ -16,7 +16,7 @@ export class CartePage {
 
   protected readonly robots = this.robotData.all;
   protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
-  protected readonly isSelectable = this.robotData.isSelectable;
+  protected readonly isSelectable = this.robotData.isSelectable.bind(this.robotData);
   protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
   protected readonly obstacles = computed(() => this.robots().flatMap((robot) => robot.obstacles));
   protected readonly legendEntries = Object.entries(ROBOT_STATUS_LABEL) as [RobotStatus, string][];

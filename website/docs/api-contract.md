@@ -27,7 +27,8 @@ the frontend receives.
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
-| — | `OFFLINE` | Backend only, not in `go2_msgs`: no recent state from the robot. Not emitted yet |
+| `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
+| — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
 ```json
@@ -42,13 +43,21 @@ the frontend receives.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/robots` | List connected robots with state/battery |
-| POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1) |
+| GET | `/api/robots` | List the configured robots (`ROBOT_IDS`) with their last state/battery |
+| POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1). Simulation only for now, see below |
 | POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
 | POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
 ```jsonc
+// GET robots: battery is null until the robot's first robot_state message
+// → 200 { "robots": [{ "id": "go2", "state": "IDLE", "battery": 87.5 }] }
+
+// POST identify: 200 accepted, 409 refused (unknown robot, mission running,
+// already identifying), 503 robot unreachable. The robot_state that follows
+// says IDENTIFYING for the length of the gesture, then IDLE.
+// → 200 { "id": "go2", "accepted": true, "message": "Identifying" }
+
 // POST goto
 { "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
 // → 202 { "id": "robot-1", "status": "accepted" }
@@ -125,7 +134,7 @@ entry below must be added there too.
 |---|---|---|---|
 | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` | | Implemented |
 | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` | Robot must be fully stopped in <1s (R.F.2) | Implemented |
-| `/{robot_id}/identify` | — | R.F.1 | To define |
+| `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` | R.F.1. Answers at once; the robot wiggles its body for 3 s. Simulation only: nothing on the physical robot yet (`robot/docs/web-bridge.md`) | Implemented (sim) |
 | `/{robot_id}/goto` | — `{ points }` | R.F.13 | To define |
 | `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
 | `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
@@ -135,7 +144,7 @@ entry below must be added there too.
 
 | Topic | Type | Notes | Status |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only. The backend forwards `state` for now | Implemented (`state`) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -147,7 +156,7 @@ that anyone reading the code is not left guessing which of the two they are
 looking at.
 
 **Robot ↔ backend**: of the ROS interface above, `start_mission`,
-`stop_mission` and the `state` field of `robot_state` are wired. The robot runs
+`stop_mission`, `identify` (simulation only) and the `state` field of `robot_state` are wired. The robot runs
 `rosbridge_server` on port 9090, which exposes its ROS graph as JSON over a
 WebSocket, and the backend is its client through `roslibpy`
 (`website/backend/robot_client.py`). Commands are ROS service calls, so each
@@ -161,8 +170,10 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 |---|---|---|---|---|
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
+| frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
+| backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
 
@@ -173,12 +184,15 @@ robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them 
 |---|---|---|
 | at least one accepted | `200` | `{ status: "moving" \| "stopped", robots, algorithmId, results }` |
 | none accepted (unknown robot, unknown algorithm, mission already running) | `409` | `{ status: "error", robots, results }` |
-| none reachable, or none answered in 5 s | `503` | `{ status: "error", robots, results }` |
+| none reachable, or none answered in time (75 s for start, 5 s for stop) | `503` | `{ status: "error", robots, results }` |
 
 `algorithmId` is only in the start route's body.
 
-`200` means accepted, not moving: the robot holds a mission until its joint
-controller is active. The dashboard learns it is moving from `state_update`.
+`200` on start means launched: the robot answers only once its joint controller
+(and Nav2, if the algorithm uses it) is ready and the algorithm is running, up to
+60 s. Meanwhile it reports `STARTING`, and the dashboard locks robot selection
+and offers only "Terminer la mission". A stop during that wait cancels the start,
+which then answers `409`.
 
 `algorithmId` names which algorithm the robot launches. It is not in the target
 contract above because the dashboard does not choose one yet; the backend sets

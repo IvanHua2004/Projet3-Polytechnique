@@ -1,11 +1,21 @@
-import { Injectable, computed, signal } from '@angular/core';
-import { ROBOTS, SELECTABLE_STATUSES } from '@app/constants/const/robot.const';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { ApiEndpoint } from '@app/constants/const/api.const';
+import {
+  DEFAULT_POSITION,
+  MISSION_STATUSES,
+  SELECTABLE_STATUSES,
+  STATUS_FOR_STATE,
+} from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { RobotSummary } from '@app/constants/interfaces/robot-summary.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class RobotDataService {
-  private readonly robots = signal<RobotStat[]>(ROBOTS);
+  private readonly http = inject(HttpClient);
+  private readonly robots = signal<RobotStat[]>([]);
   private readonly selectedIds = signal(new Set<string>());
 
   readonly all = this.robots.asReadonly();
@@ -20,6 +30,17 @@ export class RobotDataService {
 
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
+  readonly missionInProgress = computed(() =>
+    this.robots().some((robot) => MISSION_STATUSES.includes(robot.status)),
+  );
+
+  constructor() {
+    this.http.get<{ robots: RobotSummary[] }>(`${environment.apiUrl}${ApiEndpoint.Robots}`).subscribe({
+      next: ({ robots }) => this.robots.set(robots.map((robot) => this.toRobotStat(robot))),
+      error: () => this.robots.set([]),
+    });
+  }
+
   getById(id: string): RobotStat | undefined {
     return this.robots().find((robot) => robot.id === id);
   }
@@ -31,7 +52,7 @@ export class RobotDataService {
   }
 
   isSelectable(robot: RobotStat): boolean {
-    return SELECTABLE_STATUSES.includes(robot.status);
+    return !this.missionInProgress() && SELECTABLE_STATUSES.includes(robot.status);
   }
 
   isSelected(id: string): boolean {
@@ -55,5 +76,19 @@ export class RobotDataService {
 
   clearSelection(): void {
     this.selectedIds.set(new Set());
+  }
+
+  private toRobotStat(robot: RobotSummary): RobotStat {
+    return {
+      id: robot.id,
+      name: robot.id,
+      status: STATUS_FOR_STATE.get(robot.state) ?? RobotStatus.Offline,
+      battery: Math.round(robot.battery ?? 0),
+      zone: '-',
+      mission: null,
+      timeRemainingMin: null,
+      position: { ...DEFAULT_POSITION, label: robot.id },
+      obstacles: [],
+    };
   }
 }
