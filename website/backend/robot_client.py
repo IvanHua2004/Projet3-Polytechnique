@@ -1,12 +1,19 @@
 # The backend's only link to the robots: their rosbridge server, through roslibpy
 
 import logging
+import threading
+import time
 from typing import NamedTuple
 
 import roslibpy
 
 from constants.robot_state import STATE_NAMES, RobotState
-from constants.server import CONNECT_TIMEOUT_SEC, RECONNECT_MAX_DELAY_SEC, SERVICE_TIMEOUT_SEC
+from constants.server import (
+    CONNECT_TIMEOUT_SEC,
+    OFFLINE_TIMEOUT_SEC,
+    RECONNECT_MAX_DELAY_SEC,
+    SERVICE_TIMEOUT_SEC,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +43,46 @@ class RobotClient:
         # Last state and battery each robot reported. OFFLINE until its first message.
         self._status = {robot_id: {"state": RobotState.OFFLINE, "battery": None}
                         for robot_id in robot_ids}
+        self._last_seen = {}
+        self._status_lock = threading.Lock()
 
     @property
     def robot_ids(self):
         return list(self._robots)
 
     def robots(self):
-        return [{"id": robot_id, **status} for robot_id, status in self._status.items()]
+        with self._status_lock:
+            return [{"id": robot_id, **status} for robot_id, status in self._status.items()]
+
+    def record_state(self, robot_id, message):
+        """Store a robot_state message; return its state name, or None if it did not change."""
+        state = self._state_name(message)
+        with self._status_lock:
+            changed = self._status[robot_id]["state"] != state
+            self._status[robot_id] = {"state": state, "battery": message.get("battery_percent")}
+            self._last_seen[robot_id] = time.monotonic()
+        return state if changed else None
+
+    def mark_silent_robots_offline(self):
+        """Mark OFFLINE every robot silent for OFFLINE_TIMEOUT_SEC; return their ids."""
+        now = time.monotonic()
+        silenced = []
+        with self._status_lock:
+            for robot_id, last_seen in self._last_seen.items():
+                status = self._status[robot_id]
+                if status["state"] != RobotState.OFFLINE and now - last_seen > OFFLINE_TIMEOUT_SEC:
+                    self._status[robot_id] = {"state": RobotState.OFFLINE, "battery": None}
+                    silenced.append(robot_id)
+        for robot_id in silenced:
+            logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE",
+                           robot_id, OFFLINE_TIMEOUT_SEC)
+        return silenced
 
     def connect(self, on_state):
         def on_message(robot_id, message):
-            state = self._state_name(message)
-            self._status[robot_id] = {"state": state, "battery": message.get("battery_percent")}
-            on_state(robot_id, state)
+            state = self.record_state(robot_id, message)
+            if state is not None:
+                on_state(robot_id, state)
 
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(

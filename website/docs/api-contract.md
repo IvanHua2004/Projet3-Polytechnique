@@ -27,7 +27,7 @@ the frontend receives.
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
-| — | `OFFLINE` | Backend only, not in `go2_msgs`: no recent state from the robot. Only returned by `GET /api/robots`, for a robot that has not reported yet |
+| — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
 ```json
@@ -138,7 +138,7 @@ entry below must be added there too.
 
 | Topic | Type | Notes | Status |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only. The backend forwards `state` for now | Implemented (`state`) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---

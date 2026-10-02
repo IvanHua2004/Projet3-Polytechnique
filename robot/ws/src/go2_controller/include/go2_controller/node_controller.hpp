@@ -71,6 +71,7 @@ private:
   void publish_zero_velocity();
   void cancel_navigation_goals();
   void publish_state(uint8_t state);
+  void publish_current_state();
 
   bool mission_in_progress() const;
   bool robot_is_ready_for(const Algorithm & algorithm) const;
@@ -87,6 +88,8 @@ private:
   std::optional<uint8_t> last_algorithm_state_;
   bool required_controller_active_ = false;
   bool controller_manager_request_in_flight_ = false;
+  // What robot_state last said, repeated by the heartbeat so a late subscriber still learns it.
+  RobotState current_state_;
 
   rclcpp::Publisher<Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<RobotState>::SharedPtr robot_state_publisher_;
@@ -97,6 +100,7 @@ private:
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;
   rclcpp::TimerBase::SharedPtr pending_start_timer_;
   rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
+  rclcpp::TimerBase::SharedPtr heartbeat_timer_;
 };
 
 }

@@ -10,6 +10,9 @@ namespace
 
 constexpr auto PENDING_START_CHECK_PERIOD = std::chrono::milliseconds(500);
 constexpr auto ALGORITHM_WATCH_PERIOD = std::chrono::milliseconds(500);
+// robot_state is otherwise only published on a change, so an idle robot would stay silent.
+// The backend marks a robot OFFLINE after a few missed beats (OFFLINE_TIMEOUT_SEC).
+constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds(1);
 constexpr auto DEFAULT_ROBOT_ID = "go2";
 
 std::string known_algorithm_ids()
@@ -51,6 +54,8 @@ void NodeController::declare_parameters()
   if (robot_id_.empty()) {
     robot_id_ = namespace_without_slash().empty() ? DEFAULT_ROBOT_ID : namespace_without_slash();
   }
+  current_state_.robot_id = robot_id_;
+  current_state_.state = RobotState::IDLE;
 
   stop_grace_period_ = declare_parameter("stop_grace_period", 1.0);
   required_controller_ = declare_parameter(
@@ -92,6 +97,8 @@ void NodeController::create_ros_interfaces()
     create_wall_timer(PENDING_START_CHECK_PERIOD, [this] {serve_pending_start();});
   algorithm_watch_timer_ =
     create_wall_timer(ALGORITHM_WATCH_PERIOD, [this] {watch_algorithm();});
+  heartbeat_timer_ = create_wall_timer(HEARTBEAT_PERIOD, [this] {publish_current_state();});
+  publish_current_state();
 }
 
 void NodeController::handle_start_mission(
@@ -271,9 +278,9 @@ void NodeController::relay_algorithm_state(const RobotState & message)
   }
   last_algorithm_state_ = message.state;
 
-  RobotState relayed = message;
-  relayed.robot_id = robot_id_;
-  robot_state_publisher_->publish(relayed);
+  current_state_ = message;
+  current_state_.robot_id = robot_id_;
+  publish_current_state();
 }
 
 std::vector<std::string> NodeController::build_launch_command(const Algorithm & algorithm) const
@@ -310,10 +317,15 @@ void NodeController::cancel_navigation_goals()
 
 void NodeController::publish_state(uint8_t state)
 {
-  RobotState message;
-  message.robot_id = robot_id_;
-  message.state = state;
-  robot_state_publisher_->publish(message);
+  current_state_ = RobotState();
+  current_state_.robot_id = robot_id_;
+  current_state_.state = state;
+  publish_current_state();
+}
+
+void NodeController::publish_current_state()
+{
+  robot_state_publisher_->publish(current_state_);
 }
 
 bool NodeController::mission_in_progress() const

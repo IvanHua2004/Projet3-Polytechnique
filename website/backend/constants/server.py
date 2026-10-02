@@ -19,3 +19,7 @@ SERVICE_TIMEOUT_SEC = 5.0
 CONNECT_TIMEOUT_SEC = 3.0
 # Twisted's default backoff grows to an hour, leaving the dashboard on 503 long after a restart.
 RECONNECT_MAX_DELAY_SEC = 5.0
+
+# node_controller repeats robot_state every second; a robot silent for longer than this is OFFLINE.
+OFFLINE_TIMEOUT_SEC = 3.0
+OFFLINE_CHECK_PERIOD_SEC = 1.0

@@ -196,6 +196,6 @@ docker logs -f website-backend-1
 ros2 action list                # /navigate_to_pose must be there
 ros2 topic echo /cmd_vel        # non zero during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
-ros2 topic echo /go2/robot_state  # what the backend gets: 1 EXPLORING, 0 IDLE
+ros2 topic echo /go2/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
 ```
 
