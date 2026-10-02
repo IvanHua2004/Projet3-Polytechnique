@@ -6,6 +6,7 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/pose.hpp"
+#include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
@@ -178,9 +179,9 @@ TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
-  auto completion = std::make_shared<go2_msgs::msg::RobotState>();
-  completion->state = go2_msgs::msg::RobotState::IDLE;
-  manager->algorithm_state_callback(completion);
+  auto completion = std::make_shared<go2_msgs::msg::ExplorationStatus>();
+  completion->status = go2_msgs::msg::ExplorationStatus::SUCCEEDED;
+  manager->exploration_status_callback(completion);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->navigation_active_);
@@ -192,9 +193,9 @@ TEST_F(StateManagerTest, ExplorationFailureEntersError)
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
-  auto failure = std::make_shared<go2_msgs::msg::RobotState>();
-  failure->state = go2_msgs::msg::RobotState::ERROR;
-  manager->algorithm_state_callback(failure);
+  auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
+  failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
+  manager->exploration_status_callback(failure);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->navigation_active_);

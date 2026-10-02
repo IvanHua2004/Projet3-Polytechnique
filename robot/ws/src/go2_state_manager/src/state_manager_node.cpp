@@ -9,6 +9,7 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/pose.hpp"
+#include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
@@ -106,9 +107,9 @@ public:
       "exploration/start");
     exploration_stop_client_ = create_client<go2_msgs::srv::StopExploration>(
       "exploration/stop");
-    algorithm_state_subscription_ = create_subscription<go2_msgs::msg::RobotState>(
-      "algorithm_state", 10,
-      std::bind(&StateManager::algorithm_state_callback, this, std::placeholders::_1));
+    exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
+      "exploration_status", 10,
+      std::bind(&StateManager::exploration_status_callback, this, std::placeholders::_1));
   }
 
 private:
@@ -280,15 +281,18 @@ private:
     has_odom_ = true;
   }
 
-  void algorithm_state_callback(const go2_msgs::msg::RobotState::SharedPtr message)
+  void exploration_status_callback(
+    const go2_msgs::msg::ExplorationStatus::SharedPtr message)
   {
     if (state_ != go2_msgs::msg::RobotState::EXPLORING) {
       return;
     }
-    if (message->state == go2_msgs::msg::RobotState::IDLE) {
+    if (message->status == go2_msgs::msg::ExplorationStatus::SUCCEEDED ||
+      message->status == go2_msgs::msg::ExplorationStatus::CANCELED)
+    {
       navigation_active_ = false;
       transition_to(go2_msgs::msg::RobotState::IDLE);
-    } else if (message->state == go2_msgs::msg::RobotState::ERROR) {
+    } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {
       navigation_active_ = false;
       transition_to(go2_msgs::msg::RobotState::ERROR);
     }
@@ -382,7 +386,7 @@ private:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
-  rclcpp::Subscription<go2_msgs::msg::RobotState>::SharedPtr algorithm_state_subscription_;
+  rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
   rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr exploration_start_client_;
   rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr exploration_stop_client_;

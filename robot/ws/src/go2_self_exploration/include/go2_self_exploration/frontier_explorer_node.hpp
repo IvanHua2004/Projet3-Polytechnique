@@ -18,7 +18,7 @@
 #include <rclcpp_action/rclcpp_action.hpp>
 
 #include "go2_self_exploration/frontier_explorer.hpp"
-#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/msg/exploration_status.hpp"
 
 namespace go2_self_exploration
 {
@@ -52,7 +52,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_subscription_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr exploration_timer_;
-  rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr state_publisher_;
+  rclcpp::Publisher<go2_msgs::msg::ExplorationStatus>::SharedPtr status_publisher_;
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
@@ -61,7 +61,7 @@ private:
   tf2_ros::TransformListener tf_listener_;
 
   std::string robot_id_;
-  uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
+  uint8_t current_status_{go2_msgs::msg::ExplorationStatus::IDLE};
   bool exploration_finished_{false};
   bool exploration_active_{false};
   int consecutive_empty_goals_{0};
@@ -77,7 +77,7 @@ private:
   void stopExploration(
     const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
     std::shared_ptr<go2_msgs::srv::StopExploration::Response> response);
-  void setState(uint8_t state);
+  void setStatus(uint8_t status);
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();

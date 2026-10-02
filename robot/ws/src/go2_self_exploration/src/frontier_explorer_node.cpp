@@ -18,8 +18,8 @@ FrontierExplorerNode::FrontierExplorerNode()
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
-  state_publisher_ = this->create_publisher<go2_msgs::msg::RobotState>(
-    "algorithm_state", TOPIC_QUEUE_DEPTH);
+  status_publisher_ = this->create_publisher<go2_msgs::msg::ExplorationStatus>(
+    "exploration_status", TOPIC_QUEUE_DEPTH);
 
   state_publish_timer_ = this->create_wall_timer(
     STATE_PUBLISH_PERIOD,
@@ -51,19 +51,18 @@ void FrontierExplorerNode::mapCallback(const nav_msgs::msg::OccupancyGrid::Share
   latest_map_ = msg;
 }
 
-void FrontierExplorerNode::setState(uint8_t state)
+void FrontierExplorerNode::setStatus(uint8_t status)
 {
-  current_state_ = state;
+  current_status_ = status;
   publishCurrentState();
 }
 
 void FrontierExplorerNode::publishCurrentState()
 {
-  go2_msgs::msg::RobotState msg;
+  go2_msgs::msg::ExplorationStatus msg;
   msg.robot_id = robot_id_;
-  msg.state = current_state_;
-  getRobotPose(msg.pose);
-  state_publisher_->publish(msg);
+  msg.status = current_status_;
+  status_publisher_->publish(msg);
 }
 
 void FrontierExplorerNode::startExploration(
@@ -85,7 +84,7 @@ void FrontierExplorerNode::startExploration(
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
-  setState(go2_msgs::msg::RobotState::EXPLORING);
+  setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
   response->success = true;
   response->message = "Exploration started";
 }
@@ -108,7 +107,7 @@ void FrontierExplorerNode::stopExploration(
   goal_active_ = false;
   exploration_finished_ = false;
   consecutive_goal_failures_ = 0;
-  setState(go2_msgs::msg::RobotState::IDLE);
+  setStatus(go2_msgs::msg::ExplorationStatus::CANCELED);
   response->success = true;
   response->message = "Exploration stopped";
 }
@@ -116,7 +115,7 @@ void FrontierExplorerNode::stopExploration(
 void FrontierExplorerNode::finishExploration()
 {
   RCLCPP_INFO(this->get_logger(), "Exploration complete, no reachable frontier remains.");
-  setState(go2_msgs::msg::RobotState::IDLE);
+  setStatus(go2_msgs::msg::ExplorationStatus::SUCCEEDED);
   exploration_active_ = false;
   exploration_finished_ = true;
 }
@@ -245,7 +244,7 @@ void FrontierExplorerNode::goalResponseCallback(
     if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
       exploration_active_ = false;
       exploration_finished_ = true;
-      setState(go2_msgs::msg::RobotState::ERROR);
+      setStatus(go2_msgs::msg::ExplorationStatus::FAILED);
     }
     return;
   }
@@ -277,7 +276,7 @@ void FrontierExplorerNode::resultCallback(
       if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
         exploration_active_ = false;
         exploration_finished_ = true;
-        setState(go2_msgs::msg::RobotState::ERROR);
+        setStatus(go2_msgs::msg::ExplorationStatus::FAILED);
       }
       break;
 

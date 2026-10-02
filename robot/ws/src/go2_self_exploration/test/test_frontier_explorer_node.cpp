@@ -10,7 +10,7 @@
 #undef FRONTIER_EXPLORER_NODE_NO_MAIN
 #undef private
 
-using go2_msgs::msg::RobotState;
+using go2_msgs::msg::ExplorationStatus;
 using go2_msgs::srv::StartExploration;
 using go2_msgs::srv::StopExploration;
 using go2_self_exploration::FrontierExplorerNode;
@@ -44,7 +44,7 @@ TEST_F(FrontierExplorerNodeTest, StartsInactive)
 {
   EXPECT_FALSE(node->exploration_active_);
   EXPECT_FALSE(node->exploration_finished_);
-  EXPECT_EQ(node->current_state_, RobotState::IDLE);
+  EXPECT_EQ(node->current_status_, ExplorationStatus::IDLE);
 }
 
 TEST_F(FrontierExplorerNodeTest, StartsOnlyThroughStartService)
@@ -56,7 +56,7 @@ TEST_F(FrontierExplorerNodeTest, StartsOnlyThroughStartService)
 
   EXPECT_TRUE(response->success);
   EXPECT_TRUE(node->exploration_active_);
-  EXPECT_EQ(node->current_state_, RobotState::EXPLORING);
+  EXPECT_EQ(node->current_status_, ExplorationStatus::RUNNING);
 }
 
 TEST_F(FrontierExplorerNodeTest, RejectsSecondStart)
@@ -85,7 +85,7 @@ TEST_F(FrontierExplorerNodeTest, StopReturnsToIdle)
 
   EXPECT_TRUE(stop_response->success);
   EXPECT_FALSE(node->exploration_active_);
-  EXPECT_EQ(node->current_state_, RobotState::IDLE);
+  EXPECT_EQ(node->current_status_, ExplorationStatus::CANCELED);
 }
 
 TEST_F(FrontierExplorerNodeTest, CanRestartAfterStopping)
@@ -103,7 +103,7 @@ TEST_F(FrontierExplorerNodeTest, CanRestartAfterStopping)
 
   EXPECT_TRUE(second_response->success);
   EXPECT_TRUE(node->exploration_active_);
-  EXPECT_EQ(node->current_state_, RobotState::EXPLORING);
+  EXPECT_EQ(node->current_status_, ExplorationStatus::RUNNING);
 }
 
 TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
