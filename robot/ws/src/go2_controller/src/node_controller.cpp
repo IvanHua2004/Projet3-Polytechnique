@@ -78,12 +78,13 @@ void NodeController::create_ros_interfaces()
     create_client<ListControllers>("controller_manager/list_controllers");
   navigation_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
+  // Deferred-response callback: answered with send_response once the algorithm is launched.
   start_mission_service_ = create_service<StartMission>(
     mission_prefix + "start_mission",
     [this](
-      const std::shared_ptr<StartMission::Request> request,
-      std::shared_ptr<StartMission::Response> response) {
-      handle_start_mission(request, response);
+      const std::shared_ptr<rmw_request_id_t> request_header,
+      const std::shared_ptr<StartMission::Request> request) {
+      handle_start_mission(request_header, request);
     });
   stop_mission_service_ = create_service<StopMission>(
     mission_prefix + "stop_mission",
@@ -102,26 +103,26 @@ void NodeController::create_ros_interfaces()
 }
 
 void NodeController::handle_start_mission(
-  const std::shared_ptr<StartMission::Request> request,
-  std::shared_ptr<StartMission::Response> response)
+  const std::shared_ptr<rmw_request_id_t> request_header,
+  const std::shared_ptr<StartMission::Request> request)
 {
   const std::string algorithm_id =
     request->algorithm_id.empty() ? DEFAULT_ALGORITHM : request->algorithm_id;
 
   const std::optional<std::string> refusal = refusal_reason(*request, algorithm_id);
   if (refusal) {
-    response->success = false;
-    response->message = *refusal;
-    RCLCPP_WARN(get_logger(), "start_mission: %s", response->message.c_str());
+    RCLCPP_WARN(get_logger(), "start_mission: %s", refusal->c_str());
+    answer_start_mission(request_header, false, *refusal);
     return;
   }
 
-  pending_start_ = PendingStart{algorithm_id, seconds_from_now(ready_timeout_)};
+  pending_start_ =
+    PendingStart{algorithm_id, seconds_from_now(ready_timeout_), request_header};
   required_controller_active_ = false;
 
-  response->success = true;
-  response->message = "Mission '" + algorithm_id + "' accepted";
-  RCLCPP_INFO(get_logger(), "start_mission: %s", response->message.c_str());
+  RCLCPP_INFO(
+    get_logger(), "start_mission: '%s' waiting for the robot to be ready", algorithm_id.c_str());
+  publish_state(RobotState::STARTING);
 }
 
 void NodeController::handle_stop_mission(
@@ -160,22 +161,26 @@ void NodeController::serve_pending_start()
     return;
   }
 
-  if (robot_is_ready_for(ALGORITHMS.at(pending_start_->algorithm_id))) {
-    const std::string algorithm_id = pending_start_->algorithm_id;
-    pending_start_.reset();
-    start_algorithm(algorithm_id);
+  const std::string algorithm_id = pending_start_->algorithm_id;
+  if (robot_is_ready_for(ALGORITHMS.at(algorithm_id))) {
+    const bool started = start_algorithm(algorithm_id);
+    answer_pending_start(
+      started, started ?
+      "Mission '" + algorithm_id + "' started" :
+      "Could not launch '" + algorithm_id + "'");
     return;
   }
 
   const bool gave_up_waiting = Clock::now() >= pending_start_->deadline;
   if (gave_up_waiting) {
-    RCLCPP_ERROR(
-      get_logger(),
-      "Robot still not ready after %.0fs, giving up on '%s'. Check that '%s' is active "
-      "(ros2 control list_controllers) and, for a Nav2 algorithm, that Nav2 is up",
-      ready_timeout_, pending_start_->algorithm_id.c_str(), required_controller_.c_str());
-    pending_start_.reset();
-    publish_state(RobotState::ERROR);
+    const std::string reason =
+      "Robot still not ready after " + std::to_string(static_cast<int>(ready_timeout_)) +
+      "s, gave up on '" + algorithm_id + "'. Check that '" + required_controller_ +
+      "' is active and, for a Nav2 algorithm, that Nav2 is up";
+    RCLCPP_ERROR(get_logger(), "%s", reason.c_str());
+    answer_pending_start(false, reason);
+    // Not a robot fault, and the caller has the reason: IDLE so the mission can be retried.
+    publish_state(RobotState::IDLE);
     return;
   }
 
@@ -210,11 +215,29 @@ void NodeController::cancel_pending_start()
 {
   if (pending_start_) {
     RCLCPP_INFO(get_logger(), "Mission cancelled before the robot was ready");
-    pending_start_.reset();
+    answer_pending_start(false, "Mission cancelled before the robot was ready");
+    publish_state(RobotState::IDLE);
   }
 }
 
-void NodeController::start_algorithm(const std::string & algorithm_id)
+void NodeController::answer_pending_start(bool success, const std::string & message)
+{
+  const std::shared_ptr<rmw_request_id_t> request_header = pending_start_->request_header;
+  pending_start_.reset();
+  answer_start_mission(request_header, success, message);
+}
+
+void NodeController::answer_start_mission(
+  const std::shared_ptr<rmw_request_id_t> & request_header, bool success,
+  const std::string & message)
+{
+  StartMission::Response response;
+  response.success = success;
+  response.message = message;
+  start_mission_service_->send_response(*request_header, response);
+}
+
+bool NodeController::start_algorithm(const std::string & algorithm_id)
 {
   const Algorithm & algorithm = ALGORITHMS.at(algorithm_id);
   last_algorithm_state_.reset();
@@ -222,13 +245,14 @@ void NodeController::start_algorithm(const std::string & algorithm_id)
   if (!algorithm_process_.start(build_launch_command(algorithm))) {
     RCLCPP_ERROR(get_logger(), "Could not start '%s'", algorithm_id.c_str());
     publish_state(RobotState::ERROR);
-    return;
+    return false;
   }
 
   running_algorithm_ = algorithm;
   RCLCPP_INFO(
     get_logger(), "Started '%s' as pid %d (%s %s)", algorithm_id.c_str(),
     algorithm_process_.pid(), algorithm.package.c_str(), algorithm.launch_file.c_str());
+  return true;
 }
 
 void NodeController::stop_algorithm()

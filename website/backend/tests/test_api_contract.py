@@ -1,3 +1,5 @@
+import threading
+
 import extensions
 from constants.http_status import (
     MISSION_REFUSED_CODE,
@@ -67,13 +69,26 @@ def test_mission_start_refused_answers_409_with_the_reason(client, monkeypatch):
 
 
 def test_mission_start_answers_200_when_one_robot_accepts(client, monkeypatch):
-    monkeypatch.setattr(extensions.robot_client, "_call", lambda service, request: (True, "ok"))
+    monkeypatch.setattr(extensions.robot_client, "_call", lambda service, request, timeout: (True, "ok"))
     response = client.post("/api/mission/start", json={"robots": ["go2", "alpha-01"]})
 
     results = response.get_json()["results"]
     assert response.status_code == 200, response.status_code
     assert results["go2"]["accepted"] is True
     assert results["alpha-01"]["accepted"] is False
+
+
+def test_mission_start_waits_for_every_robot_at_once(client, monkeypatch):
+    both_waiting = threading.Barrier(2, timeout=5)
+
+    def start(robot_id, algorithm_id):
+        both_waiting.wait()
+        return True, "started"
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", start)
+    response = client.post("/api/mission/start", json={"robots": ["go2", "go2_2"]})
+
+    assert response.status_code == 200, response.status_code
 
 
 def test_mission_stop_without_robots_stops_every_known_robot(client, monkeypatch):

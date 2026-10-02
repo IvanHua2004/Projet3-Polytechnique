@@ -1,1 +1,5 @@
-export type TabIcon = 'robot' | 'target' | 'map';
+export enum TabIcon {
+  Robot = 'robot',
+  Target = 'target',
+  Map = 'map',
+}

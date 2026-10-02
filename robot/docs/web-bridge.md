@@ -84,19 +84,22 @@ comma separated).
 
 | Call | Answer |
 |---|---|
-| start, all fine | `success: true`, "Mission 'frontier_exploration' accepted" |
+| start, all fine | `success: true`, "Mission 'frontier_exploration' started", once launched |
+| start, robot never ready (60 s) | `success: false`, saying what to check |
+| start, then stop before it launched | `success: false`, "Mission cancelled before the robot was ready" |
 | start, unknown algorithm | `success: false`, with the ids it knows |
 | start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
 | start, mission already running | `success: false` |
 | stop | always `success: true`, saying whether a mission was running |
 
-Accepted is not started. The dashboard's button works from the first second,
-but the robot's legs have no controller until `joint_group_effort_controller`
-is spawned, and a gait nothing executes throws the robot over once it catches
-up. So an accepted mission is held until that controller is active, and, for
-an algorithm that uses Nav2, until Nav2's `navigate_to_pose` server is up, then
-launched. The dashboard learns it is moving from `/robot_state`, not from the
-answer.
+`start_mission` answers only once the mission is launched. The robot's legs
+have no controller until `joint_group_effort_controller` is spawned, and a gait
+nothing executes throws the robot over once it catches up. So a mission is held
+until that controller is active and, for an algorithm that uses Nav2, until
+Nav2's `navigate_to_pose` server is up. While it waits, `robot_state` says
+`STARTING`. After `ready_timeout` (60 s) it gives up, answers with the reason
+and goes back to `IDLE`. rosbridge's `default_call_service_timeout` is raised
+to 70 s in `sim.launch.py` so the call survives that wait.
 
 ## Adding an algorithm
 

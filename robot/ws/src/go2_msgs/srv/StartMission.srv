@@ -4,5 +4,6 @@ string robot_id
 # for example "frontier_exploration". Empty means the controller's default.
 string algorithm_id
 ---
+# Answered once the algorithm is launched, or once that failed or was cancelled.
 bool success
 string message

@@ -37,18 +37,20 @@ private:
   using Twist = geometry_msgs::msg::Twist;
   using Clock = std::chrono::steady_clock;
 
+  // start_mission's answer is held until the algorithm is launched.
   struct PendingStart
   {
     std::string algorithm_id;
     Clock::time_point deadline;
+    std::shared_ptr<rmw_request_id_t> request_header;
   };
 
   void declare_parameters();
   void create_ros_interfaces();
 
   void handle_start_mission(
-    const std::shared_ptr<StartMission::Request> request,
-    std::shared_ptr<StartMission::Response> response);
+    const std::shared_ptr<rmw_request_id_t> request_header,
+    const std::shared_ptr<StartMission::Request> request);
   void handle_stop_mission(
     const std::shared_ptr<StopMission::Request> request,
     std::shared_ptr<StopMission::Response> response);
@@ -60,8 +62,12 @@ private:
   bool is_required_controller_active(
     const std::vector<controller_manager_msgs::msg::ControllerState> & controllers) const;
   void cancel_pending_start();
+  void answer_pending_start(bool success, const std::string & message);
+  void answer_start_mission(
+    const std::shared_ptr<rmw_request_id_t> & request_header, bool success,
+    const std::string & message);
 
-  void start_algorithm(const std::string & algorithm_id);
+  bool start_algorithm(const std::string & algorithm_id);
   void stop_algorithm();
   void watch_algorithm();
   void relay_algorithm_state(const RobotState & message);

@@ -7,6 +7,7 @@ from robot_client import RobotClient
 
 IDLE_MESSAGE = {"state": 0, "battery_percent": 80.0}
 EXPLORING_MESSAGE = {"state": 1, "battery_percent": 79.0}
+STARTING_MESSAGE = {"state": 5, "battery_percent": 80.0}
 
 
 @pytest.fixture
@@ -61,3 +62,7 @@ def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
     client.mark_silent_robots_offline()
 
     assert client.record_state("go2", IDLE_MESSAGE) == RobotState.IDLE
+
+
+def test_a_pending_mission_start_is_reported_as_starting(client, clock):
+    assert client.record_state("go2", STARTING_MESSAGE) == RobotState.STARTING

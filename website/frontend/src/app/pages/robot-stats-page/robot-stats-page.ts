@@ -1,9 +1,11 @@
-import { Component, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
 import { ApiEndpoint } from '@app/constants/const/api.const';
+import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
@@ -25,8 +27,13 @@ export class RobotStatsPage {
 
   private readonly robotSocket = inject(RobotSocketService);
 
-  protected readonly missionActive = signal(false);
+  // Covers the start request; afterwards the robots' states say whether a mission is on.
+  private readonly startRequested = signal(false);
+  protected readonly missionRunning = computed(
+    () => this.startRequested() || this.robotData.missionInProgress(),
+  );
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
+  protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
 
   protected readonly missionActionStatus = MissionActionStatus;
@@ -58,18 +65,28 @@ export class RobotStatsPage {
   }
 
   protected startMission(): void {
-    if (this.selectedCount() === 0) {
+    if (this.selectedCount() === 0 || this.missionRunning()) {
       return;
     }
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
     this.missionData.addMission(this.selectedNames());
     this.robotData.clearSelection();
-    this.missionActive.set(true);
+    this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Moving),
-      error: () => this.actionStatus.set(MissionActionStatus.Error),
+      next: () => {
+        this.startRequested.set(false);
+        this.actionStatus.set(MissionActionStatus.Moving);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.startRequested.set(false);
+        // A stop during start makes the start fail on purpose.
+        if (this.actionStatus() === MissionActionStatus.Starting) {
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        }
+      },
     });
   }
 
@@ -77,12 +94,22 @@ export class RobotStatsPage {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.missionRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.actionStatus.set(MissionActionStatus.Stopped);
-        this.missionActive.set(false);
+      next: () => this.actionStatus.set(MissionActionStatus.Stopped),
+      error: () => {
+        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+        this.actionStatus.set(MissionActionStatus.Error);
       },
-      error: () => this.actionStatus.set(MissionActionStatus.Error),
     });
+  }
+
+  private refusalReason(error: HttpErrorResponse): string {
+    const results: Record<string, MissionCommandResult> | undefined = error.error?.results;
+    if (!results) {
+      return BACKEND_UNREACHABLE_MESSAGE;
+    }
+    return Object.entries(results)
+      .map(([robotId, result]) => `${robotId}: ${result.message}`)
+      .join(' ; ');
   }
 
   protected identifyRobot(event: Event, robot: RobotStat): void {

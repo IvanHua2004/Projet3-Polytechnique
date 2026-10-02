@@ -4,6 +4,7 @@ import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Online]: 'En ligne',
+  [RobotStatus.Starting]: 'Démarrage de la mission',
   [RobotStatus.Mission]: 'En mission',
   [RobotStatus.Maintenance]: 'Maintenance',
   [RobotStatus.Offline]: 'Hors ligne',
@@ -13,13 +14,17 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
 
 export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStatus.Mission, RobotStatus.Identifying];
 
+// While any robot is in one of these, no robot can be selected.
+export const MISSION_STATUSES: RobotStatus[] = [RobotStatus.Starting, RobotStatus.Mission];
+
 export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
-  ['IDLE', RobotStatus.Online],
-  ['EXPLORING', RobotStatus.Mission],
-  ['IDENTIFYING', RobotStatus.Online],
-  ['RETURNING', RobotStatus.Mission],
-  ['ERROR', RobotStatus.Maintenance],
-  ['OFFLINE', RobotStatus.Offline],
+  [ContractState.Idle, RobotStatus.Online],
+  [ContractState.Starting, RobotStatus.Starting],
+  [ContractState.Exploring, RobotStatus.Mission],
+  [ContractState.Identifying, RobotStatus.Online],
+  [ContractState.Returning, RobotStatus.Mission],
+  [ContractState.Error, RobotStatus.Maintenance],
+  [ContractState.Offline, RobotStatus.Offline],
 ]);
 
 // The backend does not report positions yet, so every robot sits at the centre of the map.

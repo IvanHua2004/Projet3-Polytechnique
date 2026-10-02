@@ -1,7 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiEndpoint } from '@app/constants/const/api.const';
-import { DEFAULT_POSITION, SELECTABLE_STATUSES, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import {
+  DEFAULT_POSITION,
+  MISSION_STATUSES,
+  SELECTABLE_STATUSES,
+  STATUS_FOR_STATE,
+} from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotSummary } from '@app/constants/interfaces/robot-summary.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
@@ -25,6 +30,10 @@ export class RobotDataService {
 
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
+  readonly missionInProgress = computed(() =>
+    this.robots().some((robot) => MISSION_STATUSES.includes(robot.status)),
+  );
+
   constructor() {
     this.http.get<{ robots: RobotSummary[] }>(`${environment.apiUrl}${ApiEndpoint.Robots}`).subscribe({
       next: ({ robots }) => this.robots.set(robots.map((robot) => this.toRobotStat(robot))),
@@ -43,7 +52,7 @@ export class RobotDataService {
   }
 
   isSelectable(robot: RobotStat): boolean {
-    return SELECTABLE_STATUSES.includes(robot.status);
+    return !this.missionInProgress() && SELECTABLE_STATUSES.includes(robot.status);
   }
 
   isSelected(id: string): boolean {

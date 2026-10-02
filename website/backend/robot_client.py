@@ -13,6 +13,7 @@ from constants.server import (
     OFFLINE_TIMEOUT_SEC,
     RECONNECT_MAX_DELAY_SEC,
     SERVICE_TIMEOUT_SEC,
+    START_SERVICE_TIMEOUT_SEC,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,10 +98,11 @@ class RobotClient:
 
     def start_mission(self, robot_id, algorithm_id):
         return self._call(self._robot(robot_id).start,
-                          {"robot_id": robot_id, "algorithm_id": algorithm_id})
+                          {"robot_id": robot_id, "algorithm_id": algorithm_id},
+                          START_SERVICE_TIMEOUT_SEC)
 
     def stop_mission(self, robot_id):
-        return self._call(self._robot(robot_id).stop, {"robot_id": robot_id})
+        return self._call(self._robot(robot_id).stop, {"robot_id": robot_id}, SERVICE_TIMEOUT_SEC)
 
     def _interface(self, robot_id):
         return _RobotInterface(
@@ -117,11 +119,11 @@ class RobotClient:
             raise UnknownRobot(f"Unknown robot '{robot_id}'. Known: {self.robot_ids}")
         return self._robots[robot_id]
 
-    def _call(self, service, request):
+    def _call(self, service, request, timeout):
         if not self._ros.is_connected:
             raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
         try:
-            response = service.call(roslibpy.ServiceRequest(request), timeout=SERVICE_TIMEOUT_SEC)
+            response = service.call(roslibpy.ServiceRequest(request), timeout=timeout)
         except Exception as error:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
         return response["success"], response["message"]

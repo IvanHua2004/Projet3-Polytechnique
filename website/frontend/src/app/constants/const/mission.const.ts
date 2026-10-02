@@ -10,6 +10,8 @@ export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
 
 export const MISSION_ID_LENGTH = 4;
 
+export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';
+
 export const INITIAL_MISSIONS: Mission[] = [
   { id: '0001', name: 'Patrol Zone A - Secteur Nord', robots: ['Alpha-01'], status: MissionStatus.InProgress, progress: 72 },
   { id: '0002', name: 'Transport colis B3 → Dock 7', robots: ['Beta-02'], status: MissionStatus.InProgress, progress: 45 },

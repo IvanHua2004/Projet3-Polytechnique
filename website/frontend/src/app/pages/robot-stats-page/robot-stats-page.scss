@@ -47,6 +47,7 @@
 }
 
 .robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
+.robot-card.status-starting,
 .robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
 .robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
@@ -105,6 +106,7 @@
 }
 
 .status-online .dot { background: var(--green); }
+.status-starting .dot { background: var(--blue); }
 .status-mission .dot { background: var(--blue); }
 .status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
@@ -136,6 +138,7 @@
 }
 
 .status-online .battery-value { color: var(--green); }
+.status-starting .battery-value { color: var(--blue); }
 .status-mission .battery-value { color: var(--blue); }
 .status-maintenance .battery-value { color: var(--amber); }
 
@@ -152,6 +155,7 @@
 }
 
 .status-online .battery-fill { background: var(--green); }
+.status-starting .battery-fill { background: var(--blue); }
 .status-mission .battery-fill { background: var(--blue); }
 .status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }

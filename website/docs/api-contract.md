@@ -27,6 +27,7 @@ the frontend receives.
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
+| `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
 | — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
@@ -176,12 +177,15 @@ robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them 
 |---|---|---|
 | at least one accepted | `200` | `{ status: "moving" \| "stopped", robots, algorithmId, results }` |
 | none accepted (unknown robot, unknown algorithm, mission already running) | `409` | `{ status: "error", robots, results }` |
-| none reachable, or none answered in 5 s | `503` | `{ status: "error", robots, results }` |
+| none reachable, or none answered in time (75 s for start, 5 s for stop) | `503` | `{ status: "error", robots, results }` |
 
 `algorithmId` is only in the start route's body.
 
-`200` means accepted, not moving: the robot holds a mission until its joint
-controller is active. The dashboard learns it is moving from `state_update`.
+`200` on start means launched: the robot answers only once its joint controller
+(and Nav2, if the algorithm uses it) is ready and the algorithm is running, up to
+60 s. Meanwhile it reports `STARTING`, and the dashboard locks robot selection
+and offers only "Terminer la mission". A stop during that wait cancels the start,
+which then answers `409`.
 
 `algorithmId` names which algorithm the robot launches. It is not in the target
 contract above because the dashboard does not choose one yet; the backend sets

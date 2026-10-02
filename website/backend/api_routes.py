@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
 
@@ -112,17 +113,22 @@ def battery_threshold():
 
 def _send_to_robots(command):
     robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
-    results = {}
-    unavailable = 0
-    for robot_id in robot_ids:
+
+    def send(robot_id):
         try:
-            accepted, message = command(robot_id)
+            return (*command(robot_id), False)
         except UnknownRobot as error:
-            accepted, message = False, str(error)
+            return False, str(error), False
         except RobotUnavailable as error:
-            accepted, message = False, str(error)
-            unavailable += 1
-        results[robot_id] = {"accepted": accepted, "message": message}
+            return False, str(error), True
+
+    # In parallel: each start can block up to a minute while its robot gets ready.
+    with ThreadPoolExecutor(max_workers=len(robot_ids)) as executor:
+        answers = dict(zip(robot_ids, executor.map(send, robot_ids)))
+
+    results = {robot_id: {"accepted": accepted, "message": message}
+               for robot_id, (accepted, message, _) in answers.items()}
+    unavailable = sum(1 for _, _, was_unavailable in answers.values() if was_unavailable)
 
     if any(result["accepted"] for result in results.values()):
         status_code = OK_CODE
