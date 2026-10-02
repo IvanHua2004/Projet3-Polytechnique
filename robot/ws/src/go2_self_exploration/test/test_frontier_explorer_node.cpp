@@ -1,0 +1,120 @@
+// Copyright 2026 INF3995-102
+#include <gtest/gtest.h>
+
+#include <memory>
+
+#include <rclcpp/rclcpp.hpp>
+
+#define private public
+#define FRONTIER_EXPLORER_NODE_NO_MAIN
+#include "../src/frontier_explorer_node.cpp"
+#undef FRONTIER_EXPLORER_NODE_NO_MAIN
+#undef private
+
+using go2_msgs::msg::RobotState;
+using go2_msgs::srv::StartExploration;
+using go2_msgs::srv::StopExploration;
+using go2_self_exploration::FrontierExplorerNode;
+
+class FrontierExplorerNodeTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite()
+  {
+    if (!rclcpp::ok()) {
+      rclcpp::init(0, nullptr);
+    }
+  }
+
+  static void TearDownTestSuite()
+  {
+    if (rclcpp::ok()) {
+      rclcpp::shutdown();
+    }
+  }
+
+  void SetUp() override
+  {
+    node = std::make_shared<FrontierExplorerNode>();
+  }
+
+  std::shared_ptr<FrontierExplorerNode> node;
+};
+
+TEST_F(FrontierExplorerNodeTest, StartsInactive)
+{
+  EXPECT_FALSE(node->exploration_active_);
+  EXPECT_FALSE(node->exploration_finished_);
+  EXPECT_EQ(node->current_state_, RobotState::IDLE);
+}
+
+TEST_F(FrontierExplorerNodeTest, StartsOnlyThroughStartService)
+{
+  auto request = std::make_shared<StartExploration::Request>();
+  auto response = std::make_shared<StartExploration::Response>();
+
+  node->startExploration(request, response);
+
+  EXPECT_TRUE(response->success);
+  EXPECT_TRUE(node->exploration_active_);
+  EXPECT_EQ(node->current_state_, RobotState::EXPLORING);
+}
+
+TEST_F(FrontierExplorerNodeTest, RejectsSecondStart)
+{
+  auto request = std::make_shared<StartExploration::Request>();
+  auto first_response = std::make_shared<StartExploration::Response>();
+  auto second_response = std::make_shared<StartExploration::Response>();
+
+  node->startExploration(request, first_response);
+  node->startExploration(request, second_response);
+
+  EXPECT_TRUE(first_response->success);
+  EXPECT_FALSE(second_response->success);
+  EXPECT_TRUE(node->exploration_active_);
+}
+
+TEST_F(FrontierExplorerNodeTest, StopReturnsToIdle)
+{
+  auto start_request = std::make_shared<StartExploration::Request>();
+  auto start_response = std::make_shared<StartExploration::Response>();
+  node->startExploration(start_request, start_response);
+
+  auto stop_request = std::make_shared<StopExploration::Request>();
+  auto stop_response = std::make_shared<StopExploration::Response>();
+  node->stopExploration(stop_request, stop_response);
+
+  EXPECT_TRUE(stop_response->success);
+  EXPECT_FALSE(node->exploration_active_);
+  EXPECT_EQ(node->current_state_, RobotState::IDLE);
+}
+
+TEST_F(FrontierExplorerNodeTest, CanRestartAfterStopping)
+{
+  auto request = std::make_shared<StartExploration::Request>();
+  auto first_response = std::make_shared<StartExploration::Response>();
+  node->startExploration(request, first_response);
+
+  auto stop_request = std::make_shared<StopExploration::Request>();
+  auto stop_response = std::make_shared<StopExploration::Response>();
+  node->stopExploration(stop_request, stop_response);
+
+  auto second_response = std::make_shared<StartExploration::Response>();
+  node->startExploration(request, second_response);
+
+  EXPECT_TRUE(second_response->success);
+  EXPECT_TRUE(node->exploration_active_);
+  EXPECT_EQ(node->current_state_, RobotState::EXPLORING);
+}
+
+TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
+{
+  auto start_request = std::make_shared<StartExploration::Request>();
+  start_request->robot_id = "another_robot";
+  auto start_response = std::make_shared<StartExploration::Response>();
+
+  node->startExploration(start_request, start_response);
+
+  EXPECT_FALSE(start_response->success);
+  EXPECT_FALSE(node->exploration_active_);
+}

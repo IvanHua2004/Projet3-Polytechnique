@@ -275,6 +275,7 @@ void FrontierExplorerNode::resultCallback(
 
 }  // namespace go2_self_exploration
 
+#ifndef FRONTIER_EXPLORER_NODE_NO_MAIN
 int main(int argc, char ** argv)
 {
   constexpr auto SPIN_PERIOD = std::chrono::milliseconds(100);
@@ -293,3 +294,4 @@ int main(int argc, char ** argv)
   rclcpp::shutdown();
   return 0;
 }
+#endif
