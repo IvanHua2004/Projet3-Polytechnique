@@ -5,11 +5,10 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-#define private public
-#define FRONTIER_EXPLORER_NODE_NO_MAIN
-#include "../src/frontier_explorer_node.cpp"
-#undef FRONTIER_EXPLORER_NODE_NO_MAIN
-#undef private
+#include "go2_msgs/msg/exploration_status.hpp"
+#include "go2_msgs/srv/start_exploration.hpp"
+#include "go2_msgs/srv/stop_exploration.hpp"
+#include "go2_self_exploration/frontier_explorer_node.hpp"
 
 using go2_msgs::msg::ExplorationStatus;
 using go2_msgs::srv::StartExploration;
@@ -35,7 +34,9 @@ protected:
 
   void SetUp() override
   {
-    node = std::make_shared<FrontierExplorerNode>();
+    rclcpp::NodeOptions options;
+    options.arguments({"--ros-args", "-r", "__ns:=/test_frontier_explorer_node"});
+    node = std::make_shared<FrontierExplorerNode>(options);
   }
 
   void TearDown() override

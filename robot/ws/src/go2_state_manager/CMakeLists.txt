@@ -11,7 +11,11 @@ find_package(go2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 
-add_executable(state_manager_node src/state_manager_node.cpp)
+add_executable(state_manager_node
+  src/state_manager_node.cpp
+  src/identify_gesture.cpp
+)
+target_include_directories(state_manager_node PRIVATE include)
 ament_target_dependencies(state_manager_node
   action_msgs
   geometry_msgs
@@ -36,14 +40,26 @@ if(BUILD_TESTING)
 
   ament_add_gtest(state_manager_node_test
     test/state_manager_node_test.cpp
+    src/identify_gesture.cpp
   )
   target_compile_features(state_manager_node_test PRIVATE cxx_std_17)
+  target_include_directories(state_manager_node_test PRIVATE include)
   ament_target_dependencies(state_manager_node_test
     action_msgs
     geometry_msgs
     go2_msgs
     nav_msgs
     rclcpp
+  )
+
+  ament_add_gtest(test_identify_gesture
+    test/test_identify_gesture.cpp
+    src/identify_gesture.cpp
+  )
+  target_compile_features(test_identify_gesture PRIVATE cxx_std_17)
+  target_include_directories(test_identify_gesture PRIVATE include)
+  ament_target_dependencies(test_identify_gesture
+    geometry_msgs
   )
 endif()
 

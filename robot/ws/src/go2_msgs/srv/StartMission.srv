@@ -3,5 +3,6 @@ string robot_id
 # Which behavior the state manager should run. Empty selects the default behavior.
 string algorithm_id
 ---
+# Answered once the algorithm is launched, or once that failed or was cancelled.
 bool success
 string message

@@ -1,0 +1,25 @@
+%% Choix parmi trois trajectoires candidates (R.F.14).
+sequenceDiagram
+  actor OP as Opérateur
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant PP as Proposition de trajectoires
+  participant MM as mission_manager
+  participant NAV as Nav2
+
+  OP->>BE: choisit une destination sur la carte
+  BE->>RB: /robotN/propose_paths
+  RB->>PP: ProposePaths (destination)
+  loop trois fois
+    PP->>PP: A* sur le costmap global, chemins déjà trouvés pénalisés
+  end
+  PP-->>RB: trois trajectoires distinctes
+  RB-->>BE: trois trajectoires
+  BE->>OP: affiche les trois trajectoires
+  OP->>BE: clique une trajectoire
+  BE->>RB: /robotN/select_path
+  RB->>MM: SelectPath (identifiant)
+  MM->>PP: récupère la trajectoire choisie
+  MM->>NAV: follow_path
+  MM-)RB: robot_state NAVIGATING
+  Note over OP,MM: l'opérateur donne une destination et un choix, le système produit les trajectoires

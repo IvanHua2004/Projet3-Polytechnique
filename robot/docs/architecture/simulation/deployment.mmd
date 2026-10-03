@@ -1,0 +1,29 @@
+%% Déploiement de la simulation sur le poste de la station.
+flowchart LR
+  subgraph POSTE["Poste de la station au sol, Linux"]
+    direction LR
+    NAV["Navigateur"]
+    WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
+
+    subgraph ROBOT["docker compose robot, réseau hôte<br/>ROS 2 Jazzy, Gazebo Harmonic"]
+      direction TB
+      RB["rosbridge 9090"]
+      AUT["Autonomie<br/>robot1/, robot2/"]
+      SIM["Ponts, CHAMP, ajout d'obstacles<br/>robot1/, robot2/"]
+      GZS["Serveur Gazebo<br/>physique, capteurs"]
+      GZC["Fenêtre Gazebo"]
+    end
+
+    X11["Affichage de l'hôte, X11"]
+    VOL["Dossier ws/ monté<br/>mondes générés"]
+  end
+
+  NAV --> WEB
+  WEB -->|"WebSocket"| RB
+  RB -->|"DDS local"| AUT
+  RB -->|"DDS local"| SIM
+  AUT -->|"DDS local"| SIM
+  SIM -->|"gz-transport<br/>127.0.0.1"| GZS
+  GZC --> GZS
+  GZC --> X11
+  GZS --> VOL

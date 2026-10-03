@@ -100,6 +100,7 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_frontier_explorer_node
           test/test_frontier_explorer_node.cpp
+          src/frontier_explorer_node.cpp
   )
   target_compile_definitions(test_frontier_explorer_node PRIVATE FRONTIER_EXPLORER_NODE_NO_MAIN)
   target_link_libraries(test_frontier_explorer_node

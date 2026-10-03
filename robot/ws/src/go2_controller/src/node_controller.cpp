@@ -20,7 +20,7 @@ NodeController::NodeController()
 
 void NodeController::shutdown()
 {
-  // Mission cancellation belongs to the state manager.
+  // Mission cancellation and state management belong to the state manager.
 }
 
 void NodeController::declare_parameters()
@@ -42,6 +42,7 @@ void NodeController::create_ros_interfaces()
 
   manager_start_client_ = create_client<StartMission>("mission_manager/start");
   manager_stop_client_ = create_client<StopMission>("mission_manager/stop");
+  manager_identify_client_ = create_client<SelfIdentify>("mission_manager/self_identify");
 
   start_mission_service_ = create_service<StartMission>(
     mission_prefix + "start_mission",
@@ -56,6 +57,13 @@ void NodeController::create_ros_interfaces()
       const std::shared_ptr<StopMission::Request> request,
       std::shared_ptr<StopMission::Response> response) {
       handle_stop_mission(request, response);
+    });
+  identify_service_ = create_service<SelfIdentify>(
+    mission_prefix + "identify",
+    [this](
+      const std::shared_ptr<SelfIdentify::Request> request,
+      std::shared_ptr<SelfIdentify::Response> response) {
+      handle_identify(request, response);
     });
 }
 
@@ -72,7 +80,9 @@ void NodeController::handle_start_mission(
     return;
   }
 
-  if (!manager_start_client_->service_is_ready()) {
+  if (!manager_start_client_->service_is_ready() &&
+    !manager_start_client_->wait_for_service(std::chrono::seconds(1)))
+  {
     response->success = false;
     response->message = "Mission manager is unavailable";
     return;
@@ -107,7 +117,9 @@ void NodeController::handle_stop_mission(
     response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
     return;
   }
-  if (!manager_stop_client_->service_is_ready()) {
+  if (!manager_stop_client_->service_is_ready() &&
+    !manager_stop_client_->wait_for_service(std::chrono::seconds(1)))
+  {
     response->success = false;
     response->message = "Mission manager is unavailable";
     return;
@@ -132,6 +144,57 @@ void NodeController::handle_stop_mission(
   response->message = "Stop forwarded to state manager";
 }
 
+void NodeController::handle_identify(
+  const std::shared_ptr<SelfIdentify::Request> request,
+  std::shared_ptr<SelfIdentify::Response> response)
+{
+  if (!request->robot_id.empty() && request->robot_id != robot_id_) {
+    response->success = false;
+    response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+    return;
+  }
+  if (mission_in_progress() || manager_start_pending_ || manager_stop_pending_) {
+    response->success = false;
+    response->message = "A mission is running";
+    return;
+  }
+  if (is_identifying() || manager_identify_pending_) {
+    response->success = false;
+    response->message = "Already identifying";
+    return;
+  }
+  if (manager_state_ == RobotState::ERROR) {
+    response->success = false;
+    response->message = "Robot is in error";
+    return;
+  }
+  if (!manager_identify_client_->service_is_ready() &&
+    !manager_identify_client_->wait_for_service(std::chrono::seconds(1)))
+  {
+    response->success = false;
+    response->message = "Mission manager is unavailable";
+    return;
+  }
+
+  auto manager_request = std::make_shared<SelfIdentify::Request>(*request);
+  manager_request->robot_id = robot_id_;
+  manager_identify_pending_ = true;
+  manager_identify_client_->async_send_request(
+    manager_request,
+    [this](rclcpp::Client<SelfIdentify>::SharedFuture future) {
+      manager_identify_pending_ = false;
+      const auto manager_response = future.get();
+      if (!manager_response->success) {
+        RCLCPP_WARN(
+          get_logger(), "Mission manager rejected identify: %s",
+          manager_response->message.c_str());
+      }
+    });
+
+  response->success = true;
+  response->message = "Identifying";
+}
+
 std::optional<std::string> NodeController::refusal_reason(
   const StartMission::Request & request, const std::string & algorithm_id) const
 {
@@ -142,6 +205,9 @@ std::optional<std::string> NodeController::refusal_reason(
   if (mission_in_progress() || manager_start_pending_ || manager_stop_pending_) {
     return "A mission is already running";
   }
+  if (is_identifying() || manager_identify_pending_) {
+    return "The robot is identifying itself";
+  }
   return std::nullopt;
 }
 
@@ -150,6 +216,8 @@ void NodeController::relay_manager_state(const RobotState & message)
   manager_state_ = message.state;
   if (manager_state_ == RobotState::IDLE || manager_state_ == RobotState::ERROR) {
     manager_start_pending_ = false;
+    manager_stop_pending_ = false;
+    manager_identify_pending_ = false;
   }
   RobotState relayed = message;
   relayed.robot_id = robot_id_;
@@ -158,7 +226,13 @@ void NodeController::relay_manager_state(const RobotState & message)
 
 bool NodeController::mission_in_progress() const
 {
-  return manager_state_ != RobotState::IDLE && manager_state_ != RobotState::ERROR;
+  return manager_state_ != RobotState::IDLE && manager_state_ != RobotState::ERROR &&
+         manager_state_ != RobotState::IDENTIFYING;
+}
+
+bool NodeController::is_identifying() const
+{
+  return manager_state_ == RobotState::IDENTIFYING;
 }
 
 std::string NodeController::namespace_without_slash() const

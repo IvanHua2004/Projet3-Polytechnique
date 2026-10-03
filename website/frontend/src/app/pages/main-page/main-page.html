@@ -13,7 +13,7 @@
         <div class="card-title">
           <span class="icon">
             @switch (tab.icon) {
-              @case ('robot') {
+              @case (tabIcon.Robot) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="4" y="8" width="16" height="12" rx="3" />
                   <line x1="12" y1="8" x2="12" y2="4" />
@@ -23,14 +23,14 @@
                   <line x1="8" y1="18" x2="16" y2="18" />
                 </svg>
               }
-              @case ('target') {
+              @case (tabIcon.Target) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
                   <circle cx="12" cy="12" r="8" />
                   <circle cx="12" cy="12" r="4.5" />
                   <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
                 </svg>
               }
-              @case ('map') {
+              @case (tabIcon.Map) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
                   <polygon points="3,6 9,4 15,6 21,4 21,18 15,20 9,18 3,20" />
                   <line x1="9" y1="4" x2="9" y2="18" />

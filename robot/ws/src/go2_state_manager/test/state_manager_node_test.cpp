@@ -115,8 +115,9 @@ TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
 {
   EXPECT_FALSE(manager->stop_mission());
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::STARTING);
   spin_nodes();
-  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_TRUE(manager->stop_mission());
   spin_nodes();
 
@@ -258,8 +259,41 @@ TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
   ASSERT_NE(manager->identify_timer_, nullptr);
 
-  manager->identify_timer_->execute_callback(nullptr);
+  manager->identify_started_ = manager->get_clock()->now() - rclcpp::Duration::from_seconds(4.0);
+  manager->identify_timer_->execute_callback();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, StopMissionCancelsIdentification)
+{
+  ASSERT_TRUE(manager->self_identify());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
+
+  EXPECT_TRUE(manager->stop_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentifying)
+{
+  auto request = std::make_shared<go2_msgs::srv::SelfIdentify::Request>();
+  auto response = std::make_shared<go2_msgs::srv::SelfIdentify::Response>();
+
+  ASSERT_TRUE(manager->self_identify());
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Already identifying");
+
+  EXPECT_TRUE(manager->stop_mission());
+
+  request->robot_id = "wrong_robot";
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+
+  request->robot_id = "";
+  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Robot is in error");
 }
 
 TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)

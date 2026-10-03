@@ -10,7 +10,7 @@ PORT = 5050
 CORS_ALLOWED_ORIGINS = "*"
 ASYNC_MODE = "eventlet"
 
-LOG_LEVEL = logging.INFO
+LOG_LEVEL = getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO)
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
@@ -43,6 +43,12 @@ ROSBRIDGE_PORT = int(os.environ.get("ROSBRIDGE_PORT", "9090"))
 ROBOT_IDS = os.environ.get("ROBOT_IDS", "go2").split(",")
 
 SERVICE_TIMEOUT_SEC = 5.0
+# Above the robot's ready_timeout (60 s) and rosbridge's call timeout (70 s, sim.launch.py).
+START_SERVICE_TIMEOUT_SEC = 75.0
 CONNECT_TIMEOUT_SEC = 3.0
 # Twisted's default backoff grows to an hour, leaving the dashboard on 503 long after a restart.
 RECONNECT_MAX_DELAY_SEC = 5.0
+
+# node_controller repeats robot_state every second; a robot silent for longer than this is OFFLINE.
+OFFLINE_TIMEOUT_SEC = 3.0
+OFFLINE_CHECK_PERIOD_SEC = 1.0

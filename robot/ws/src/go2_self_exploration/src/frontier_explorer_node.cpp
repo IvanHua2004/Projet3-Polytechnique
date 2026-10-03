@@ -9,7 +9,7 @@ namespace go2_self_exploration
 FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
 : Node("frontier_explorer_node", options),
   tf_buffer_(this->get_clock()),
-  tf_listener_(tf_buffer_, this, false)
+  tf_listener_(tf_buffer_)
 {
   robot_id_ = this->declare_parameter<std::string>("robot_id", "go2");
 
@@ -20,7 +20,7 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   base_frame_ = ns.empty() ? "base_footprint" : ns + "/base_footprint";
 
   map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
-    "map", TOPIC_QUEUE_DEPTH,
+    "/map", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
@@ -185,7 +185,9 @@ void FrontierExplorerNode::purgeExpiredBans()
   banned_goals_.erase(
     std::remove_if(
       banned_goals_.begin(), banned_goals_.end(),
-      [&](const BannedGoal & banned_goal) {return banned_goal.expires_at <= now;}),
+      [&](const BannedGoal & banned_goal) {
+        return banned_goal.expires_at <= now;
+      }),
     banned_goals_.end());
 }
 

@@ -1,1 +1,8 @@
-export type MissionActionStatus = 'idle' | 'starting' | 'moving' | 'stopping' | 'stopped' | 'error';
+export enum MissionActionStatus {
+  Idle = 'idle',
+  Starting = 'starting',
+  Moving = 'moving',
+  Stopping = 'stopping',
+  Stopped = 'stopped',
+  Error = 'error',
+}

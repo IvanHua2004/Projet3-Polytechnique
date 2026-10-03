@@ -40,7 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # rosbridge, the website backend's way into the ROS graph. It exposes topics
 # and services over a WebSocket on port 9090, and the backend reaches it with
-# roslibpy. See robot/README.md under "Web dashboard bridge".
+# roslibpy. See robot/docs/web-bridge.md.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-rosbridge-suite \
  && rm -rf /var/lib/apt/lists/*

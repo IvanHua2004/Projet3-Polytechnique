@@ -1,9 +1,6 @@
 // Copyright 2026 INF3995-102
 #pragma once
 
-#include <tf2_ros/buffer.h>
-#include <tf2_ros/transform_listener.h>
-
 #include <chrono>
 #include <memory>
 #include <string>
@@ -16,15 +13,21 @@
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
 
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
+
+class FrontierExplorerNodeTest;
 
 namespace go2_self_exploration
 {
 class FrontierExplorerNode : public rclcpp::Node
 {
 public:
+  friend class ::FrontierExplorerNodeTest;
+
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 

@@ -1,0 +1,68 @@
+%% Composants de la couche d'autonomie, par couche. Diagramme principal du rapport.
+flowchart TB
+  BE["Station au sol"]
+
+  subgraph AUTONOMIE["Couche d'autonomie, par robot sous robotN/"]
+    direction TB
+    RB["rosbridge<br/>liste blanche"]
+
+    subgraph MISSION["Mission"]
+      direction LR
+      MM["mission_manager"]
+      NC["node_controller"]
+    end
+
+    subgraph COMPORTEMENTS["Comportements"]
+      direction LR
+      EXP["Exploration<br/>par frontières"]
+      SL["straight_line<br/>test"]
+      PP["Proposition de<br/>trajectoires"]
+      OD["Détection<br/>d'objets"]
+    end
+
+    subgraph NAVIGATION["Navigation"]
+      direction LR
+      NAV["Nav2"]
+      SLAM["slam_toolbox"]
+      KF["Filtre de zone"]
+      RP["Positions des<br/>autres robots"]
+    end
+
+    subgraph PERCEPTION["Perception"]
+      direction LR
+      P2L["Nuage vers scan"]
+      EKF["EKF"]
+    end
+  end
+
+  subgraph PLATEFORME["Plateforme, au lancement"]
+    direction LR
+    subgraph SIMU["Simulation"]
+      direction LR
+      SIM["Gazebo, CHAMP"]
+      SPAWN["Ajout<br/>d'obstacles"]
+    end
+    SDK["SDK Unitree<br/>Go2 X"]
+  end
+
+  BE --> RB
+  RB --> MM
+  RB --> OD
+  RB --> SPAWN
+  MM --> NC
+  NC --> COMPORTEMENTS
+  MM --> NAV
+  MM --> KF
+  EXP --> NAV
+  EXP --> SLAM
+  SL --> NAV
+  PP --> NAV
+  NAV --> SLAM
+  NAV --> KF
+  NAV --> RP
+  NAV --> PERCEPTION
+  SLAM --> P2L
+  NAV --> PLATEFORME
+  P2L --> PLATEFORME
+  EKF --> PLATEFORME
+  OD --> PLATEFORME

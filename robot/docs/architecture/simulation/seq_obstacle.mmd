@@ -1,0 +1,24 @@
+%% Ajout d'un obstacle depuis l'interface pendant une mission (R.F.18).
+sequenceDiagram
+  participant OP as Opérateur
+  participant ST as Station au sol
+  participant RB as rosbridge
+  participant OS as Ajout d'obstacles
+  participant GZ as Gazebo
+  participant A as Autonomie
+
+  Note over A: mission en cours
+  OP->>ST: clic sur la carte, forme et taille
+  ST->>RB: /spawn_obstacle, position dans world
+  RB->>OS: requête
+  OS->>OS: dans l'enceinte, à l'écart de chaque robot selon la vérité terrain
+  alt requête valide
+    OS->>GZ: création d'un modèle statique de 1 m de haut
+    GZ-->>OS: modèle créé
+    OS-->>ST: accepté, nom de l'obstacle
+    GZ-)A: obstacle présent au balayage suivant du lidar
+    A->>A: costmap mis à jour, contournement
+  else hors de l'enceinte ou trop près d'un robot
+    OS-->>ST: refusé, avec la raison
+  end
+  Note over OS,A: aucun message direct : l'autonomie ne découvre l'obstacle que par ses capteurs
