@@ -49,7 +49,22 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
 
 bool FrontierExplorerNode::explorationFinished() const
 {
+  return is_exploration_finished();
+}
+
+bool FrontierExplorerNode::is_exploration_finished() const
+{
   return exploration_finished_;
+}
+
+uint8_t FrontierExplorerNode::get_current_status() const
+{
+  return current_status_;
+}
+
+bool FrontierExplorerNode::is_exploration_active() const
+{
+  return exploration_active_;
 }
 
 void FrontierExplorerNode::mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg)

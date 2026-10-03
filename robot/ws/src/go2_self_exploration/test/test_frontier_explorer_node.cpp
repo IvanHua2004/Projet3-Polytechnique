@@ -49,9 +49,9 @@ protected:
 
 TEST_F(FrontierExplorerNodeTest, StartsInactive)
 {
-  EXPECT_FALSE(node->exploration_active_);
-  EXPECT_FALSE(node->exploration_finished_);
-  EXPECT_EQ(node->current_status_, ExplorationStatus::IDLE);
+  EXPECT_FALSE(node->is_exploration_active());
+  EXPECT_FALSE(node->is_exploration_finished());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::IDLE);
 }
 
 TEST_F(FrontierExplorerNodeTest, StartsOnlyThroughStartService)
@@ -62,8 +62,8 @@ TEST_F(FrontierExplorerNodeTest, StartsOnlyThroughStartService)
   node->startExploration(request, response);
 
   EXPECT_TRUE(response->success);
-  EXPECT_TRUE(node->exploration_active_);
-  EXPECT_EQ(node->current_status_, ExplorationStatus::RUNNING);
+  EXPECT_TRUE(node->is_exploration_active());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::RUNNING);
 }
 
 TEST_F(FrontierExplorerNodeTest, RejectsSecondStart)
@@ -77,7 +77,7 @@ TEST_F(FrontierExplorerNodeTest, RejectsSecondStart)
 
   EXPECT_TRUE(first_response->success);
   EXPECT_FALSE(second_response->success);
-  EXPECT_TRUE(node->exploration_active_);
+  EXPECT_TRUE(node->is_exploration_active());
 }
 
 TEST_F(FrontierExplorerNodeTest, StopReturnsToIdle)
@@ -91,8 +91,8 @@ TEST_F(FrontierExplorerNodeTest, StopReturnsToIdle)
   node->stopExploration(stop_request, stop_response);
 
   EXPECT_TRUE(stop_response->success);
-  EXPECT_FALSE(node->exploration_active_);
-  EXPECT_EQ(node->current_status_, ExplorationStatus::CANCELED);
+  EXPECT_FALSE(node->is_exploration_active());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::CANCELED);
 }
 
 TEST_F(FrontierExplorerNodeTest, CanRestartAfterStopping)
@@ -109,8 +109,8 @@ TEST_F(FrontierExplorerNodeTest, CanRestartAfterStopping)
   node->startExploration(request, second_response);
 
   EXPECT_TRUE(second_response->success);
-  EXPECT_TRUE(node->exploration_active_);
-  EXPECT_EQ(node->current_status_, ExplorationStatus::RUNNING);
+  EXPECT_TRUE(node->is_exploration_active());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::RUNNING);
 }
 
 TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
@@ -122,5 +122,5 @@ TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
   node->startExploration(start_request, start_response);
 
   EXPECT_FALSE(start_response->success);
-  EXPECT_FALSE(node->exploration_active_);
+  EXPECT_FALSE(node->is_exploration_active());
 }

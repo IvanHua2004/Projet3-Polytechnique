@@ -34,6 +34,16 @@ public:
   explicit FrontierExplorerNode(
     const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   bool explorationFinished() const;
+  bool is_exploration_finished() const;
+  uint8_t get_current_status() const;
+  bool is_exploration_active() const;
+
+  void startExploration(
+    const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartExploration::Response> response);
+  void stopExploration(
+    const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StopExploration::Response> response);
 
 private:
   struct BannedGoal
@@ -42,8 +52,8 @@ private:
     rclcpp::Time expires_at;
   };
 
-  static constexpr int EMPTY_GOALS_BEFORE_DONE = 5;
-  static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 3;
+  static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
+  static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
   static constexpr std::chrono::seconds STATE_PUBLISH_PERIOD{1};
@@ -76,12 +86,6 @@ private:
   std::vector<BannedGoal> banned_goals_;
 
   void publishCurrentState();
-  void startExploration(
-    const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
-    std::shared_ptr<go2_msgs::srv::StartExploration::Response> response);
-  void stopExploration(
-    const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
-    std::shared_ptr<go2_msgs::srv::StopExploration::Response> response);
   void setStatus(uint8_t status);
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
