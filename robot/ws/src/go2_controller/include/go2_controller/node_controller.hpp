@@ -17,7 +17,8 @@ namespace go2_controller
 class NodeController : public rclcpp::Node
 {
 public:
-  NodeController();
+  explicit NodeController(
+    const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   void shutdown();
 
 private:

@@ -93,7 +93,7 @@ robot:verify:
       && rm -rf build install log
       && colcon build --symlink-install --event-handlers console_direct+
       && source install/setup.bash
-      && colcon test --event-handlers console_direct+ --return-code-on-test-failure
+      && colcon test --executor sequential --event-handlers console_direct+ --return-code-on-test-failure
       && colcon test-result --verbose'
   artifacts:
     when: always

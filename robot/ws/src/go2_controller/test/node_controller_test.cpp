@@ -32,8 +32,14 @@ protected:
 
   void SetUp() override
   {
-    controller = std::make_shared<NodeController>();
-    manager = std::make_shared<rclcpp::Node>("mock_manager");
+    rclcpp::NodeOptions controller_options;
+    controller_options.arguments({"--ros-args", "-r", "__ns:=/test_node_controller"});
+    controller_options.append_parameter_override("robot_id", "go2");
+    controller = std::make_shared<NodeController>(controller_options);
+
+    rclcpp::NodeOptions manager_options;
+    manager_options.arguments({"--ros-args", "-r", "__ns:=/test_node_controller"});
+    manager = std::make_shared<rclcpp::Node>("mock_manager", manager_options);
     start_service = manager->create_service<go2_msgs::srv::StartMission>(
       "mission_manager/start",
       [](const std::shared_ptr<go2_msgs::srv::StartMission::Request>,
@@ -49,6 +55,16 @@ protected:
         response->message = "Mission stopped";
       });
     spin_nodes();
+    ASSERT_TRUE(controller->manager_start_client_->wait_for_service(std::chrono::seconds(5)));
+    ASSERT_TRUE(controller->manager_stop_client_->wait_for_service(std::chrono::seconds(5)));
+  }
+
+  void TearDown() override
+  {
+    start_service.reset();
+    stop_service.reset();
+    manager.reset();
+    controller.reset();
   }
 
   void spin_nodes()

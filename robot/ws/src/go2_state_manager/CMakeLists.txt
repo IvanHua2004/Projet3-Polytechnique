@@ -41,6 +41,7 @@ if(BUILD_TESTING)
   ament_add_gtest(state_manager_node_test
     test/state_manager_node_test.cpp
     src/identify_gesture.cpp
+    TIMEOUT 120
   )
   target_compile_features(state_manager_node_test PRIVATE cxx_std_17)
   target_include_directories(state_manager_node_test PRIVATE include)

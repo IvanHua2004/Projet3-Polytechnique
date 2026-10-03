@@ -44,8 +44,14 @@ protected:
 
   void SetUp() override
   {
-    manager = std::make_shared<StateManager>();
-    exploration_node = std::make_shared<rclcpp::Node>("mock_exploration");
+    rclcpp::NodeOptions manager_options;
+    manager_options.arguments({"--ros-args", "-r", "__ns:=/test_state_manager"});
+    manager_options.append_parameter_override("robot_id", "go2");
+    manager = std::make_shared<StateManager>(manager_options);
+
+    rclcpp::NodeOptions exp_options;
+    exp_options.arguments({"--ros-args", "-r", "__ns:=/test_state_manager"});
+    exploration_node = std::make_shared<rclcpp::Node>("mock_exploration", exp_options);
     start_service = exploration_node->create_service<go2_msgs::srv::StartExploration>(
       "exploration/start",
       [](const std::shared_ptr<go2_msgs::srv::StartExploration::Request>,
@@ -60,10 +66,19 @@ protected:
         response->success = true;
         response->message = "Exploration stopped";
       });
+    spin_nodes();
     ASSERT_TRUE(
-      manager->behavior_clients_.at("frontier_exploration").start->wait_for_service(1s));
+      manager->behavior_clients_.at("frontier_exploration").start->wait_for_service(5s));
     ASSERT_TRUE(
-      manager->behavior_clients_.at("frontier_exploration").stop->wait_for_service(1s));
+      manager->behavior_clients_.at("frontier_exploration").stop->wait_for_service(5s));
+  }
+
+  void TearDown() override
+  {
+    start_service.reset();
+    stop_service.reset();
+    exploration_node.reset();
+    manager.reset();
   }
 
   void spin_nodes()

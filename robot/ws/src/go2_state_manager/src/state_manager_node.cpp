@@ -68,8 +68,8 @@ constexpr auto DEFAULT_BEHAVIOR = "frontier_exploration";
 class StateManager final : public rclcpp::Node
 {
 public:
-  StateManager()
-  : Node("state_manager"),
+  explicit StateManager(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
+  : Node("state_manager", options),
     last_update_(std::chrono::steady_clock::now()),
     last_odom_(this->get_clock()->now())
   {

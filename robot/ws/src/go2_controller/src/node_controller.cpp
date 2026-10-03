@@ -11,8 +11,8 @@ constexpr auto DEFAULT_ALGORITHM = "frontier_exploration";
 
 }  // namespace
 
-NodeController::NodeController()
-: Node("node_controller")
+NodeController::NodeController(const rclcpp::NodeOptions & options)
+: Node("node_controller", options)
 {
   declare_parameters();
   create_ros_interfaces();
@@ -73,7 +73,7 @@ void NodeController::handle_start_mission(
   }
 
   if (!manager_start_client_->service_is_ready() &&
-    !manager_start_client_->wait_for_service(std::chrono::seconds(1)))
+    !manager_start_client_->wait_for_service(std::chrono::seconds(5)))
   {
     response->success = false;
     response->message = "Mission manager is unavailable";
@@ -110,7 +110,7 @@ void NodeController::handle_stop_mission(
     return;
   }
   if (!manager_stop_client_->service_is_ready() &&
-    !manager_stop_client_->wait_for_service(std::chrono::seconds(1)))
+    !manager_stop_client_->wait_for_service(std::chrono::seconds(5)))
   {
     response->success = false;
     response->message = "Mission manager is unavailable";
