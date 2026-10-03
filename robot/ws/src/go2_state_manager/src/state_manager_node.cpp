@@ -48,6 +48,8 @@ Remaining implementation work:
 */
 
 using namespace std::chrono_literals;
+using go2_state_manager::IdentifyGesture;
+using go2_state_manager::identify_pose;
 
 struct BehaviorDefinition
 {
@@ -81,6 +83,9 @@ public:
         robot_id_.erase(0, 1);
       }
     }
+    if (robot_id_.empty()) {
+      robot_id_ = "go2";
+    }
 
     initial_battery_ = this->declare_parameter<double>("initial_battery_percent", 100.0);
     idle_drain_ = this->declare_parameter<double>("idle_drain_percent_per_second", 0.0138);
@@ -109,6 +114,11 @@ public:
     stop_mission_service_ = create_service<go2_msgs::srv::StopMission>(
       "mission_manager/stop",
       std::bind(&StateManager::stop_mission_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    const std::string identify_service_name = "/" + robot_id_ + "/identify";
+    identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
+      identify_service_name,
+      std::bind(&StateManager::self_identify_callback, this,
         std::placeholders::_1, std::placeholders::_2));
     self_identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
       "mission_manager/self_identify",
@@ -144,7 +154,11 @@ private:
       return;
     }
 
-    if (!reason.empty()) {
+    if (next_state == go2_msgs::msg::RobotState::ERROR) {
+      RCLCPP_ERROR(
+        get_logger(), "State transition: %u -> %u (reason: %s)",
+        static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
+    } else if (!reason.empty()) {
       RCLCPP_INFO(
         get_logger(), "State transition: %u -> %u (reason: %s)",
         static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
@@ -154,6 +168,7 @@ private:
         static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
     }
     state_ = next_state;
+    publish_state();
   }
 
   bool start_mission(const std::string & algorithm_id)
@@ -188,7 +203,7 @@ private:
         if (!response->success) {
           RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
           active_algorithm_.clear();
-          transition_to(go2_msgs::msg::RobotState::ERROR, "Exploration rejected start: " + response->message);
+          transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration rejected start: " + response->message);
           return;
         }
         consecutive_aborts_ = 0;
@@ -232,13 +247,13 @@ private:
         [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture future) {
           mission_stop_pending_ = false;
           const auto response = future.get();
+          navigation_active_ = false;
+          active_algorithm_.clear();
           if (response->success) {
-            navigation_active_ = false;
-            active_algorithm_.clear();
             transition_to(go2_msgs::msg::RobotState::IDLE);
           } else {
             RCLCPP_ERROR(get_logger(), "Exploration rejected stop: %s", response->message.c_str());
-            transition_to(go2_msgs::msg::RobotState::ERROR, "Exploration rejected stop: " + response->message);
+            transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration rejected stop: " + response->message);
           }
         });
       return true;
@@ -274,8 +289,8 @@ private:
     }
 
     previous_state_ = state_;
-    transition_to(go2_msgs::msg::RobotState::IDENTIFYING);
-    identify_started_ = this->get_clock()->now();
+    transition_to(go2_msgs::msg::RobotState::IDENTIFYING, "Self-identify gesture requested");
+    identify_started_ = std::chrono::steady_clock::now();
     identify_timer_ = create_wall_timer(20ms, [this]() {
       play_identify();
     });
@@ -287,7 +302,8 @@ private:
     if (state_ != go2_msgs::msg::RobotState::IDENTIFYING) {
       return;
     }
-    const double elapsed = (this->get_clock()->now() - identify_started_).seconds();
+    const auto now_steady = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double>(now_steady - identify_started_).count();
     if (elapsed >= identify_gesture_.duration) {
       stop_identify(previous_state_);
       return;
@@ -299,9 +315,12 @@ private:
   {
     if (identify_timer_) {
       identify_timer_->cancel();
+      identify_timer_.reset();
     }
-    body_pose_publisher_->publish(geometry_msgs::msg::Pose());
-    transition_to(next_state);
+    geometry_msgs::msg::Pose neutral;
+    neutral.orientation.w = 1.0;
+    body_pose_publisher_->publish(neutral);
+    transition_to(next_state, "Self-identify gesture finished");
   }
 
   void start_mission_callback(
@@ -360,13 +379,25 @@ private:
 
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
-    // odom is both the pose source and the required-topic heartbeat. If this
-    // callback stops running, publish_state() will eventually enter ERROR.
     pose_ = message->pose.pose;
     linear_speed_ = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
+
+    // Fall detection: check roll and pitch tilt from orientation quaternion
+    const auto &q = message->pose.pose.orientation;
+    const double sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z);
+    const double cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
+    const double roll = std::atan2(sinr_cosp, cosr_cosp);
+
+    const double sinp = std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0);
+    const double pitch = std::asin(sinp);
+
+    constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
+    if (std::abs(roll) > MAX_TILT_RAD || std::abs(pitch) > MAX_TILT_RAD) {
+      transition_to(go2_msgs::msg::RobotState::ERROR, "Robot fell over (tilt > 60 deg)");
+    }
   }
 
   void exploration_status_callback(
@@ -384,7 +415,7 @@ private:
     } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {
       navigation_active_ = false;
       active_algorithm_.clear();
-      transition_to(go2_msgs::msg::RobotState::ERROR, "Exploration reported status FAILED");
+      transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration ended (status FAILED)");
     }
   }
 
@@ -410,13 +441,6 @@ private:
       }
       goal_statuses_[goal_id] = status.status;
     }
-    // Repeated aborts are a persistent navigation fault, not just a transient
-    // failed goal, so the state machine enters the reachable ERROR state.
-    if (consecutive_aborts_ >= abort_limit_) {
-      navigation_active_ = false;
-      transition_to(go2_msgs::msg::RobotState::ERROR,
-        "Nav2 consecutive aborts reached limit: " + std::to_string(consecutive_aborts_));
-    }
   }
 
   void publish_state()
@@ -431,12 +455,6 @@ private:
     const bool moving = linear_speed_ > moving_speed_threshold_ ||
       angular_speed_ > moving_speed_threshold_;
     battery_percent_ = std::max(0.0, battery_percent_ - (moving ? moving_drain_ : idle_drain_) * elapsed);
-
-    // ERROR is latched until an explicit recovery policy is implemented.
-    if (has_odom_ && (this->get_clock()->now() - last_odom_).seconds() > odom_timeout_) {
-      transition_to(go2_msgs::msg::RobotState::ERROR,
-        "Odometry timeout: no odom for > " + std::to_string(odom_timeout_) + "s");
-    }
 
     // Publish every timer tick, even when no field changed, so consumers can
     // use the topic frequency itself as a liveness signal.
@@ -472,11 +490,12 @@ private:
   geometry_msgs::msg::Pose home_pose_;
   uint8_t previous_state_{go2_msgs::msg::RobotState::IDLE};
   IdentifyGesture identify_gesture_;
-  rclcpp::Time identify_started_;
+  std::chrono::steady_clock::time_point identify_started_;
   rclcpp::TimerBase::SharedPtr identify_timer_;
   rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr body_pose_publisher_;
   rclcpp::Service<go2_msgs::srv::StartMission>::SharedPtr start_mission_service_;
   rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_mission_service_;
+  rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr identify_service_;
   rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;

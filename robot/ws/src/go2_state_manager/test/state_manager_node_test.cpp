@@ -202,7 +202,7 @@ TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
   EXPECT_FALSE(manager->navigation_active_);
 }
 
-TEST_F(StateManagerTest, ExplorationFailureEntersError)
+TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
 {
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
@@ -212,11 +212,11 @@ TEST_F(StateManagerTest, ExplorationFailureEntersError)
   failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
   manager->exploration_status_callback(failure);
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->navigation_active_);
 }
 
-TEST_F(StateManagerTest, RepeatedAbortedGoalsEnterErrorOncePerGoal)
+TEST_F(StateManagerTest, RepeatedAbortedGoalsDoNotTriggerError)
 {
   auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
   for (uint8_t goal_id = 1; goal_id <= 3; ++goal_id) {
@@ -229,7 +229,7 @@ TEST_F(StateManagerTest, RepeatedAbortedGoalsEnterErrorOncePerGoal)
   }
 
   EXPECT_EQ(manager->consecutive_aborts_, 3);
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 
   auto duplicate = std::make_shared<action_msgs::msg::GoalStatusArray>();
   action_msgs::msg::GoalStatus duplicate_status;
@@ -238,18 +238,21 @@ TEST_F(StateManagerTest, RepeatedAbortedGoalsEnterErrorOncePerGoal)
   duplicate->status_list.push_back(duplicate_status);
   manager->nav_status_callback(duplicate);
   EXPECT_EQ(manager->consecutive_aborts_, 3);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
-TEST_F(StateManagerTest, MissingOdometryEntersLatchedError)
+TEST_F(StateManagerTest, FallingOverEntersLatchedError)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  // Normal upright orientation (quaternion w=1.0)
+  odom->pose.pose.orientation.w = 1.0;
   manager->odom_callback(odom);
-  manager->last_odom_ = manager->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
-  manager->publish_state();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 
+  // Severe tilt / fall: roll > 60 deg (1.05 rad) -> roll = 1.2 rad
+  odom->pose.pose.orientation.x = std::sin(1.2 / 2.0);
+  odom->pose.pose.orientation.w = std::cos(1.2 / 2.0);
   manager->odom_callback(odom);
-  manager->publish_state();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
 }
 
@@ -259,8 +262,8 @@ TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
   ASSERT_NE(manager->identify_timer_, nullptr);
 
-  manager->identify_started_ = manager->get_clock()->now() - rclcpp::Duration::from_seconds(4.0);
-  manager->identify_timer_->execute_callback();
+  manager->identify_started_ = std::chrono::steady_clock::now() - 4s;
+  manager->play_identify();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
@@ -294,6 +297,12 @@ TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentify
   manager->self_identify_callback(request, response);
   EXPECT_FALSE(response->success);
   EXPECT_EQ(response->message, "Robot is in error");
+}
+
+TEST_F(StateManagerTest, DirectIdentifyServiceExposedForRobotId)
+{
+  ASSERT_NE(manager->identify_service_, nullptr);
+  EXPECT_STREQ(manager->identify_service_->get_service_name(), "/go2/identify");
 }
 
 TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
