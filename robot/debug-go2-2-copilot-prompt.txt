@@ -1,0 +1,89 @@
+Tu travailles dans le depot du projet INF3995-102, dans le workspace robot ROS 2 Jazzy.
+
+## Objectif
+
+Diagnostique et corrige la cause racine pour laquelle le lancement multi-robot
+fait fonctionner `go2_1`, mais pas `go2_2`, avec :
+
+    ros2 launch go2_bringup exploration.launch.py num_robots:=2
+
+Ne pars pas du principe que le probleme est un ID `go2_1` code en dur. Inspecte
+le code et les changements locaux, trouve une cause prouvee, applique une
+correction chirurgicale et valide-la. Ne remplace ni n'annule les changements
+locaux existants qui ne sont pas les tiens.
+
+## Symptomes observes
+
+- `go2_1` finit par fonctionner et explorer sa carte.
+- `go2_2` reste bloque; le log recurrent est :
+
+      [go2_2.lifecycle_manager_navigation]: Waiting for service controller_server/get_state...
+
+- Dans un lancement precedent, le processus `ros_gz_sim create` pour le robot
+  2 affichait repetitivement :
+
+      Waiting messages on topic [robot_description].
+
+- A un autre moment, les spawners de `go2_2` ont signale qu'ils n'arrivaient
+  pas a appeler `/go2_2/controller_manager/list_controllers`, puis ont termine
+  en erreur. Une verification avait montre `joint_states_controller` actif,
+  mais pas `joint_group_effort_controller`.
+- Dans des inspections ROS CLI effectuees a des moments differents, les
+  resultats etaient incoherents : `robot_description`, `go2_2` et certains
+  noeuds disparaissaient/reapparaissaient. Le redemarrage du daemon ROS CLI a
+  ensuite montre un graphe ou `go2_1` etait complet, tandis que `go2_2` n'avait
+  qu'une partie de Nav2 et de Gazebo. Ne traite pas ces captures comme un etat
+  coherent simultane; determine si elles revelent un processus qui meurt, une
+  course de lancement, un probleme de QoS/discovery ou seulement des
+  observations faites a des instants differents.
+- Les messages `go2_1.controller_server: Passing new path to controller.`
+  montrent que le robot 1 recoit des chemins, mais ne prouvent pas a eux seuls
+  que son mouvement s'arrete ou que `go2_2` lui envoie une commande d'arret.
+- RViz desactive a ameliore certains essais, mais n'a pas rendu `go2_2`
+  operationnel.
+
+## Changements locaux deja presents a examiner
+
+- `robot/ws/src/go2_bringup/launch/exploration.launch.py` genere les IDs dans
+  une boucle, lance chaque robot sous sa namespace, et contient des delais de
+  demarrage (`startup_stagger_sec`, `nav_startup_delay_sec`). La camera RGB y
+  est desactivee par defaut.
+- `robot/ws/src/go2_bringup/launch/robot.launch.py` configure
+  `robot_state_publisher`, les bridges, `ros2_control`, les spawners et le
+  processus `ros_gz_sim create`. Une modification locale recente fait passer
+  l'URDF a `create` par `-param robot_description` au lieu de `-topic`.
+- `robot/ws/src/go2_nav/launch/slam.launch.py` adapte les parametres SLAM/Nav2
+  et applique la namespace.
+- D'autres fichiers locaux dans bringup, navigation, exploration et la
+  documentation sont peut-etre modifies. Lis `git status` et les diffs avant
+  de changer quoi que ce soit. Preserve toutes les modifications preexistantes.
+
+## Methode demandee
+
+1. Examine les launches et leur ordre d'execution, en particulier la generation
+   Xacro/URDF, les namespaces des noeuds, le topic ou parametre
+   `robot_description`, l'action Gazebo `create`, `gz_ros2_control`, les
+   controller managers/spawners et l'ordre/delai de lancement Nav2.
+2. Inspecte les fichiers source/configuration pertinents et, si disponibles,
+   les journaux ou traces du depot. Cherche explicitement les noms absolus,
+   remappings, arguments manquants, processus qui s'arretent et erreurs Xacro.
+3. Verifie le graphe attendu pour chaque robot :
+   `/go2_N/robot_state_publisher`, `/go2_N/controller_manager`,
+   `/go2_N/controller_manager/list_controllers`,
+   `/go2_N/controller_server/get_state`, topics capteurs/odom/map et TF partage.
+   Assure-toi que le manager lifecycle gere les bons noms relatifs sous la
+   namespace du robot.
+4. N'ajoute pas de nouveaux delais ou ne modifie pas les valeurs par defaut
+   juste pour masquer une erreur. N'impute pas le probleme a la charge, a la
+   QoS ou a un ID hardcode sans preuve dans le code ou les tests.
+5. Si les outils ROS 2/Gazebo sont disponibles dans cet environnement, execute
+   le plus petit test reproductible et collecte les etats/logs de `go2_1` et
+   `go2_2`. Sinon, indique clairement cette limite, mais execute les validations
+   statiques/tests disponibles et identifie la commande de verification a
+   lancer dans le conteneur.
+6. Applique la correction racine au code et a la documentation directement
+   concernee. Ajoute ou ajuste un test si un test existant peut couvrir la
+   regression. Ne modifie pas le frontend web.
+7. En conclusion, donne la cause prouvee, les fichiers modifies, les validations
+   reussies/echouees et, si le test en simulation n'etait pas possible, les
+   commandes exactes necessaires pour confirmer le correctif.

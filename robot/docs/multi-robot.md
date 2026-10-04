@@ -11,6 +11,17 @@ ros2 launch go2_bringup robot.launch.py namespace:=robot1
 ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.5
 ```
 
+To start the world and several robots with one command, use
+`multi_robot.launch.py`. Set `num_robots` to choose how many to spawn; their
+namespaces and Gazebo model names are `go2_1`, `go2_2`, and so on. Robots start
+2.5 m apart along X by default; `robot_spacing` and the initial position can be
+overridden:
+
+```bash
+ros2 launch go2_bringup multi_robot.launch.py num_robots:=3
+ros2 launch go2_bringup multi_robot.launch.py num_robots:=2 robot_spacing:=3.0
+```
+
 With `namespace:=robot1`, everything the robot owns moves under `/robot1/`:
 topics, the Gazebo topics behind them, TF frames, and the controller manager.
 
@@ -21,15 +32,17 @@ topics, the Gazebo topics behind them, TF frames, and the controller manager.
 | TF frames | `robot1/base_link`, `robot1/odom`, … |
 | Controllers | `/robot1/controller_manager` |
 
-`map`, `/clock`, `/tf` and `/tf_static` stay global on purpose. TF in
-particular: `tf2_ros` publishes on the absolute `/tf`, so a namespace does not
-split it, and one tree with prefixed frames is what we want — Nav2 and RViz can
-then see every robot at once. Two robots produce one tree rooted at `map` with a
-branch each.
+The `map` **frame** stays global on purpose, as do `/clock`, `/tf` and
+`/tf_static`. In autonomous exploration, each SLAM instance publishes its map
+topic inside its robot namespace (for example `/go2_1/map`); the frame in each
+map remains `map`. TF in particular: `tf2_ros` publishes on the absolute
+`/tf`, so a namespace does not split it, and one tree with prefixed frames is
+what we want — Nav2 and RViz can then see every robot at once. Two robots
+produce one tree rooted at `map` with a branch each.
 
 **The default is no namespace**, and that is deliberate: `namespace:=""`
-reproduces the un-namespaced graph exactly, so `slam.launch.py` and
-`nav.launch.py` keep working while `go2_nav` has not been namespaced yet.
+reproduces the un-namespaced graph exactly for single-robot launches. The SLAM
+and exploration launch files also accept per-robot namespaces.
 
 Gazebo refuses two models with the same name. `robot_name` follows the namespace
 unless you set it, so the commands above already give each robot its own.
@@ -148,4 +161,3 @@ do. Frame *names* inside the EKF files cannot be wildcarded, so
 files.
 
 If you add a parameter file, key it with `/**/` from the start.
-

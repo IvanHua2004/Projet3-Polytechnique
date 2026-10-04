@@ -21,20 +21,29 @@ def generate_launch_description():
 
     declare_cloud_topic = DeclareLaunchArgument(
         "cloud_topic",
-        default_value="/velodyne_points/points",
+        default_value="velodyne_points/points",
         description="Input PointCloud2 topic.",
+    )
+
+    declare_namespace = DeclareLaunchArgument(
+        "namespace",
+        default_value="",
+        description="Robot namespace. Empty keeps the default single-robot graph.",
     )
 
     scan_converter = Node(
         package="pointcloud_to_laserscan",
         executable="pointcloud_to_laserscan_node",
         name="pointcloud_to_laserscan",
+        namespace=LaunchConfiguration("namespace"),
         output="screen",
         parameters=[LaunchConfiguration("scan_converter_params_file")],
         remappings=[
             ("cloud_in", LaunchConfiguration("cloud_topic")),
-            ("scan", "/scan"),
+            ("scan", "scan"),
         ],
     )
 
-    return LaunchDescription([declare_params, declare_cloud_topic, scan_converter])
+    return LaunchDescription([
+        declare_params, declare_cloud_topic, declare_namespace, scan_converter
+    ])

@@ -12,9 +12,15 @@ FrontierExplorerNode::FrontierExplorerNode()
   tf_listener_(tf_buffer_)
 {
   robot_id_ = this->declare_parameter<std::string>("robot_id", "go2");
+  robot_frame_ = get_namespace();
+  robot_frame_.erase(0, robot_frame_.find_first_not_of('/'));
+  if (!robot_frame_.empty()) {
+    robot_frame_ += "/";
+  }
+  robot_frame_ += "base_footprint";
 
   map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
-    "/map", TOPIC_QUEUE_DEPTH,
+    "map", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
@@ -132,7 +138,7 @@ bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
 {
   try {
     const auto transform =
-      tf_buffer_.lookupTransform("map", "base_footprint", tf2::TimePointZero);
+      tf_buffer_.lookupTransform("map", robot_frame_, tf2::TimePointZero);
     robot_pose.position.x = transform.transform.translation.x;
     robot_pose.position.y = transform.transform.translation.y;
     robot_pose.position.z = transform.transform.translation.z;

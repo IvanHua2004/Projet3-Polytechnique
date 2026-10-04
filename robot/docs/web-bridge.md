@@ -23,6 +23,10 @@ node_controller --> /go2/robot_state --> rosbridge --> backend --"state_update"-
                                                        roslibpy: subscribed to /go2/robot_state
 ```
 
+This diagram uses the single-robot ID `go2`. With `exploration.launch.py`, the
+same mission interfaces are namespaced per robot (`/go2_1/start_mission`,
+`/go2_2/start_mission`, etc.).
+
 Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
 refused, 503 when rosbridge could not be reached.
@@ -31,13 +35,14 @@ It comes up with the simulation, rosbridge included. The exploration needs a
 map and Nav2 as well, so start the launch file that brings up both:
 
 ```bash
-ros2 launch go2_bringup exploration.launch.py
+ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
-The website has to be running too, in another terminal on the host:
+For the dashboard to list those robots, configure its IDs to match the launch
+count when starting the website:
 
 ```bash
-cd website && docker compose up -d
+cd website && ROBOT_IDS=go2_1,go2_2 docker compose up -d
 ```
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
@@ -70,14 +75,15 @@ ros2 service call /go2/identify      go2_msgs/srv/SelfIdentify "{}"
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
-robot's namespace, or `go2` when it has none. Only this mission interface is
-prefixed that way: `cmd_vel`, `odom` and the algorithm follow the namespace, so
-the default launch keeps them at the root where SLAM and Nav2 expect them.
+robot's namespace, or `go2` when it has none. In `sim.launch.py` without a
+namespace, `cmd_vel`, `odom` and the algorithm stay at the root; in
+`exploration.launch.py`, each of them follows the robot namespace.
 
 | Launch | Mission interface | Driving |
 |---|---|---|
 | `sim.launch.py` | `/go2/start_mission`, `/go2/robot_state` | `/cmd_vel` |
 | `sim.launch.py namespace:=robot1` | `/robot1/start_mission`, `/robot1/robot_state` | `/robot1/cmd_vel` |
+| `exploration.launch.py num_robots:=2` | `/go2_1/start_mission`, `/go2_1/robot_state` (and `go2_2`) | `/go2_1/cmd_vel` (and `go2_2`) |
 
 The backend addresses the robots listed in `ROBOT_IDS`
 (`website/backend/constants/server.py`, or the `ROBOT_IDS` environment variable,
@@ -251,4 +257,3 @@ ros2 topic echo /cmd_vel        # non zero during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
 ros2 topic echo /go2/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
 ```
-

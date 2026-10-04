@@ -190,9 +190,10 @@ def launch_setup(context, *args, **kwargs):
         package="ros_gz_sim",
         executable="create",
         output="screen",
+        parameters=[robot_description],
         arguments=[
             "-name", robot_name,
-            "-topic", "robot_description",
+            "-param", "robot_description",
             "-x", LaunchConfiguration("world_init_x"),
             "-y", LaunchConfiguration("world_init_y"),
             "-z", LaunchConfiguration("world_init_z"),

@@ -1,18 +1,169 @@
 import os
+import tempfile
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    RegisterEventHandler,
+)
 from launch.conditions import IfCondition
+from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, PushROSNamespace, SetRemap
+
+
+def _rewrite_robot_parameters(source_path, destination_path, robot_id):
+    with open(source_path) as source:
+        parameters = yaml.safe_load(source)
+
+    def rewrite(mapping):
+        for key, value in mapping.items():
+            if isinstance(value, dict):
+                rewrite(value)
+            elif key == "target_frame":
+                mapping[key] = f"{robot_id}/base_footprint"
+            elif key in ("base_frame_id", "robot_base_frame"):
+                mapping[key] = f"{robot_id}/base_footprint"
+            elif key == "scan_frame_id":
+                mapping[key] = f"{robot_id}/base_scan"
+            elif key == "base_frame":
+                link = "base_link" if value == "base_link" else "base_footprint"
+                mapping[key] = f"{robot_id}/{link}"
+            elif key in ("odom_frame_id", "odom_frame", "fixed_frame"):
+                mapping[key] = f"{robot_id}/odom"
+            elif key == "global_frame" and value == "odom":
+                mapping[key] = f"{robot_id}/odom"
+            elif key == "odom_topic":
+                mapping[key] = "odom"
+            elif key == "scan_topic":
+                mapping[key] = "scan"
+            elif key == "topic" and value == "/scan":
+                mapping[key] = "scan"
+            elif key == "footprint_topic" and value.startswith("/"):
+                mapping[key] = value.lstrip("/")
+
+    rewrite(parameters)
+    with open(destination_path, "w") as destination:
+        yaml.safe_dump(parameters, destination, sort_keys=False)
+
+
+def launch_setup(context, *args, **kwargs):
+    """Make namespace-specific frame and topic parameters for SLAM and Nav2."""
+    namespace = LaunchConfiguration("namespace").perform(context).strip("/")
+    params_file = LaunchConfiguration("params_file").perform(context)
+    slam_params_file = LaunchConfiguration("slam_params_file").perform(context)
+    scan_converter_params_file_source = os.path.join(
+        get_package_share_directory("go2_nav"),
+        "config",
+        "pointcloud_to_laserscan.yaml",
+    )
+    scan_converter_params_file = scan_converter_params_file_source
+    actions = []
+
+    if namespace:
+        temp_dir = tempfile.TemporaryDirectory(prefix="go2_slam_")
+        params_file = os.path.join(temp_dir.name, "nav2_params.yaml")
+        slam_params_file = os.path.join(temp_dir.name, "slam_params.yaml")
+        scan_converter_params_file = os.path.join(
+            temp_dir.name, "pointcloud_to_laserscan.yaml"
+        )
+        _rewrite_robot_parameters(
+            LaunchConfiguration("params_file").perform(context),
+            params_file,
+            namespace,
+        )
+        _rewrite_robot_parameters(
+            LaunchConfiguration("slam_params_file").perform(context),
+            slam_params_file,
+            namespace,
+        )
+        _rewrite_robot_parameters(
+            scan_converter_params_file_source,
+            scan_converter_params_file,
+            namespace,
+        )
+
+        def cleanup(unused_context):
+            temp_dir.cleanup()
+            return []
+
+        actions.append(
+            RegisterEventHandler(
+                OnShutdown(on_shutdown=[OpaqueFunction(function=cleanup)])
+            )
+        )
+
+    go2_nav = get_package_share_directory("go2_nav")
+    slam_toolbox = get_package_share_directory("slam_toolbox")
+    nav2_bringup = get_package_share_directory("nav2_bringup")
+    slam = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(slam_toolbox, "launch", "online_async_launch.py")
+        ),
+        launch_arguments={
+            "use_sim_time": "true",
+            "slam_params_file": slam_params_file,
+        }.items(),
+    )
+    if namespace:
+        slam = GroupAction(
+            actions=[
+                SetRemap(src="/tf", dst="/tf"),
+                SetRemap(src="/tf_static", dst="/tf_static"),
+                PushROSNamespace(namespace),
+                slam,
+            ]
+        )
+
+    navigation = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(nav2_bringup, "launch", "navigation_launch.py")
+        ),
+        launch_arguments={
+            "namespace": namespace,
+            "use_sim_time": "true",
+            "params_file": params_file,
+        }.items(),
+    )
+    if namespace:
+        navigation = GroupAction(
+            actions=[
+                # Nav2's own /tf -> tf remapping would otherwise move its TF
+                # listener under /<namespace>/tf, away from the shared /tf tree.
+                SetRemap(src="/tf", dst="/tf"),
+                SetRemap(src="/tf_static", dst="/tf_static"),
+                PushROSNamespace(namespace),
+                navigation,
+            ]
+        )
+
+    actions.extend(
+        [
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(go2_nav, "launch", "scan_converter.launch.py")
+                ),
+                launch_arguments={
+                    "namespace": namespace,
+                    "scan_converter_params_file": scan_converter_params_file,
+                }.items(),
+            ),
+            slam,
+            navigation,
+        ]
+    )
+    return actions
 
 
 def generate_launch_description():
     go2_nav = get_package_share_directory("go2_nav")
     nav2_bringup = get_package_share_directory("nav2_bringup")
-    slam_toolbox = get_package_share_directory("slam_toolbox")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -29,35 +180,12 @@ def generate_launch_description():
             default_value=os.path.join(go2_nav, "config", "slam_toolbox.yaml"),
             description="slam_toolbox parameters.",
         ),
+        DeclareLaunchArgument(
+            "namespace",
+            default_value="",
+            description="Robot namespace; frame IDs are prefixed to match it.",
+        ),
     ]
-
-    scan_converter = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(go2_nav, "launch", "scan_converter.launch.py")
-        )
-    )
-
-    mapping = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(slam_toolbox, "launch", "online_async_launch.py")
-        ),
-        launch_arguments={
-            "use_sim_time": "true",
-            "slam_params_file": LaunchConfiguration("slam_params_file"),
-        }.items(),
-    )
-
-    # The navigation servers only, without the map server and AMCL that
-    # bringup_launch.py would also start. slam_toolbox covers both.
-    navigation = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(nav2_bringup, "launch", "navigation_launch.py")
-        ),
-        launch_arguments={
-            "use_sim_time": "true",
-            "params_file": LaunchConfiguration("params_file"),
-        }.items(),
-    )
 
     rviz = Node(
         package="rviz2",
@@ -72,5 +200,5 @@ def generate_launch_description():
     )
 
     return LaunchDescription(
-        declared_arguments + [scan_converter, mapping, navigation, rviz]
+        declared_arguments + [OpaqueFunction(function=launch_setup), rviz]
     )
