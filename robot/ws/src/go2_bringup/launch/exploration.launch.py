@@ -186,7 +186,11 @@ def generate_launch_description():
             description="Delay between spawning a robot and starting its SLAM/Nav2 stack.",
         ),
         DeclareLaunchArgument("world", default_value=default_world),
-        DeclareLaunchArgument("gui", default_value="true"),
+        DeclareLaunchArgument(
+            "gui",
+            default_value="false",
+            description="Run Gazebo headless by default; set true to open its GUI.",
+        ),
         DeclareLaunchArgument("randomize", default_value="false"),
         DeclareLaunchArgument("seed", default_value=""),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),

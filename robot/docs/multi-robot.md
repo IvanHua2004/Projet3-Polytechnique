@@ -22,6 +22,9 @@ ros2 launch go2_bringup multi_robot.launch.py num_robots:=3
 ros2 launch go2_bringup multi_robot.launch.py num_robots:=2 robot_spacing:=3.0
 ```
 
+These multi-robot launches run Gazebo headless by default. Add `gui:=true` when
+a working graphical display is available.
+
 With `namespace:=robot1`, everything the robot owns moves under `/robot1/`:
 topics, the Gazebo topics behind them, TF frames, and the controller manager.
 
@@ -80,9 +83,21 @@ limits from `gait.yaml`, which CHAMP clamps to anyway:
 | `linear.y` | strafe | 0.25 m/s |
 | `angular.z` | turn on the spot | 0.5 rad/s |
 
-Sending each robot its own Nav2 goal would be the real answer, but `go2_nav` is
-not namespaced yet, so `slam.launch.py` and `nav.launch.py` still address a
-single un-namespaced robot.
+`multi_robot.launch.py` only starts the shared world and the namespaced robot
+simulation. It does not start SLAM, Nav2, or mission services. To run autonomous
+missions independently, use `exploration.launch.py`, which starts those stacks
+and a mission controller for each robot:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py num_robots:=2
+ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{}"
+ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission "{}"
+```
+
+Each mission service controls only the robot named in its path. Wait until that
+robot's Nav2 lifecycle nodes and `joint_group_effort_controller` are active
+before starting its mission. See [Autonomous exploration](navigation.md#autonomous-exploration)
+for startup checks and mission control.
 
 ## Checking the isolation is real
 

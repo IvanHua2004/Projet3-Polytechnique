@@ -99,7 +99,11 @@ def generate_launch_description():
             default_value=default_world,
             description="Path to the Gazebo world file.",
         ),
-        DeclareLaunchArgument("gui", default_value="true"),
+        DeclareLaunchArgument(
+            "gui",
+            default_value="false",
+            description="Run Gazebo headless by default; set true to open its GUI.",
+        ),
         DeclareLaunchArgument("randomize", default_value="false"),
         DeclareLaunchArgument("seed", default_value=""),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
