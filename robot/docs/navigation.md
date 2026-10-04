@@ -89,6 +89,24 @@ count:
 ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
+To keep the full terminal output and per-node ROS logs in the workspace instead
+of losing them in the scrolling terminal, run the logging wrapper from `/home/ws`:
+
+```bash
+bash run_exploration.sh num_robots:=2 rviz:=false
+```
+
+It prints a unique directory under `/home/ws/logs/`; `console.log` contains all
+launch and child-process output, while `ros/` contains ROS logger files. The
+directory is on the mounted workspace, so it remains available after the
+container restarts. To find the second robot's Nav2 startup messages, search
+the printed directory:
+
+```bash
+grep -n -E 'go2_2.controller_server|go2_2.lifecycle_manager_navigation' \
+  /home/ws/logs/exploration_*/console.log
+```
+
 To avoid starting several Gazebo robot models and Nav2 stacks at once,
 `exploration.launch.py` staggers robot spawns by 30 seconds and starts each
 robot's SLAM/Nav2 stack 15 seconds after its spawn. Adjust those delays with

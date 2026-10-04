@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Localhost-only DDS discovery that scales past 32 processes.
+
+  ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST makes rmw_fastrtps ignore any XML
+  and, because this host's loopback has no MULTICAST flag, discover peers only
+  by unicast to the ports of participants 0..31. Every ROS process is one
+  participant, so from the 33rd process on, two late processes never see each
+  other: a two-robot exploration launch has ~55, and go2_2's
+  lifecycle_manager waits forever for controller_server/get_state.
+
+  docker-compose.yml sets ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT so this
+  profile applies instead: same loopback-only transport, wider peer range.
+-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>loopback_udp</transport_id>
+      <type>UDPv4</type>
+      <interfaceWhiteList>
+        <address>127.0.0.1</address>
+      </interfaceWhiteList>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>shm</transport_id>
+      <type>SHM</type>
+    </transport_descriptor>
+  </transport_descriptors>
+
+  <participant profile_name="localhost_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>loopback_udp</transport_id>
+        <transport_id>shm</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <builtin>
+        <initialPeersList>
+          <locator>
+            <udpv4>
+              <address>127.0.0.1</address>
+            </udpv4>
+          </locator>
+        </initialPeersList>
+      </builtin>
+      <!-- Participant ids probed on 127.0.0.1. Must exceed the number of
+           ROS processes running at once, CLI daemon and tools included. -->
+      <maxInitialPeersRange>128</maxInitialPeersRange>
+    </rtps>
+  </participant>
+</profiles>

@@ -39,6 +39,7 @@
 | Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /robot2/cmd_vel` while driving robot1 |
 | Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /robot1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
 | Two robots, one sensor stream | A Gazebo topic in the xacro is missing its prefix. `gz topic -l` shows the real names; each robot must have its own |
+| One robot works, the next one hangs on `Waiting for service controller_server/get_state...`, spawners cannot reach `list_controllers`, or `ros2 node list` shows a different partial graph each time | DDS discovery capped at 32 processes. Check `docker compose exec robot env \| grep -E 'DISCOVERY_RANGE\|FASTDDS'` shows `SYSTEM_DEFAULT` and `/etc/fastdds/localhost.xml`. See [A note on ROS discovery](#a-note-on-ros-discovery) |
 | The second robot never spawns | Gazebo refuses a duplicate model name. `robot_name` follows the namespace, so give the two robots different namespaces |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
 | slam_toolbox never produces a map | Check `/scan` is publishing. If empty, the converter is not seeing `/velodyne_points/points` |
@@ -62,6 +63,25 @@ nothing at all, which is the quickest way to confirm it.
 `GZ_IP=127.0.0.1` in `docker-compose.yml` pins discovery to loopback. That is
 correct here because every node runs inside the one container. If you ever split
 nodes across containers or machines, this needs revisiting.
+
+## A note on ROS discovery
+
+Every ROS process is one DDS participant, and a two-robot exploration launch
+runs about 55 of them. With `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`,
+rmw_fastrtps ignores any Fast DDS XML and, since loopback has no `MULTICAST`
+flag, finds peers only by unicast to the ports of participants 0 to 31. From
+the 33rd process on, two late processes never discover each other, although
+both still see the first 32. The first robot's nodes fit under the cap and
+work; the second robot's Nav2 nodes start, but its `lifecycle_manager_navigation`
+never sees `controller_server/get_state`. Depending on timing, a spawner or
+`create` lands past the cap instead. Each `ros2` CLI call and the CLI daemon is
+itself a participant, which is why successive `ros2 node list` calls disagree.
+
+`docker-compose.yml` therefore sets `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`
+and points `FASTDDS_DEFAULT_PROFILES_FILE` at `fastdds_localhost.xml`, which
+keeps traffic on 127.0.0.1 but probes 128 participants. Both are container
+settings, so recreate it: `docker compose up -d`. Stop any running
+`ros2 daemon` inside so it restarts with the new settings.
 
 ## A note on snap Docker and "permission denied"
 
