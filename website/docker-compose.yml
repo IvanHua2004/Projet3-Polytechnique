@@ -20,6 +20,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      ROBOT_IDS: ${ROBOT_IDS:-go2}
+      ROBOT_IDS: ${ROBOT_IDS:-go2_1}
     volumes:
       - ./backend:/app

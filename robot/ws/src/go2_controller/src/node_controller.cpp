@@ -14,7 +14,7 @@ constexpr auto ALGORITHM_WATCH_PERIOD = std::chrono::milliseconds(500);
 // The backend marks a robot OFFLINE after a few missed beats (OFFLINE_TIMEOUT_SEC).
 constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds(1);
 constexpr auto IDENTIFY_PERIOD = std::chrono::milliseconds(20);
-constexpr auto DEFAULT_ROBOT_ID = "go2";
+constexpr auto DEFAULT_ROBOT_ID = "go2_1";
 
 std::string known_algorithm_ids()
 {

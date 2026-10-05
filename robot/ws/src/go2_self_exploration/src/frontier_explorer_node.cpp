@@ -11,7 +11,7 @@ FrontierExplorerNode::FrontierExplorerNode()
   tf_buffer_(this->get_clock()),
   tf_listener_(tf_buffer_)
 {
-  robot_id_ = this->declare_parameter<std::string>("robot_id", "go2");
+  robot_id_ = this->declare_parameter<std::string>("robot_id", "go2_1");
   // Each robot's SLAM owns <namespace>/map, so the pose must be read in that
   // frame, the one the map it explores is expressed in.
   std::string frame_prefix = get_namespace();

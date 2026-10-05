@@ -13,7 +13,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 # The robot's rosbridge; the default is this machine (see extra_hosts in docker-compose.yml).
 ROSBRIDGE_HOST = os.environ.get("ROSBRIDGE_HOST", "host.docker.internal")
 ROSBRIDGE_PORT = int(os.environ.get("ROSBRIDGE_PORT", "9090"))
-ROBOT_IDS = os.environ.get("ROBOT_IDS", "go2").split(",")
+ROBOT_IDS = os.environ.get("ROBOT_IDS", "go2_1").split(",")
 
 SERVICE_TIMEOUT_SEC = 5.0
 # Above the robot's ready_timeout (60 s) and rosbridge's call timeout (70 s, sim.launch.py).

@@ -7,7 +7,7 @@ through **roslibpy**.
 
 ```
 dashboard --POST /api/mission/start--> backend :5050
-                                          |  roslibpy: call /go2/start_mission
+                                          |  roslibpy: call /go2_1/start_mission
                                           v  (go2_msgs/srv/StartMission)
                                   rosbridge :9090
                                           |
@@ -19,13 +19,14 @@ dashboard --POST /api/mission/start--> backend :5050
                                      v         |
                          frontier_explorer_node --goals--> Nav2 --> /cmd_vel
 
-node_controller --> /go2/robot_state --> rosbridge --> backend --"state_update"--> dashboard
-                                                       roslibpy: subscribed to /go2/robot_state
+node_controller --> /go2_1/robot_state --> rosbridge --> backend --"state_update"--> dashboard
+                                                       roslibpy: subscribed to /go2_1/robot_state
 ```
 
-This diagram uses the single-robot ID `go2`. With `exploration.launch.py`, the
-same mission interfaces are namespaced per robot (`/go2_1/start_mission`,
-`/go2_2/start_mission`, etc.).
+A single robot is always `go2_1`, whichever launch started it, and that is the
+backend's default `ROBOT_IDS`. With `exploration.launch.py num_robots:=2` the
+second robot gets the same interfaces under `go2_2` (`/go2_2/start_mission`,
+etc.); add it to `ROBOT_IDS` to address it from the backend.
 
 Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
@@ -68,20 +69,21 @@ ros2 launch go2_bringup sim.launch.py web_bridge:=false
 which is the quickest way to tell a robot problem from a backend one:
 
 ```bash
-ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
-ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
-ros2 service call /go2/identify      go2_msgs/srv/SelfIdentify "{}"
+ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
+ros2 service call /go2_1/stop_mission  go2_msgs/srv/StopMission  "{}"
+ros2 service call /go2_1/identify      go2_msgs/srv/SelfIdentify "{}"
 ```
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
-robot's namespace, or `go2` when it has none. In `sim.launch.py` without a
+robot's namespace, or `go2_1` when it has none, so a single robot has the same
+ID with or without a namespace. In `sim.launch.py` without a
 namespace, `cmd_vel`, `odom` and the algorithm stay at the root; in
 `exploration.launch.py`, each of them follows the robot namespace.
 
 | Launch | Mission interface | Driving |
 |---|---|---|
-| `sim.launch.py` | `/go2/start_mission`, `/go2/robot_state` | `/cmd_vel` |
+| `sim.launch.py` | `/go2_1/start_mission`, `/go2_1/robot_state` | `/cmd_vel` |
 | `sim.launch.py namespace:=go2_1` | `/go2_1/start_mission`, `/go2_1/robot_state` | `/go2_1/cmd_vel` |
 | `exploration.launch.py num_robots:=2` | `/go2_1/start_mission`, `/go2_1/robot_state` (and `go2_2`) | `/go2_1/cmd_vel` (and `go2_2`) |
 
@@ -245,7 +247,7 @@ Work down the chain:
 ros2 node list | grep -E "rosbridge|node_controller"
 
 # 2. does the robot answer on its own, with no website involved?
-ros2 service call /go2/stop_mission go2_msgs/srv/StopMission "{}"
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
 
 # 3. did the backend reach rosbridge? Look for "Connected to the robot's
 #    rosbridge". A 503 from the dashboard means it did not.
@@ -255,5 +257,5 @@ docker logs -f website-backend-1
 ros2 action list                # /navigate_to_pose must be there
 ros2 topic echo /cmd_vel        # non zero during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
-ros2 topic echo /go2/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
+ros2 topic echo /go2_1/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
 ```

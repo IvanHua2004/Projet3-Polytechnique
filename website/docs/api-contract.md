@@ -51,12 +51,12 @@ the frontend receives.
 
 ```jsonc
 // GET robots: battery is null until the robot's first robot_state message
-// → 200 { "robots": [{ "id": "go2", "state": "IDLE", "battery": 87.5 }] }
+// → 200 { "robots": [{ "id": "go2_1", "state": "IDLE", "battery": 87.5 }] }
 
 // POST identify: 200 accepted, 409 refused (unknown robot, mission running,
 // already identifying), 503 robot unreachable. The robot_state that follows
 // says IDENTIFYING for the length of the gesture, then IDLE.
-// → 200 { "id": "go2", "accepted": true, "message": "Identifying" }
+// → 200 { "id": "go2_1", "accepted": true, "message": "Identifying" }
 
 // POST goto
 { "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
