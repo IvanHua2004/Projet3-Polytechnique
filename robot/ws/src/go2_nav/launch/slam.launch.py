@@ -18,7 +18,7 @@ from launch_ros.actions import Node, PushROSNamespace, SetRemap
 import yaml
 
 
-def _rewrite_robot_parameters(source_path, destination_path, robot_id):
+def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
     with open(source_path) as source:
         parameters = yaml.safe_load(source)
 
@@ -41,10 +41,10 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id):
                 mapping[key] = f"{robot_id}/{value}"
             elif key == "odom_topic":
                 mapping[key] = "odom"
-            elif key == "scan_topic":
-                mapping[key] = "scan"
-            elif key == "topic" and value == "/scan":
-                mapping[key] = "scan"
+            elif key == "scan_topic" or (key == "topic" and value in ("/scan", "scan")):
+                # Absolute: a costmap would resolve a relative topic under its
+                # own namespace, /<robot>/local_costmap/, where nothing publishes.
+                mapping[key] = f"/{robot_id}/{scan}"
             elif key == "footprint_topic" and value.startswith("/"):
                 mapping[key] = value.lstrip("/")
 
@@ -76,18 +76,22 @@ def launch_setup(context, *args, **kwargs):
     scan_converter_params_file = os.path.join(
         go2_nav, "config", "pointcloud_to_laserscan.yaml"
     )
+    other_robots = LaunchConfiguration("other_robots").perform(context)
+    # With other robots, SLAM maps without them, so they leave no obstacle
+    # where they once stood, and Nav2 sees each as a safety disc to keep out of.
+    split_scan = bool(namespace and other_robots)
     actions = []
 
     if namespace:
         temp_dir = tempfile.TemporaryDirectory(prefix="go2_slam_")
         rewritten = []
-        for source, name in (
-            (params_file, "nav2_params.yaml"),
-            (slam_params_file, "slam_params.yaml"),
-            (scan_converter_params_file, "pointcloud_to_laserscan.yaml"),
+        for source, name, scan in (
+            (params_file, "nav2_params.yaml", "scan_nav" if split_scan else "scan"),
+            (slam_params_file, "slam_params.yaml", "scan_slam" if split_scan else "scan"),
+            (scan_converter_params_file, "pointcloud_to_laserscan.yaml", "scan"),
         ):
             destination = os.path.join(temp_dir.name, name)
-            _rewrite_robot_parameters(source, destination, namespace)
+            _rewrite_robot_parameters(source, destination, namespace, scan)
             rewritten.append(destination)
         params_file, slam_params_file, scan_converter_params_file = rewritten
 
@@ -112,8 +116,6 @@ def launch_setup(context, *args, **kwargs):
             "slam_params_file": slam_params_file,
         }.items(),
     )
-    if namespace:
-        slam = _in_namespace(slam, namespace)
 
     navigation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -125,7 +127,17 @@ def launch_setup(context, *args, **kwargs):
             "params_file": params_file,
         }.items(),
     )
+    if split_scan:
+        actions.append(
+            Node(
+                package="go2_nav",
+                executable="robot_scan_filter.py",
+                namespace=namespace,
+                parameters=[{"use_sim_time": True, "other_robots": other_robots}],
+            )
+        )
     if namespace:
+        slam = _in_namespace(slam, namespace)
         navigation = _in_namespace(navigation, namespace)
         # Each SLAM instance starts its own map at its robot's start pose. Put
         # that map where the robot was spawned in the shared map frame, or
@@ -197,6 +209,11 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "other_robots", default_value="",
+            description="Comma separated namespaces of the other robots: "
+                        "hidden from SLAM, shown to Nav2 as a safety disc.",
+        ),
     ]
 
     rviz = Node(
