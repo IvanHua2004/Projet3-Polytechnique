@@ -107,11 +107,11 @@ grep -n -E 'go2_2.controller_server|go2_2.lifecycle_manager_navigation' \
   /home/ws/logs/exploration_*/console.log
 ```
 
-To avoid starting several Gazebo robot models and Nav2 stacks at once,
-`exploration.launch.py` staggers robot spawns by 30 seconds and starts each
-robot's SLAM/Nav2 stack 15 seconds after its spawn. Adjust those delays with
-`startup_stagger_sec` and `nav_startup_delay_sec`. For example, a headless,
-lower-load launch is:
+`exploration.launch.py` spawns every robot at once and starts each robot's
+SLAM/Nav2 stack 15 seconds after its spawn. On a machine that cannot bring
+them all up together, spread the spawns out with `startup_stagger_sec` (seconds
+between consecutive robots); `nav_startup_delay_sec` moves the Nav2 delay. A
+headless, lower-load launch is:
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py num_robots:=2 gui:=false rviz:=false

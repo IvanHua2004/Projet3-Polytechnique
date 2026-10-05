@@ -165,6 +165,7 @@ def generate_launch_description():
         name="node_controller",
         namespace=LaunchConfiguration("namespace"),
         output="screen",
+        parameters=[{"use_sim_time": True}],
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )
 

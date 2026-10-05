@@ -120,7 +120,7 @@ def launch_setup(context, *args, **kwargs):
                 name="node_controller",
                 namespace=robot_id,
                 output="screen",
-                parameters=[{"robot_id": robot_id}],
+                parameters=[{"robot_id": robot_id, "use_sim_time": True}],
                 condition=IfCondition(LaunchConfiguration("web_bridge")),
             )
         )
@@ -180,8 +180,10 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "startup_stagger_sec",
-            default_value="30.0",
-            description="Delay between spawning consecutive robots.",
+            default_value="0.0",
+            description="Delay between spawning consecutive robots. Zero "
+                        "spawns them together; raise it on a machine that "
+                        "cannot bring up every robot at once.",
         ),
         DeclareLaunchArgument(
             "nav_startup_delay_sec",

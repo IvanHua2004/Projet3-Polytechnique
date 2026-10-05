@@ -22,12 +22,13 @@ the frontend receives.
 
 | `go2_msgs` | Value | Meaning |
 |---|---|---|
-| `0` | `IDLE` | Connected, no mission running |
+| `0` | `IDLE` | Ready, no mission running |
 | `1` | `EXPLORING` | Mission in progress |
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
 | `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
+| `6` | `NOT_READY` | Connected, but its leg controller is not active yet (simulation still starting): it can neither identify itself nor walk. Becomes `IDLE` by itself |
 | — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`

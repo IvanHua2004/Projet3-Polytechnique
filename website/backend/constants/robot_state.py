@@ -1,6 +1,7 @@
 from enum import StrEnum
 
 class RobotState(StrEnum):
+    NOT_READY = "NOT_READY"
     IDLE = "IDLE"
     STARTING = "STARTING"
     EXPLORING = "EXPLORING"
@@ -16,4 +17,5 @@ STATE_NAMES = {
     3: RobotState.ERROR,
     4: RobotState.IDENTIFYING,
     5: RobotState.STARTING,
+    6: RobotState.NOT_READY,
 }

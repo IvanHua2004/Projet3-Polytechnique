@@ -166,6 +166,27 @@ frame TF never heard of, so no sensor transform resolves, and the symptom
 surfaces in SLAM, far from its cause. Link and joint names themselves stay
 unprefixed: Gazebo already scopes those by model name.
 
+## Why the leg controller is not the stock one
+
+Namespaces separate the robots' topics, but every robot's `controller_manager`
+still lives in the one Gazebo process, and Gazebo updates them in parallel. The
+stock `JointTrajectoryController` reorders each incoming trajectory through a
+function-local `static` buffer (`sort_to_local_joint_order`), which every
+instance in a process shares. With two robots receiving leg commands at 200 Hz,
+each one's joint targets regularly came out holding the other's: identifying
+one robot made both wiggle, and each robot's gait leaked into the other's.
+
+Nothing on the ROS graph shows it. Each `joint_trajectory` topic carries only
+its own robot's commands; the mixing happens after delivery. What gives it away
+is that freezing one robot's `quadruped_controller_node` (`kill -STOP`) makes
+the other robot's disturbance vanish.
+
+Patch 5 points `ros_control.yaml` at
+`go2_controller/SerializedJointTrajectoryController`, the same controller with
+its `update()` behind a process-wide mutex
+(`go2_controller/src/serialized_joint_trajectory_controller.cpp`). Drop it once
+`ros2_controllers` removes that `static`.
+
 ## Parameter files and the namespace trap
 
 A parameter file keyed by a bare node name does not apply to that node inside

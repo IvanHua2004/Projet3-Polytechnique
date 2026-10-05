@@ -16,9 +16,12 @@
   <!-- Asked whether the joint controller is active before a mission is
        allowed to start; driving before it is topples the robot. -->
   <depend>controller_manager_msgs</depend>
+  <depend>controller_interface</depend>
   <depend>geometry_msgs</depend>
   <depend>go2_msgs</depend>
+  <depend>joint_trajectory_controller</depend>
   <depend>nav2_msgs</depend>
+  <depend>pluginlib</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
 

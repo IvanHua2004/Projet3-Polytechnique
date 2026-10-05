@@ -23,10 +23,11 @@ node_controller --> /go2_1/robot_state --> rosbridge --> backend --"state_update
                                                        roslibpy: subscribed to /go2_1/robot_state
 ```
 
-A single robot is always `go2_1`, whichever launch started it, and that is the
-backend's default `ROBOT_IDS`. With `exploration.launch.py num_robots:=2` the
-second robot gets the same interfaces under `go2_2` (`/go2_2/start_mission`,
-etc.); add it to `ROBOT_IDS` to address it from the backend.
+A single robot is always `go2_1`, whichever launch started it. With
+`exploration.launch.py`, which starts two robots by default, the second gets
+the same interfaces under `go2_2` (`/go2_2/start_mission`, etc.). The backend's
+default `ROBOT_IDS` is `go2_1,go2_2` to match; a robot that is listed but not
+launched shows as "Hors ligne".
 
 Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
@@ -39,11 +40,11 @@ map and Nav2 as well, so start the launch file that brings up both:
 ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
-For the dashboard to list those robots, configure its IDs to match the launch
-count when starting the website:
+The website lists `go2_1` and `go2_2` by default. For another count, set its
+IDs to match the launch when starting it:
 
 ```bash
-cd website && ROBOT_IDS=go2_1,go2_2 docker compose up -d
+cd website && ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up -d
 ```
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
@@ -104,6 +105,12 @@ comma separated).
 | identify, robot idle | `success: true`, "Identifying", at once |
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
+| identify, joint controller not active yet (just after launch) | `success: false`, "The robot is not ready yet" |
+
+Until `joint_group_effort_controller` is active, `robot_state` says `NOT_READY`
+instead of `IDLE`: the robot is there but its legs are not driven. The
+dashboard shows it as "Pas prêt" and keeps it unselectable, so neither button
+can be pressed too early.
 
 `start_mission` answers only once the mission is launched. The robot's legs
 have no controller until `joint_group_effort_controller` is spawned, and a gait
@@ -133,6 +140,13 @@ Nav2 own the robot then, and the dashboard greys the button out anyway.
 | `identify_duration` | `3.0` | seconds |
 | `identify_amplitude` | `0.25` | peak roll, radians (about 14°) |
 | `identify_frequency` | `1.0` | wiggles per second |
+| `identify_max_speedup` | `3.5` | see below |
+
+The gesture is timed in wall time, so it lasts 3 s for whoever watches. In a
+simulation running slower than real time that makes it faster for the robot,
+and past a point the legs twitch without the body rolling. So it never
+advances faster than `identify_max_speedup` times the simulation clock: at a
+real-time factor above 1/3.5 it lasts its 3 s, below that it stretches.
 
 ### Not on the physical robot
 
