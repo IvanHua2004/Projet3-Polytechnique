@@ -7,8 +7,8 @@ simulation time, which reads as a simulator running at half speed.
 
 ```bash
 ros2 launch go2_bringup world.launch.py
-ros2 launch go2_bringup robot.launch.py namespace:=robot1
-ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.5
+ros2 launch go2_bringup robot.launch.py namespace:=go2_1
+ros2 launch go2_bringup robot.launch.py namespace:=go2_2 world_init_x:=2.5
 ```
 
 To start the world and several robots with one command, use
@@ -22,26 +22,41 @@ ros2 launch go2_bringup multi_robot.launch.py num_robots:=3
 ros2 launch go2_bringup multi_robot.launch.py num_robots:=2 robot_spacing:=3.0
 ```
 
-These multi-robot launches run Gazebo headless by default. Add `gui:=true` when
-a working graphical display is available.
+`exploration.launch.py` opens the Gazebo GUI by default; add `gui:=false` to run
+it headless. `multi_robot.launch.py` runs headless by default; add `gui:=true`
+when a working graphical display is available.
 
-With `namespace:=robot1`, everything the robot owns moves under `/robot1/`:
+With `namespace:=go2_1`, everything the robot owns moves under `/go2_1/`:
 topics, the Gazebo topics behind them, TF frames, and the controller manager.
 
 | | |
 |---|---|
-| ROS topics | `/robot1/cmd_vel`, `/robot1/velodyne_points/points`, … |
+| ROS topics | `/go2_1/cmd_vel`, `/go2_1/velodyne_points/points`, … |
 | Gazebo topics | the same strings, set from the xacro |
-| TF frames | `robot1/base_link`, `robot1/odom`, … |
-| Controllers | `/robot1/controller_manager` |
+| TF frames | `go2_1/base_link`, `go2_1/odom`, … |
+| Controllers | `/go2_1/controller_manager` |
 
 The `map` **frame** stays global on purpose, as do `/clock`, `/tf` and
-`/tf_static`. In autonomous exploration, each SLAM instance publishes its map
-topic inside its robot namespace (for example `/go2_1/map`); the frame in each
-map remains `map`. TF in particular: `tf2_ros` publishes on the absolute
-`/tf`, so a namespace does not split it, and one tree with prefixed frames is
-what we want — Nav2 and RViz can then see every robot at once. Two robots
-produce one tree rooted at `map` with a branch each.
+`/tf_static`. TF in particular: `tf2_ros` publishes on the absolute `/tf`, so a
+namespace does not split it, and one tree with prefixed frames is what we
+want — Nav2 and RViz can then see every robot at once. Two robots produce one
+tree rooted at `map` with a branch each.
+
+In autonomous exploration each robot also runs its own SLAM, and each SLAM
+starts its map at its own robot's start pose. Those maps therefore live in
+per-robot frames, `go2_1/map`, `go2_2/map`, published on `/go2_1/map` and so on.
+`slam.launch.py` attaches each one to the shared `map` with a static transform
+at the robot's spawn pose (`world_init_x`, `world_init_y`,
+`world_init_heading`), which `exploration.launch.py` passes along. Without it,
+every robot would be drawn at the origin of `map`, on top of each other in
+RViz while Gazebo shows them metres apart. The tree is:
+
+```
+map -> go2_N/map -> go2_N/odom -> go2_N/base_footprint -> go2_N/base_link
+```
+
+The maps are not merged: where two robots map the same place, the two grids
+line up only as well as their odometry did.
 
 **The default is no namespace**, and that is deliberate: `namespace:=""`
 reproduces the un-namespaced graph exactly for single-robot launches. The SLAM
@@ -52,12 +67,12 @@ unless you set it, so the commands above already give each robot its own.
 
 ## Driving them independently
 
-Each robot listens on its own `/robotN/cmd_vel`, which is the whole point.
+Each robot listens on its own `/go2_N/cmd_vel`, which is the whole point.
 
 ```bash
 # one terminal per robot
 ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-  --ros-args -r cmd_vel:=/robot1/cmd_vel
+  --ros-args -r cmd_vel:=/go2_1/cmd_vel
 ```
 
 Teleop reads raw keypresses and only sends while its own window has focus, so
@@ -68,9 +83,9 @@ driving, for the reason given under "Driving the robot" in the
 For genuinely simultaneous motion, publish directly:
 
 ```bash
-ros2 topic pub -r 10 /robot1/cmd_vel geometry_msgs/msg/Twist \
+ros2 topic pub -r 10 /go2_1/cmd_vel geometry_msgs/msg/Twist \
   "{linear: {x: 0.15}}" &
-ros2 topic pub -r 10 /robot2/cmd_vel geometry_msgs/msg/Twist \
+ros2 topic pub -r 10 /go2_2/cmd_vel geometry_msgs/msg/Twist \
   "{linear: {x: -0.10}, angular: {z: 0.2}}" &
 ```
 
@@ -105,29 +120,31 @@ Namespacing fails quietly, so check it.
 
 ```bash
 # nothing should leak out of a namespace, beyond the deliberately global names
-ros2 topic list | grep -vE '^/(robot[0-9]+/|clock|tf|tf_static|parameter_events|rosout|diagnostics)'
+ros2 topic list | grep -vE '^/(go2_[0-9]+/|clock|tf|tf_static|parameter_events|rosout|diagnostics)'
 
 # each robot needs its own Gazebo topics, not just its own ROS topics
 gz topic -l | grep -E 'imu|velodyne|foot_contacts'
 
 # sensor frame ids must match the TF frames, not the bare link names
-ros2 topic echo /robot1/velodyne_points/points --once --field header
+ros2 topic echo /go2_1/velodyne_points/points --once --field header
 ros2 run tf2_tools view_frames          # one tree, one branch per robot
 
-ros2 control list_controllers -c /robot1/controller_manager
+ros2 control list_controllers -c /go2_1/controller_manager
 ```
 
 Then the one that actually matters, because it is the failure everything else
 only hints at: drive one robot and watch the other.
 
 ```bash
-ros2 topic pub -r 10 /robot1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.15}}"
-ros2 topic echo /robot2/cmd_vel                       # must stay silent
-ros2 topic echo /robot2/odom/ground_truth --once      # must not move
+ros2 topic pub -r 10 /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.15}}"
+ros2 topic echo /go2_2/cmd_vel                       # must stay silent
+ros2 topic echo /go2_2/odom/ground_truth --once      # must not move
 ```
 
-Measured on 16 September 2026: robot1 covered 1.26 m while robot2 moved 0.08 mm,
-which is numerical noise, and `/robot2/cmd_vel` never carried a message.
+Measured on 16 September 2026, when the namespaces were still named `robot1`
+and `robot2`: the driven robot covered 1.26 m while the other moved 0.08 mm,
+which is numerical noise, and the other robot's `cmd_vel` never carried a
+message.
 
 ## Why this took a patch to the description
 
@@ -143,7 +160,7 @@ each robot gets its own.
 
 `gz_frame_id` matters just as much and is easier to miss.
 `robot_state_publisher` has a `frame_prefix` parameter that turns URDF link
-`velodyne` into TF frame `robot1/velodyne`, but Gazebo stamps the bridged sensor
+`velodyne` into TF frame `go2_1/velodyne`, but Gazebo stamps the bridged sensor
 message independently. Get one and not the other and the cloud arrives in a
 frame TF never heard of, so no sensor transform resolves, and the symptom
 surfaces in SLAM, far from its cause. Link and joint names themselves stay
@@ -153,7 +170,7 @@ unprefixed: Gazebo already scopes those by model name.
 
 A parameter file keyed by a bare node name does not apply to that node inside
 a namespace. `controller_manager:` matches `/controller_manager` and nothing
-else; under `/robot1` the file is silently ignored in full.
+else; under `/go2_1` the file is silently ignored in full.
 
 This bit two vendored files. The EKF configs were the worse case: under a
 namespace `footprint_to_odom_ekf` came up with `odom0` and `imu0` unset,

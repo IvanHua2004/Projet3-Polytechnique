@@ -8,7 +8,7 @@ sequenceDiagram
   participant NAV as Nav2
 
   Note over BE: l'opérateur clique « Lancer la mission »
-  BE->>RB: /robotN/start_mission
+  BE->>RB: /go2_N/start_mission
   RB->>MM: StartMission (robot_id, algorithm_id)
   MM->>MM: mémorise la pose de départ
   MM->>NC: démarre l'algorithme (algorithm_id)

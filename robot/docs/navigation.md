@@ -130,15 +130,18 @@ The IDs and namespaces are `go2_1`, `go2_2`, etc.; each robot has its own
 services and state topic:
 
 ```bash
-ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{}"
-ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission "{}"
+ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission
+ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission
 ros2 topic echo /go2_1/robot_state
 ros2 topic echo /go2_2/robot_state
-ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission
 ```
 
 Each SLAM instance publishes its map under its namespace (`/go2_1/map`,
-`/go2_2/map`). A relative `map_name` in `slam_toolbox.yaml` is important here:
+`/go2_2/map`), in its own frame (`go2_1/map`, `go2_2/map`). That frame is
+placed in the shared `map` frame at the robot's spawn pose, so RViz shows the
+robots and their maps where Gazebo has them. See
+[Running more than one robot](multi-robot.md). A relative `map_name` in `slam_toolbox.yaml` is important here:
 slam_toolbox defaults to the absolute `/map`, which would make Nav2's
 namespaced costmaps wait forever for their own map.
 
@@ -162,8 +165,8 @@ rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz \
 ```
 
 Set RViz's Fixed Frame to `map`. The command remaps the default view's map, scan,
-and costmap subscriptions to `go2_1`; select `/go2_2/map` and its costmaps in
-RViz to inspect the other robot.
+and costmap subscriptions to `go2_1`; add a Map display on `/go2_2/map` and its
+costmaps to see the other robot, in its place next to the first.
 
 ## Checking it is healthy
 

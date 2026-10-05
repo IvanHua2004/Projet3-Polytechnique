@@ -82,7 +82,7 @@ namespace, `cmd_vel`, `odom` and the algorithm stay at the root; in
 | Launch | Mission interface | Driving |
 |---|---|---|
 | `sim.launch.py` | `/go2/start_mission`, `/go2/robot_state` | `/cmd_vel` |
-| `sim.launch.py namespace:=robot1` | `/robot1/start_mission`, `/robot1/robot_state` | `/robot1/cmd_vel` |
+| `sim.launch.py namespace:=go2_1` | `/go2_1/start_mission`, `/go2_1/robot_state` | `/go2_1/cmd_vel` |
 | `exploration.launch.py num_robots:=2` | `/go2_1/start_mission`, `/go2_1/robot_state` (and `go2_2`) | `/go2_1/cmd_vel` (and `go2_2`) |
 
 The backend addresses the robots listed in `ROBOT_IDS`

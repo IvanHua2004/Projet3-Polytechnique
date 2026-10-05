@@ -18,6 +18,9 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 ROBOT_ARGUMENTS = (
+    "world_init_y",
+    "world_init_z",
+    "world_init_heading",
     "command_interface",
     "disable_camera",
     "disable_d455",
@@ -76,9 +79,6 @@ def launch_setup(context, *args, **kwargs):
                 "namespace": robot_id,
                 "robot_name": robot_id,
                 "world_init_x": str(start_x + index * spacing),
-                "world_init_y": LaunchConfiguration("world_init_y"),
-                "world_init_z": LaunchConfiguration("world_init_z"),
-                "world_init_heading": LaunchConfiguration("world_init_heading"),
                 "publish_map_odom_tf": "false",
             }
         )
@@ -101,6 +101,9 @@ def launch_setup(context, *args, **kwargs):
             ),
             launch_arguments={
                 "namespace": robot_id,
+                "world_init_x": robot_arguments["world_init_x"],
+                "world_init_y": LaunchConfiguration("world_init_y"),
+                "world_init_heading": LaunchConfiguration("world_init_heading"),
                 "rviz": "false",
                 "params_file": LaunchConfiguration("params_file"),
                 "slam_params_file": LaunchConfiguration("slam_params_file"),
@@ -188,8 +191,9 @@ def generate_launch_description():
         DeclareLaunchArgument("world", default_value=default_world),
         DeclareLaunchArgument(
             "gui",
-            default_value="false",
-            description="Run Gazebo headless by default; set true to open its GUI.",
+            default_value="true",
+            description="Open the Gazebo GUI. Set false to run headless, for "
+                        "example when no display is reachable.",
         ),
         DeclareLaunchArgument("randomize", default_value="false"),
         DeclareLaunchArgument("seed", default_value=""),
@@ -201,7 +205,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "disable_camera",
             default_value="true",
-            description="Disable the RGB camera to reduce Gazebo load; exploration uses the Velodyne.",
+            description="Leave out the RGB camera to reduce Gazebo load; "
+                        "exploration only uses the Velodyne.",
         ),
         DeclareLaunchArgument("disable_d455", default_value="true"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),

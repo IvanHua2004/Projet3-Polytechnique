@@ -9,7 +9,7 @@ flowchart LR
       WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
       subgraph ROBOT["docker compose robot<br/>réseau hôte"]
         direction TB
-        AUT["rosbridge 9090<br/>autonomie<br/>robot1/, robot2/"]
+        AUT["rosbridge 9090<br/>autonomie<br/>go2_1/, go2_2/"]
         GZ["Gazebo<br/>si platform:=sim"]
       end
     end

@@ -1,7 +1,6 @@
 import os
 import tempfile
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
@@ -16,6 +15,7 @@ from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetRemap
+import yaml
 
 
 def _rewrite_robot_parameters(source_path, destination_path, robot_id):
@@ -26,9 +26,7 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id):
         for key, value in mapping.items():
             if isinstance(value, dict):
                 rewrite(value)
-            elif key == "target_frame":
-                mapping[key] = f"{robot_id}/base_footprint"
-            elif key in ("base_frame_id", "robot_base_frame"):
+            elif key in ("target_frame", "base_frame_id", "robot_base_frame"):
                 mapping[key] = f"{robot_id}/base_footprint"
             elif key == "scan_frame_id":
                 mapping[key] = f"{robot_id}/base_scan"
@@ -37,8 +35,10 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id):
                 mapping[key] = f"{robot_id}/{link}"
             elif key in ("odom_frame_id", "odom_frame", "fixed_frame"):
                 mapping[key] = f"{robot_id}/odom"
-            elif key == "global_frame" and value == "odom":
-                mapping[key] = f"{robot_id}/odom"
+            elif key in ("map_frame", "map_frame_id", "global_frame_id"):
+                mapping[key] = f"{robot_id}/map"
+            elif key == "global_frame" and value in ("map", "odom"):
+                mapping[key] = f"{robot_id}/{value}"
             elif key == "odom_topic":
                 mapping[key] = "odom"
             elif key == "scan_topic":
@@ -53,41 +53,43 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id):
         yaml.safe_dump(parameters, destination, sort_keys=False)
 
 
+# Run an included launch under the namespace while keeping TF shared: Nav2
+# remaps /tf to the relative tf, which would otherwise move its TF listener
+# under /<namespace>/tf, away from the one tree every robot publishes into.
+def _in_namespace(action, namespace):
+    return GroupAction(
+        actions=[
+            SetRemap(src="/tf", dst="/tf"),
+            SetRemap(src="/tf_static", dst="/tf_static"),
+            PushROSNamespace(namespace),
+            action,
+        ]
+    )
+
+
 def launch_setup(context, *args, **kwargs):
     """Make namespace-specific frame and topic parameters for SLAM and Nav2."""
+    go2_nav = get_package_share_directory("go2_nav")
     namespace = LaunchConfiguration("namespace").perform(context).strip("/")
     params_file = LaunchConfiguration("params_file").perform(context)
     slam_params_file = LaunchConfiguration("slam_params_file").perform(context)
-    scan_converter_params_file_source = os.path.join(
-        get_package_share_directory("go2_nav"),
-        "config",
-        "pointcloud_to_laserscan.yaml",
+    scan_converter_params_file = os.path.join(
+        go2_nav, "config", "pointcloud_to_laserscan.yaml"
     )
-    scan_converter_params_file = scan_converter_params_file_source
     actions = []
 
     if namespace:
         temp_dir = tempfile.TemporaryDirectory(prefix="go2_slam_")
-        params_file = os.path.join(temp_dir.name, "nav2_params.yaml")
-        slam_params_file = os.path.join(temp_dir.name, "slam_params.yaml")
-        scan_converter_params_file = os.path.join(
-            temp_dir.name, "pointcloud_to_laserscan.yaml"
-        )
-        _rewrite_robot_parameters(
-            LaunchConfiguration("params_file").perform(context),
-            params_file,
-            namespace,
-        )
-        _rewrite_robot_parameters(
-            LaunchConfiguration("slam_params_file").perform(context),
-            slam_params_file,
-            namespace,
-        )
-        _rewrite_robot_parameters(
-            scan_converter_params_file_source,
-            scan_converter_params_file,
-            namespace,
-        )
+        rewritten = []
+        for source, name in (
+            (params_file, "nav2_params.yaml"),
+            (slam_params_file, "slam_params.yaml"),
+            (scan_converter_params_file, "pointcloud_to_laserscan.yaml"),
+        ):
+            destination = os.path.join(temp_dir.name, name)
+            _rewrite_robot_parameters(source, destination, namespace)
+            rewritten.append(destination)
+        params_file, slam_params_file, scan_converter_params_file = rewritten
 
         def cleanup(unused_context):
             temp_dir.cleanup()
@@ -99,7 +101,6 @@ def launch_setup(context, *args, **kwargs):
             )
         )
 
-    go2_nav = get_package_share_directory("go2_nav")
     slam_toolbox = get_package_share_directory("slam_toolbox")
     nav2_bringup = get_package_share_directory("nav2_bringup")
     slam = IncludeLaunchDescription(
@@ -112,14 +113,7 @@ def launch_setup(context, *args, **kwargs):
         }.items(),
     )
     if namespace:
-        slam = GroupAction(
-            actions=[
-                SetRemap(src="/tf", dst="/tf"),
-                SetRemap(src="/tf_static", dst="/tf_static"),
-                PushROSNamespace(namespace),
-                slam,
-            ]
-        )
+        slam = _in_namespace(slam, namespace)
 
     navigation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -132,15 +126,25 @@ def launch_setup(context, *args, **kwargs):
         }.items(),
     )
     if namespace:
-        navigation = GroupAction(
-            actions=[
-                # Nav2's own /tf -> tf remapping would otherwise move its TF
-                # listener under /<namespace>/tf, away from the shared /tf tree.
-                SetRemap(src="/tf", dst="/tf"),
-                SetRemap(src="/tf_static", dst="/tf_static"),
-                PushROSNamespace(namespace),
-                navigation,
-            ]
+        navigation = _in_namespace(navigation, namespace)
+        # Each SLAM instance starts its own map at its robot's start pose. Put
+        # that map where the robot was spawned in the shared map frame, or
+        # every robot would be drawn at the origin.
+        actions.append(
+            Node(
+                package="tf2_ros",
+                executable="static_transform_publisher",
+                name="map_to_robot_map_tf",
+                namespace=namespace,
+                arguments=[
+                    "--x", LaunchConfiguration("world_init_x"),
+                    "--y", LaunchConfiguration("world_init_y"),
+                    "--yaw", LaunchConfiguration("world_init_heading"),
+                    "--frame-id", "map",
+                    "--child-frame-id", f"{namespace}/map",
+                ],
+                parameters=[{"use_sim_time": True}],
+            )
         )
 
     actions.extend(
@@ -185,6 +189,14 @@ def generate_launch_description():
             default_value="",
             description="Robot namespace; frame IDs are prefixed to match it.",
         ),
+        DeclareLaunchArgument(
+            "world_init_x", default_value="0.0",
+            description="Spawn pose of the robot. With a namespace, its own "
+                        "<namespace>/map frame is placed there in the shared "
+                        "map frame.",
+        ),
+        DeclareLaunchArgument("world_init_y", default_value="0.0"),
+        DeclareLaunchArgument("world_init_heading", default_value="0.0"),
     ]
 
     rviz = Node(

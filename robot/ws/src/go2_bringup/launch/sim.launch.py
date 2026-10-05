@@ -58,7 +58,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "namespace", default_value="",
-            description="Per robot namespace, for example robot1. Empty, the "
+            description="Per robot namespace, for example go2_1. Empty, the "
                         "default, reproduces the un-namespaced graph exactly, "
                         "which is what slam.launch.py and nav.launch.py still "
                         "expect.",

@@ -8,8 +8,8 @@ flowchart LR
     subgraph ROBOT["docker compose robot, réseau hôte<br/>ROS 2 Jazzy, Gazebo Harmonic"]
       direction TB
       RB["rosbridge 9090"]
-      AUT["Autonomie<br/>robot1/, robot2/"]
-      SIM["Ponts, CHAMP, ajout d'obstacles<br/>robot1/, robot2/"]
+      AUT["Autonomie<br/>go2_1/, go2_2/"]
+      SIM["Ponts, CHAMP, ajout d'obstacles<br/>go2_1/, go2_2/"]
       GZS["Serveur Gazebo<br/>physique, capteurs"]
       GZC["Fenêtre Gazebo"]
     end
