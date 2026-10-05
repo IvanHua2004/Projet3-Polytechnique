@@ -510,24 +510,33 @@ collision_monitor:
     source_timeout: 1.0
     base_shift_correction: True
     stop_pub_timeout: 2.0
-    # Polygons represent zone around the robot for "stop", "slowdown" and "limit" action types,
-    # and robot footprint for "approach" action type.
-    polygons: ["FootprintApproach"]
-    FootprintApproach:
+    # Safety zone: the Go2 (0.70 x 0.31 m) grown by 0.10 m. "approach" slows the
+    # robot so this zone never reaches an obstacle within time_before_collision,
+    # stopping it short; unlike "stop", it can still back away, so two robots
+    # facing each other do not lock up.
+    polygons: ["SafetyZone"]
+    SafetyZone:
       type: "polygon"
       action_type: "approach"
-      footprint_topic: "/local_costmap/published_footprint"
+      points: "[[0.45, 0.26], [0.45, -0.26], [-0.45, -0.26], [-0.45, 0.26]]"
       time_before_collision: 1.2
       simulation_time_step: 0.1
       min_points: 6
-      visualize: False
+      visualize: True
       enabled: True
-    observation_sources: ["scan"]
+    observation_sources: ["scan", "velodyne"]
     scan:
       type: "scan"
       topic: "scan"
-      min_height: 0.15
-      max_height: 2.0
+      enabled: True
+    # The scan's band starts at 0.30 m, above most of a Go2's body (about 0.16
+    # to 0.28 m). The cloud sees it; 0.20 m keeps clear of the ground, which
+    # the lowest beam meets 1.25 m ahead at up to 0.15 m as the body tilts.
+    velodyne:
+      type: "pointcloud"
+      topic: "velodyne_points/points"
+      min_height: 0.20
+      max_height: 0.75
       enabled: True
 
 docking_server:

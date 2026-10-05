@@ -58,6 +58,28 @@ map -> go2_N/map -> go2_N/odom -> go2_N/base_footprint -> go2_N/base_link
 The maps are not merged: where two robots map the same place, the two grids
 line up only as well as their odometry did.
 
+Each robot knows where the others are from the shared TF tree, and
+`robot_scan_filter.py` uses it to split its `scan` in two, treating every
+other robot as a 0.7 m safety disc (its body plus a margin):
+
+- `scan_slam`, for SLAM: beams ending in a disc read as no return.
+  slam_toolbox keeps every scan in its map, so a robot seen standing somewhere
+  would otherwise stay there as an obstacle after it left.
+- `scan_nav`, for Nav2's costmaps and collision monitor: beams crossing a disc
+  stop at its edge. The lidar barely sees a Go2, whose body (about 0.16 to
+  0.28 m) sits under the scan's 0.30 m band, so without the disc the robots
+  would not avoid each other.
+
+The disc is only as accurate as the two robots' SLAM estimates, so the
+collision monitor also reads the 3D cloud from 0.20 m up, which does see a
+Go2's body at close range. Its safety zone is the robot grown by 0.10 m; in
+`approach` mode the robot slows so that zone never reaches an obstacle, and
+stops short of it. Measured on 5 October 2026 with a 0.15 m margin, `go2_1`
+driven straight at a standing `go2_2` stopped 1.07 m from it, centre to centre.
+
+`exploration.launch.py` passes each robot the others' namespaces through
+`slam.launch.py`'s `other_robots`; with one robot the filter does not run.
+
 **The default is no namespace**, and that is deliberate: `namespace:=""`
 reproduces the un-namespaced graph exactly for single-robot launches. The SLAM
 and exploration launch files also accept per-robot namespaces.

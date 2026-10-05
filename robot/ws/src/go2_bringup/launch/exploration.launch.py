@@ -71,8 +71,8 @@ def launch_setup(context, *args, **kwargs):
     robot_launches = []
     navigation_launches = []
     mission_controllers = []
-    for index in range(num_robots):
-        robot_id = f"go2_{index + 1}"
+    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
+    for index, robot_id in enumerate(robot_ids):
         robot_arguments = {name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS}
         robot_arguments.update(
             {
@@ -104,6 +104,8 @@ def launch_setup(context, *args, **kwargs):
                 "world_init_x": robot_arguments["world_init_x"],
                 "world_init_y": LaunchConfiguration("world_init_y"),
                 "world_init_heading": LaunchConfiguration("world_init_heading"),
+                "other_robots": ",".join(
+                    other for other in robot_ids if other != robot_id),
                 "rviz": "false",
                 "params_file": LaunchConfiguration("params_file"),
                 "slam_params_file": LaunchConfiguration("slam_params_file"),
