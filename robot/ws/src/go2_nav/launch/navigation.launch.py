@@ -1,13 +1,3 @@
-"""Autonomous navigation on a saved map.
-
-Assumes the simulator is already running and that it is NOT publishing a static
-map->odom transform. AMCL owns that edge once it has localised. Use
-go2_bringup/nav.launch.py, which starts both halves correctly.
-
-Set the initial pose in RViz with the "2D Pose Estimate" tool before giving a
-goal, otherwise AMCL has no idea where the robot is.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -45,7 +35,6 @@ def generate_launch_description():
         )
     )
 
-    # Full stack: map server, AMCL, and the navigation servers.
     navigation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(nav2_bringup, "launch", "bringup_launch.py")

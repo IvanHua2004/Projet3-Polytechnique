@@ -1,0 +1,352 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    OpaqueFunction,
+    RegisterEventHandler,
+    TimerAction,
+)
+from launch.conditions import IfCondition, UnlessCondition
+from launch.event_handlers import OnProcessExit
+from launch.substitutions import Command, LaunchConfiguration
+from launch_ros.actions import Node, PushROSNamespace, SetParameter
+from launch_ros.parameter_descriptions import ParameterValue
+
+CORE_BRIDGES = (
+    "imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU",
+    "gps/fix@sensor_msgs/msg/NavSatFix[gz.msgs.NavSat",
+    "odom/ground_truth@nav_msgs/msg/Odometry[gz.msgs.Odometry",
+    "lf_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
+    "rf_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
+    "lh_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
+    "rh_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
+)
+
+SPAWNER_RETRIES = 3
+
+CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
+
+D455_BRIDGES = (
+    "d455/image@sensor_msgs/msg/Image[gz.msgs.Image",
+    "d455/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
+    "d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
+    "d455/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+)
+
+LIDAR_L1_BRIDGES = (
+    "unitree_lidar/points@sensor_msgs/msg/PointCloud2@gz.msgs.PointCloudPacked",
+)
+
+VELODYNE_BRIDGES = (
+    "velodyne_points/points@sensor_msgs/msg/PointCloud2@gz.msgs.PointCloudPacked",
+)
+
+
+# Build a parameter_bridge whose topics are absolute and namespace prefixed.
+def _bridge(name, specs, prefix, condition=None):
+    return Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        name=name,
+        output="screen",
+        arguments=["/" + prefix + spec for spec in specs],
+        condition=condition,
+    )
+
+
+# Build the robot. An OpaqueFunction so the namespace resolves to a plain
+# string: as a substitution it would make every topic name here unreadable.
+def _controller_spawner(controller, controller_manager, namespace,
+                        retries=SPAWNER_RETRIES):
+    """Spawn a controller, and spawn it again if the spawner fails.
+
+    With several robots coming up at once, the answer to load_controller can be
+    lost: the controller is loaded, but the spawner times out, asks again, is
+    told "already loaded" and exits, leaving the controller unconfigured and
+    the robot unable to stand. A fresh spawner skips the load and finishes the
+    job.
+    """
+    spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        output="screen",
+        # Set here rather than inherited from the group: a retry runs from an
+        # event handler, after the group's namespace and parameters are gone.
+        namespace="/" + namespace if namespace else "",
+        # Not `parameters=`: that becomes a --params-file, which the spawner
+        # takes for the controller's own and pushes to the controller manager
+        # with a call that has no timeout, hanging with the spawner lock held.
+        ros_arguments=["-p", "use_sim_time:=true"],
+        arguments=[
+            "--controller-manager", controller_manager,
+            "--controller-manager-timeout", "120",
+            controller,
+        ],
+    )
+    if retries == 0:
+        return [spawner]
+
+    def retry_on_failure(event, context):
+        if event.returncode == 0 or context.is_shutdown:
+            return []
+        return _controller_spawner(
+            controller, controller_manager, namespace, retries - 1)
+
+    return [
+        spawner,
+        RegisterEventHandler(
+            OnProcessExit(target_action=spawner, on_exit=retry_on_failure)),
+    ]
+
+
+def launch_setup(context, *args, **kwargs):
+    unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
+    unitree_go2_description = get_package_share_directory("unitree_go2_description")
+    champ_base = get_package_share_directory("champ_base")
+
+    joints_config = os.path.join(unitree_go2_sim, "config/joints/joints.yaml")
+    links_config = os.path.join(unitree_go2_sim, "config/links/links.yaml")
+    gait_config = os.path.join(unitree_go2_sim, "config/gait/gait.yaml")
+    ros_control_config = os.path.join(
+        unitree_go2_sim, "config/ros_control/ros_control.yaml"
+    )
+    model_path = os.path.join(
+        unitree_go2_description, "urdf/unitree_go2_robot.xacro"
+    )
+
+    namespace = LaunchConfiguration("namespace").perform(context)
+    prefix = namespace + "/" if namespace else ""
+
+    robot_name = LaunchConfiguration("robot_name").perform(context)
+    if not robot_name:
+        robot_name = namespace or "go2"
+
+    description_command = Command([
+        "xacro ", model_path,
+        " robot_controllers:=", ros_control_config,
+        " command_interface:=", LaunchConfiguration("command_interface"),
+        " namespace:=", namespace,
+        " disable_camera:=", LaunchConfiguration("disable_camera"),
+        " disable_d455:=", LaunchConfiguration("disable_d455"),
+        " disable_lidar_l1:=", LaunchConfiguration("disable_lidar_l1"),
+        " disable_velodyne_lidar:=", LaunchConfiguration("disable_velodyne_lidar"),
+    ])
+    robot_description = {
+        "robot_description": ParameterValue(description_command, value_type=str)
+    }
+
+    robot_state_publisher_node = Node(
+        package="robot_state_publisher",
+        executable="robot_state_publisher",
+        output="screen",
+        parameters=[robot_description, {"frame_prefix": prefix}],
+    )
+
+    quadruped_controller_node = Node(
+        package="champ_base",
+        executable="quadruped_controller_node",
+        output="screen",
+        parameters=[
+            {"gazebo": True},
+            {"publish_joint_states": True},
+            {"publish_joint_control": True},
+            {"publish_foot_contacts": False},
+            {"joint_controller_topic": "joint_group_effort_controller/joint_trajectory"},
+            {"urdf": description_command},
+            joints_config,
+            links_config,
+            gait_config,
+            {"hardware_connected": False},
+            {"close_loop_odom": True},
+        ],
+        # All its topics are relative, so it follows the namespace on its own.
+        remappings=[("cmd_vel/smooth", "cmd_vel")],
+    )
+
+    foot_contacts_bridge_node = Node(
+        package="unitree_application",
+        executable="foot_contacts_bridge",
+        output="screen",
+    )
+
+    # champ builds its frame ids from get_namespace(), so no prefix needed.
+    state_estimator_node = Node(
+        package="champ_base",
+        executable="state_estimation_node",
+        output="screen",
+        parameters=[
+            {"orientation_from_imu": True},
+            {"urdf": description_command},
+            joints_config,
+            links_config,
+            gait_config,
+        ],
+    )
+
+    # robot_localization has no frame prefix parameter, so override the three
+    # frame names instead of duplicating the yaml per robot.
+    base_to_footprint_ekf = Node(
+        package="robot_localization",
+        executable="ekf_node",
+        name="base_to_footprint_ekf",
+        output="screen",
+        parameters=[
+            os.path.join(champ_base, "config", "ekf", "base_to_footprint.yaml"),
+            {
+                "odom_frame": prefix + "base_footprint",
+                "base_link_frame": prefix + "base_link",
+                "world_frame": prefix + "base_footprint",
+            },
+        ],
+        remappings=[("odometry/filtered", "odom/local")],
+    )
+
+    footprint_to_odom_ekf = Node(
+        package="robot_localization",
+        executable="ekf_node",
+        name="footprint_to_odom_ekf",
+        output="screen",
+        parameters=[
+            os.path.join(champ_base, "config", "ekf", "footprint_to_odom.yaml"),
+            {
+                "odom_frame": prefix + "odom",
+                "base_link_frame": prefix + "base_footprint",
+                "world_frame": prefix + "odom",
+            },
+        ],
+        remappings=[("odometry/filtered", "odom")],
+    )
+
+    # map is shared between robots; only the child frame is per robot.
+    map_to_odom_tf_node = Node(
+        package="tf2_ros",
+        name="map_to_odom_tf_node",
+        executable="static_transform_publisher",
+        arguments=[
+            "--x", "0", "--y", "0", "--z", "0",
+            "--roll", "0", "--pitch", "0", "--yaw", "0",
+            "--frame-id", "map", "--child-frame-id", prefix + "odom",
+        ],
+        condition=IfCondition(LaunchConfiguration("publish_map_odom_tf")),
+    )
+
+    spawn_robot = Node(
+        package="ros_gz_sim",
+        executable="create",
+        output="screen",
+        parameters=[robot_description],
+        arguments=[
+            "-name", robot_name,
+            "-param", "robot_description",
+            "-x", LaunchConfiguration("world_init_x"),
+            "-y", LaunchConfiguration("world_init_y"),
+            "-z", LaunchConfiguration("world_init_z"),
+            "-Y", LaunchConfiguration("world_init_heading"),
+        ],
+    )
+
+    bridges = [
+        _bridge("gazebo_bridge", CORE_BRIDGES, prefix),
+        _bridge("camera_bridge", CAMERA_BRIDGES, prefix,
+                UnlessCondition(LaunchConfiguration("disable_camera"))),
+        _bridge("d455_bridge", D455_BRIDGES, prefix,
+                UnlessCondition(LaunchConfiguration("disable_d455"))),
+        _bridge("lidar_l1_bridge", LIDAR_L1_BRIDGES, prefix,
+                UnlessCondition(LaunchConfiguration("disable_lidar_l1"))),
+        _bridge("velodyne_bridge", VELODYNE_BRIDGES, prefix,
+                UnlessCondition(LaunchConfiguration("disable_velodyne_lidar"))),
+    ]
+
+    # Absolute, matching the namespace gz_ros2_control was given in the xacro.
+    controller_manager = "/" + prefix + "controller_manager"
+
+    controller_spawner_js = TimerAction(
+        period=10.0,
+        actions=_controller_spawner(
+            "joint_states_controller", controller_manager, namespace),
+    )
+
+    controller_spawner_effort = TimerAction(
+        period=12.0,
+        actions=_controller_spawner(
+            "joint_group_effort_controller", controller_manager, namespace),
+    )
+
+    inner = [
+        SetParameter(name="use_sim_time", value=True),
+        robot_state_publisher_node,
+        spawn_robot,
+        *bridges,
+        quadruped_controller_node,
+        foot_contacts_bridge_node,
+        state_estimator_node,
+        base_to_footprint_ekf,
+        footprint_to_odom_ekf,
+        map_to_odom_tf_node,
+        controller_spawner_js,
+        controller_spawner_effort,
+    ]
+
+    # PushROSNamespace("") is not the same as no namespace, so only push a real one.
+    if namespace:
+        inner.insert(0, PushROSNamespace(namespace))
+
+    return [GroupAction(inner)]
+
+
+def generate_launch_description():
+    declared_arguments = [
+        DeclareLaunchArgument(
+            "namespace", default_value="",
+            description="Per robot namespace, for example go2_1. Empty, the "
+                        "default, reproduces the un-namespaced graph exactly.",
+        ),
+        DeclareLaunchArgument(
+            "robot_name", default_value="",
+            description="Name the robot is spawned under in Gazebo. Empty "
+                        "follows the namespace, or 'go2' when there is none. "
+                        "Gazebo refuses two models with the same name, so give "
+                        "each robot its own.",
+        ),
+        DeclareLaunchArgument("world_init_x", default_value="0.0"),
+        DeclareLaunchArgument("world_init_y", default_value="0.0"),
+        DeclareLaunchArgument(
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
+        ),
+        DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "command_interface", default_value="effort",
+            description="ros2_control joint command interface: effort or position.",
+        ),
+        DeclareLaunchArgument(
+            "publish_map_odom_tf", default_value="true",
+            description="Publish a static map->odom transform. slam.launch.py "
+                        "and nav.launch.py set this false, because slam_toolbox "
+                        "and AMCL publish that transform themselves.",
+        ),
+        DeclareLaunchArgument(
+            "disable_camera", default_value="false",
+            description="Leave out the mono camera.",
+        ),
+        DeclareLaunchArgument(
+            "disable_d455", default_value="true",
+            description="Leave out the RealSense D455. On by default because "
+                        "rendering it is expensive.",
+        ),
+        DeclareLaunchArgument(
+            "disable_lidar_l1", default_value="true",
+            description="Leave out the 4D Lidar L1, for the same reason.",
+        ),
+        DeclareLaunchArgument(
+            "disable_velodyne_lidar", default_value="false",
+            description="Leave out the Velodyne. SLAM and Nav2 need it.",
+        ),
+    ]
+
+    return LaunchDescription(
+        declared_arguments + [OpaqueFunction(function=launch_setup)]
+    )

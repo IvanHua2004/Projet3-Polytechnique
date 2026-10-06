@@ -1,0 +1,54 @@
+%% Composants de l'environnement simulé. Diagramme principal de la section.
+flowchart LR
+  BE["Station<br/>au sol"]
+
+  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
+    direction TB
+    RB["rosbridge<br/>liste blanche"]
+    AUT["Mission,<br/>navigation,<br/>perception"]
+  end
+
+  subgraph SIMULATION["Environnement simulé, si platform:=sim"]
+    direction LR
+
+    subgraph ROBOTS["Par robot simulé, sous go2_N/"]
+      direction TB
+      CHAMP["Locomotion<br/>CHAMP"]
+      RSP["robot_state_<br/>publisher"]
+      BRIDGE["Ponts ros_gz"]
+    end
+
+    OBS["Ajout<br/>d'obstacles"]
+    GUI["Fenêtre Gazebo<br/>optionnelle"]
+
+    subgraph GAZEBO["Serveur Gazebo Harmonic"]
+      direction TB
+      RC["ros2_control<br/>effort"]
+      PHYS["Physique, scène<br/>pas de 1 ms"]
+      SENS["Capteurs<br/>rendu ogre2"]
+      GT["Vérité terrain"]
+      UC["Création<br/>d'entités"]
+    end
+
+    subgraph DESCRIPTIONS["Au lancement"]
+      direction TB
+      LAUNCH["Lancement<br/>robots, randomize,<br/>seed"]
+      GEN["Générateur<br/>de mondes"]
+      WORLD["Monde SDF<br/>généré, arena, lab"]
+      MODEL["Modèle Go2<br/>URDF, capteurs"]
+      MODEL ~~~ LAUNCH
+      LAUNCH --> GEN --> WORLD
+    end
+  end
+
+  BE --> RB
+  RB --> OBS
+  AUT --> CHAMP
+  AUT --> BRIDGE
+  CHAMP --> RC
+  RSP --> RC
+  BRIDGE --> SENS
+  OBS --> GT
+  OBS --> UC
+  GUI --> PHYS
+  GAZEBO --> DESCRIPTIONS

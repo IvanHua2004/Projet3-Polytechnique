@@ -1,0 +1,27 @@
+%% Lancement de la simulation en une commande, avec un monde aléatoire (R.C.2, R.C.3).
+sequenceDiagram
+  participant OP as Opérateur
+  participant L as Lancement
+  participant G as Générateur
+  participant GZ as Gazebo
+  participant R as Robot simulé N
+  participant A as Autonomie N
+
+  OP->>L: docker compose up, ROBOTS=2, RANDOMIZE=true
+  L->>L: table des poses de départ
+  L->>G: graine, poses de départ
+  G->>G: tirages jusqu'à un monde valide
+  alt monde valide
+    G-->>L: monde SDF, graine dans l'en-tête
+  else aucun monde valide après 200 tirages
+    G-->>L: échec et raison
+    L-->>OP: arrêt, rien n'est lancé
+  end
+  L->>GZ: démarre avec le monde
+  loop pour chaque robot
+    L->>R: modèle sous go2_N/, pose de départ
+    R->>GZ: création du modèle à sa pose
+    R->>GZ: chargement des contrôleurs d'articulations
+    Note over R: debout, capteurs publiés, cmd_vel accepté
+    L->>A: démarrage, avec la même pose de départ
+  end

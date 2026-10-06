@@ -1,0 +1,88 @@
+<app-dashboard-header />
+
+<app-page-shell title="État de la flotte">
+  <div class="summary">
+    <span class="summary-item">Total: <strong>{{ robots().length }}</strong></span>
+    <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
+    <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
+    <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
+    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
+    <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
+  </div>
+
+  <div class="robots">
+    @for (robot of robots(); track robot.id) {
+      <div
+        [class]="'robot-card status-' + robot.status"
+        [class.selected]="isSelected(robot.id)"
+        [class.disabled]="!isSelectable(robot)"
+        role="checkbox"
+        [attr.aria-checked]="isSelected(robot.id)"
+        [attr.aria-disabled]="!isSelectable(robot)"
+        [attr.tabindex]="isSelectable(robot) ? 0 : -1"
+        [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+        (click)="toggleSelect(robot)"
+        (keydown.enter)="toggleSelect(robot)"
+        (keydown.space)="$event.preventDefault(); toggleSelect(robot)"
+      >
+        <div class="card-top">
+          <div class="robot-name">
+            <span class="dot"></span>
+            {{ robot.name }}
+          </div>
+          <span class="select-indicator" aria-hidden="true"></span>
+        </div>
+        <p class="robot-status">Statut: {{ statusLabel[robot.status] }}</p>
+
+        <div class="battery">
+          <p class="battery-label">Batterie</p>
+          <p class="battery-value">{{ robot.battery }}%</p>
+          <div class="battery-bar">
+            <div class="battery-fill" [style.width.%]="robot.battery"></div>
+          </div>
+        </div>
+
+        <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
+        <button
+          class="identify-button"
+          [disabled]="!isSelectable(robot) || isIdentifying(robot)"
+          (click)="identifyRobot($event, robot)"
+          (keydown.enter)="$event.stopPropagation()"
+          (keydown.space)="$event.stopPropagation()"
+        >
+          Identifier
+        </button>
+      </div>
+    }
+  </div>
+
+  <div class="mission-action">
+    <span class="mission-action-hint">
+      @if (missionRunning()) {
+        Mission en cours : terminez-la avant d'en lancer une autre.
+      } @else if (selectedCount() < 1) {
+        Sélectionnez au moins 1 robot pour lancer une mission.
+      } @else {
+        {{ selectedCount() }} robots sélectionnés &nbsp;: {{ selectedNames().join(', ') }}
+      }
+      @switch (actionStatus()) {
+        @case (missionActionStatus.Starting) { <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span> }
+        @case (missionActionStatus.Moving) { <span class="stop-status stop-ok">— la mission est en cours</span> }
+        @case (missionActionStatus.Stopping) { <span class="stop-status">— arrêt en cours…</span> }
+        @case (missionActionStatus.Stopped) { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
+        @case (missionActionStatus.Error) { <span class="stop-status stop-error">— {{ actionError() }}</span> }
+      }
+    </span>
+    <div class="mission-action-buttons">
+      @if (missionRunning()) {
+        <button class="stop-mission-btn" (click)="stopMission()">
+          Terminer la mission
+        </button>
+      } @else {
+        <button class="start-mission-btn" [disabled]="selectedCount() === 0" (click)="startMission()">
+          Lancer la mission
+        </button>
+      }
+    </div>
+  </div>
+</app-page-shell>

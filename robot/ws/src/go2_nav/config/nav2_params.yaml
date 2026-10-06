@@ -63,6 +63,26 @@ amcl:
     z_rand: 0.5
     z_short: 0.05
     scan_topic: scan
+    # Seed the filter at the spawn pose instead of waiting for a human.
+    #
+    # Without this nav.launch.py cannot finish starting at all. AMCL refuses to
+    # publish map->odom until it has an initial pose; the global costmap runs in
+    # the map frame and blocks activating while that transform is missing; the
+    # lifecycle manager gives planner_server 60 s and then aborts the whole
+    # bringup with "Failed to bring up all requested nodes". The RViz "2D Pose
+    # Estimate" click cannot rescue it, because bringup has already failed by
+    # the time an operator gets there.
+    #
+    # (0, 0, 0) is right because the simulator spawns the robot at
+    # world_init_x/y = 0, 0 and the map was recorded from that same origin. An
+    # operator can still override it from RViz afterwards, and R.C.2 wants the
+    # whole system up from one command anyway.
+    set_initial_pose: true
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
 
 bt_navigator:
   ros__parameters:
@@ -94,6 +114,10 @@ bt_navigator:
 controller_server:
   ros__parameters:
     controller_frequency: 10.0  # lowered: software rendering leaves little headroom
+    # 0.30 s leaves only 0.1 s of slack against a local_costmap running at
+    # 5 Hz, which looks tight. Measured on hardware rendering at RTF ~0.95 it
+    # is not: a full navigation run logged no costmap update timeout at all.
+    # Left alone deliberately. Revisit if this ever runs under llvmpipe.
     costmap_update_timeout: 0.30
     min_x_velocity_threshold: 0.001
     min_y_velocity_threshold: 0.001  # the Go2 strafes, so sideways motion must register
@@ -122,7 +146,17 @@ controller_server:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
-      yaw_goal_tolerance: 0.25
+      # Position only. R.F.6 says in so many words that there is no requirement
+      # on final orientation ("Il n'y a aucun requis sur l'orientation finale"),
+      # and neither exploration goals nor waypoints care which way the robot
+      # ends up facing.
+      #
+      # Leaving this at 0.25 rad actively broke navigation: the robot reached
+      # a goal to within 0.15 m, could not settle the last few degrees of
+      # heading, and sat there turning until the action timed out. Worse, it
+      # stayed wedged for every goal sent afterwards. Anything >= pi accepts
+      # any heading, which is what we mean.
+      yaw_goal_tolerance: 3.15
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       time_steps: 56
@@ -139,18 +173,29 @@ controller_server:
       ay_min: -1.0
       az_max: 2.0
       vx_std: 0.2
-      vy_std: 0.2
+      # Keep lateral exploration available for tight obstacles, but make
+      # forward motion the default
+      vy_std: 0.05
       wz_std: 0.4
-      # Capped to the gait limits in
+      # Kept BELOW the gait limits in
       # unitree_go2_ros2/unitree_go2_sim/config/gait/gait.yaml
-      # (0.3 x, 0.25 y, 0.5 yaw). CHAMP clamps anything above these, so asking
+      # (0.3 x, 0.25 y, 0.5 yaw). CHAMP clamps anything above those, so asking
       # for more just makes Nav2 plan trajectories the robot cannot follow,
       # which surfaces as path tracking error and spurious "failed to make
-      # progress". Raise the gait first if you ever want more speed.
-      vx_max: 0.3
-      vx_min: -0.15
-      vy_max: 0.25
-      wz_max: 0.5
+      # progress".
+      #
+      # Sitting exactly ON the ceiling is its own problem: a trot at full
+      # commanded speed, especially with strafe and yaw applied at once, topples
+      # the robot. That is not a crash we recover from, because there is no
+      # get-up behaviour, and a robot on its back points the Velodyne at the
+      # sky, so /scan goes to nonsense and the planner reports "no valid path"
+      # for reasons that look nothing like the real cause. The README already
+      # says the gait is much more stable slow. These are roughly two thirds of
+      # the ceiling. Raise the gait first if you ever want more speed.
+      vx_max: 0.2
+      vx_min: -0.10
+      vy_max: 0.04
+      wz_max: 0.35
       iteration_count: 1
       prune_distance: 1.7
       transform_tolerance: 0.1
@@ -185,7 +230,7 @@ controller_server:
       PreferForwardCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        cost_weight: 10.0
         threshold_to_consider: 0.5
       CostCritic:
         enabled: true
@@ -215,7 +260,7 @@ controller_server:
       PathAngleCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 2.0
+        cost_weight: 5.0
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
@@ -320,11 +365,40 @@ planner_server:
     expected_planner_frequency: 20.0
     planner_plugins: ["GridBased"]
     costmap_update_timeout: 1.0
+    # Cost-aware A* over the global costmap.
+    #
+    # This replaces NavfnPlanner, which shipped with use_astar: false and was
+    # therefore running Dijkstra, not A* at all. Navfn does have an A* mode,
+    # but it is the less maintained of its two expansions and upstream does not
+    # recommend it, so flipping that flag would have given us the name without
+    # the better planner. SmacPlanner2D is Nav2's current cost-aware A* and is
+    # already installed with the navigation2 metapackage.
+    #
+    # SmacPlanner2D sets orientations only on the final approach, which suits
+    # the MPPI controller configured above: its PathAlignCritic runs with
+    # use_path_orientations: false and PathAngleCritic scores path positions.
     GridBased:
-      plugin: "nav2_navfn_planner::NavfnPlanner"
+      plugin: "nav2_smac_planner::SmacPlanner2D"
       tolerance: 0.5
-      use_astar: false
-      allow_unknown: true
+      downsample_costmap: false
+      downsampling_factor: 1
+      allow_unknown: true     # most of the map is unknown early in a mission
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 2.0
+      cost_travel_multiplier: 2.0
+      use_final_approach_orientation: false
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+    # Previous configuration, kept so the comparison is one edit away:
+    # GridBased:
+    #   plugin: "nav2_navfn_planner::NavfnPlanner"
+    #   tolerance: 0.5
+    #   use_astar: false
+    #   allow_unknown: true
 
 smoother_server:
   ros__parameters:
@@ -355,14 +429,20 @@ behavior_server:
       plugin: "nav2_behaviors::AssistedTeleop"
     local_frame: odom
     global_frame: map
-    robot_base_frame: base_link
+    # base_footprint, like every other server here. The CHAMP EKF chain
+    # publishes odom -> base_footprint, and base_link sits 0.22 m above it, so
+    # a recovery spin or backup planned in base_link is offset from the frame
+    # the costmaps it checks are expressed in.
+    robot_base_frame: base_footprint
     transform_tolerance: 0.1
     simulate_ahead_time: 2.0
     enable_stamped_cmd_vel: false
-    # Recovery spins drive /cmd_vel too, so the same gait ceiling applies.
-    max_rotational_vel: 0.5
-    min_rotational_vel: 0.4
-    rotational_acc_lim: 2.0
+    # Recovery spins drive /cmd_vel too, so the same stability limits apply.
+    # These run when navigation is already in trouble, which is the worst
+    # moment to also put the robot on its back.
+    max_rotational_vel: 0.35
+    min_rotational_vel: 0.25
+    rotational_acc_lim: 1.0
 
 waypoint_follower:
   ros__parameters:
@@ -404,11 +484,15 @@ velocity_smoother:
     stamp_smoothed_velocity_with_smoothing_time: False
     scale_velocities: False
     feedback: "OPEN_LOOP"
-    # [x, y, yaw], capped to the gait limits. See the note in controller_server.
-    max_velocity: [0.3, 0.25, 0.5]
-    min_velocity: [-0.15, -0.25, -0.5]
-    max_accel: [1.0, 1.0, 2.0]
-    max_decel: [-1.0, -1.0, -2.0]
+    # [x, y, yaw], kept in step with the MPPI limits. See the note in
+    # controller_server. The accelerations are halved from the shipped values
+    # for the same reason the velocities are: a gait cannot absorb a 1.0 m/s^2
+    # step the way a wheeled base can, and the lurch at the start of every
+    # segment is what puts the robot on its back.
+    max_velocity: [0.2, 0.04, 0.35]
+    min_velocity: [-0.10, -0.04, -0.35]
+    max_accel: [0.5, 0.5, 1.0]
+    max_decel: [-0.5, -0.5, -1.0]
     odom_topic: "odom"
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
@@ -426,24 +510,33 @@ collision_monitor:
     source_timeout: 1.0
     base_shift_correction: True
     stop_pub_timeout: 2.0
-    # Polygons represent zone around the robot for "stop", "slowdown" and "limit" action types,
-    # and robot footprint for "approach" action type.
-    polygons: ["FootprintApproach"]
-    FootprintApproach:
+    # Safety zone: the Go2 (0.70 x 0.31 m) grown by 0.10 m. "approach" slows the
+    # robot so this zone never reaches an obstacle within time_before_collision,
+    # stopping it short; unlike "stop", it can still back away, so two robots
+    # facing each other do not lock up.
+    polygons: ["SafetyZone"]
+    SafetyZone:
       type: "polygon"
       action_type: "approach"
-      footprint_topic: "/local_costmap/published_footprint"
+      points: "[[0.45, 0.26], [0.45, -0.26], [-0.45, -0.26], [-0.45, 0.26]]"
       time_before_collision: 1.2
       simulation_time_step: 0.1
       min_points: 6
-      visualize: False
+      visualize: True
       enabled: True
-    observation_sources: ["scan"]
+    observation_sources: ["scan", "velodyne"]
     scan:
       type: "scan"
       topic: "scan"
-      min_height: 0.15
-      max_height: 2.0
+      enabled: True
+    # The scan's band starts at 0.30 m, above most of a Go2's body (about 0.16
+    # to 0.28 m). The cloud sees it; 0.20 m keeps clear of the ground, which
+    # the lowest beam meets 1.25 m ahead at up to 0.15 m as the body tilts.
+    velodyne:
+      type: "pointcloud"
+      topic: "velodyne_points/points"
+      min_height: 0.20
+      max_height: 0.75
       enabled: True
 
 docking_server:

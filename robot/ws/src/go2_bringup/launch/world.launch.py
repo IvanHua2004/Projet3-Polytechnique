@@ -1,0 +1,97 @@
+import os
+import subprocess
+import sys
+
+from ament_index_python.packages import (get_package_prefix,
+                                         get_package_share_directory)
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+GENERATED_WORLD = "/home/ws/worlds_generated/generated.sdf"
+
+
+def _generate(seed):
+    """Run the generator to completion and return the world it wrote.
+
+    Called synchronously rather than as an ExecuteProcess action, so there is no
+    window in which Gazebo could open a file that is still being written.
+    """
+    script = os.path.join(get_package_prefix("go2_sim_world"),
+                          "lib", "go2_sim_world", "generate_world.py")
+    command = [sys.executable, script, "--output", GENERATED_WORLD]
+    if seed:
+        command += ["--seed", seed]
+    subprocess.run(command, check=True)
+    return GENERATED_WORLD
+
+
+def launch_setup(context, *args, **kwargs):
+    """Resolve the world, generating one first when asked."""
+    pkg_ros_gz_sim = get_package_share_directory("ros_gz_sim")
+
+    randomize = LaunchConfiguration("randomize").perform(context)
+    if randomize.lower() in ("true", "1", "yes"):
+        world = _generate(LaunchConfiguration("seed").perform(context))
+    else:
+        world = LaunchConfiguration("world").perform(context)
+
+    gui = LaunchConfiguration("gui").perform(context).lower() in ("true", "1", "yes")
+
+    gz_args = f"{world} -r" if gui else f"{world} -r -s"
+
+    gz_sim = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(pkg_ros_gz_sim, "launch", "gz_sim.launch.py")
+        ),
+        launch_arguments={"gz_args": gz_args}.items(),
+    )
+
+    clock_bridge = Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        name="clock_bridge",
+        output="screen",
+        arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+    )
+
+    return [gz_sim, clock_bridge]
+
+
+def generate_launch_description():
+    """Declare the arguments and hand over to launch_setup."""
+    go2_sim_world = get_package_share_directory("go2_sim_world")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
+
+    declared_arguments = [
+        DeclareLaunchArgument(
+            "world", default_value=default_world,
+            description="Path to the Gazebo world file. Defaults to the "
+                        "project's bounded arena. Ignored when randomize is true.",
+        ),
+        DeclareLaunchArgument(
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Off by default: nav.launch.py loads a map "
+                        "recorded on arena.sdf, and a random world would leave "
+                        "AMCL localising against a map of somewhere else.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true; empty means a new world each time.",
+        ),
+        DeclareLaunchArgument(
+            "gui", default_value="true",
+            description="Open the Gazebo window. Set false to run the physics "
+                        "server on its own. With no display reachable the GUI "
+                        "aborts and takes the server down with it, so set this "
+                        "rather than unsetting DISPLAY.",
+        ),
+    ]
+
+    return LaunchDescription(
+        declared_arguments + [OpaqueFunction(function=launch_setup)]
+    )

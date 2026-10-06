@@ -15,10 +15,13 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render title', async () => {
+  it('should render the outlet the router fills', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, frontend');
+    // App is a shell: its whole template is the outlet. This replaces the
+    // scaffold's assertion on a "Hello, frontend" heading, which no page has
+    // rendered since the dashboard was written.
+    expect(compiled.querySelector('router-outlet')).toBeTruthy();
   });
 });
