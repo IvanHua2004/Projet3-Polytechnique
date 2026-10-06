@@ -73,6 +73,8 @@ private:
 
   void serve_pending_start();
   void ask_controller_manager();
+  void watch_joint_controller();
+  bool joints_ready() const;
   bool is_required_controller_active(
     const std::vector<controller_manager_msgs::msg::ControllerState> & controllers) const;
   void cancel_pending_start();
@@ -106,7 +108,16 @@ private:
   AlgorithmProcess algorithm_process_;
   std::optional<Algorithm> running_algorithm_;
   std::optional<PendingStart> pending_start_;
-  std::optional<Clock::time_point> identify_started_;
+  // In the node's clock, simulation time under use_sim_time, like the gesture's timer.
+  // How far into the gesture an identify is, and when it last advanced on each clock.
+  struct IdentifyProgress
+  {
+    double elapsed;
+    Clock::time_point last_wall_time;
+    rclcpp::Time last_node_time;
+  };
+  std::optional<IdentifyProgress> identify_progress_;
+  double identify_max_speedup_ = 0.0;
   std::optional<uint8_t> last_algorithm_state_;
   bool required_controller_active_ = false;
   bool controller_manager_request_in_flight_ = false;
@@ -123,6 +134,7 @@ private:
   rclcpp::Service<StopMission>::SharedPtr stop_mission_service_;
   rclcpp::Service<SelfIdentify>::SharedPtr identify_service_;
   rclcpp::TimerBase::SharedPtr pending_start_timer_;
+  rclcpp::TimerBase::SharedPtr joint_controller_watch_timer_;
   rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
   rclcpp::TimerBase::SharedPtr heartbeat_timer_;
   rclcpp::TimerBase::SharedPtr identify_timer_;

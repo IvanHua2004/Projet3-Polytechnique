@@ -30,59 +30,59 @@ describe('RobotDataService', () => {
 
   it('should list the robots the backend reports', () => {
     answerRobots([
-      { id: 'go2', state: ContractState.Idle, battery: REPORTED_BATTERY },
+      { id: 'go2_1', state: ContractState.Idle, battery: REPORTED_BATTERY },
       { id: 'go2_2', state: ContractState.Offline, battery: null },
     ]);
 
     expect(service.all().map((robot) => [robot.id, robot.status, robot.battery])).toEqual([
-      ['go2', RobotStatus.Online, SHOWN_BATTERY],
+      ['go2_1', RobotStatus.Online, SHOWN_BATTERY],
       ['go2_2', RobotStatus.Offline, 0],
     ]);
   });
 
   it('should apply the state a robot reports', () => {
-    answerRobots([{ id: 'go2', state: ContractState.Idle, battery: null }]);
+    answerRobots([{ id: 'go2_1', state: ContractState.Idle, battery: null }]);
 
-    service.setStatus('go2', RobotStatus.Mission);
-    expect(service.getById('go2')?.status).toBe(RobotStatus.Mission);
+    service.setStatus('go2_1', RobotStatus.Mission);
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Mission);
   });
 
   it('should ignore a robot it does not know', () => {
-    answerRobots([{ id: 'go2', state: ContractState.Idle, battery: null }]);
+    answerRobots([{ id: 'go2_1', state: ContractState.Idle, battery: null }]);
 
     service.setStatus('not-a-robot', RobotStatus.Mission);
-    expect(service.all().map((robot) => robot.id)).toEqual(['go2']);
+    expect(service.all().map((robot) => robot.id)).toEqual(['go2_1']);
   });
 
   it('should report a STARTING robot as starting its mission', () => {
-    answerRobots([{ id: 'go2', state: ContractState.Starting, battery: null }]);
+    answerRobots([{ id: 'go2_1', state: ContractState.Starting, battery: null }]);
 
-    expect(service.getById('go2')?.status).toBe(RobotStatus.Starting);
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Starting);
     expect(service.missionInProgress()).toBe(true);
   });
 
   it('should report an IDENTIFYING robot as identifying', () => {
-    answerRobots([{ id: 'go2', state: ContractState.Identifying, battery: null }]);
+    answerRobots([{ id: 'go2_1', state: ContractState.Identifying, battery: null }]);
 
-    expect(service.getById('go2')?.status).toBe(RobotStatus.Identifying);
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Identifying);
   });
 
   it('should let no robot be selected while a mission is starting or running', () => {
     answerRobots([
-      { id: 'go2', state: ContractState.Idle, battery: null },
+      { id: 'go2_1', state: ContractState.Idle, battery: null },
       { id: 'go2_2', state: ContractState.Idle, battery: null },
     ]);
     const idleRobot = service.all()[1];
     expect(service.isSelectable(idleRobot)).toBe(true);
 
     for (const status of [RobotStatus.Starting, RobotStatus.Mission]) {
-      service.setStatus('go2', status);
+      service.setStatus('go2_1', status);
       service.toggleSelect(idleRobot);
       expect(service.isSelectable(idleRobot)).toBe(false);
       expect(service.selectedCount()).toBe(0);
     }
 
-    service.setStatus('go2', RobotStatus.Online);
+    service.setStatus('go2_1', RobotStatus.Online);
     expect(service.isSelectable(idleRobot)).toBe(true);
   });
 

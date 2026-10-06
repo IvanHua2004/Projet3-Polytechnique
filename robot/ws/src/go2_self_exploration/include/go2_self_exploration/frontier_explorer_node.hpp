@@ -55,6 +55,8 @@ private:
   tf2_ros::TransformListener tf_listener_;
 
   std::string robot_id_;
+  std::string robot_frame_;
+  std::string map_frame_;
   uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
   bool exploration_finished_{false};
   int consecutive_empty_goals_{0};

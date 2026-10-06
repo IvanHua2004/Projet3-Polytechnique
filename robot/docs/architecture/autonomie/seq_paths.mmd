@@ -8,7 +8,7 @@ sequenceDiagram
   participant NAV as Nav2
 
   OP->>BE: choisit une destination sur la carte
-  BE->>RB: /robotN/propose_paths
+  BE->>RB: /go2_N/propose_paths
   RB->>PP: ProposePaths (destination)
   loop trois fois
     PP->>PP: A* sur le costmap global, chemins déjà trouvés pénalisés
@@ -17,7 +17,7 @@ sequenceDiagram
   RB-->>BE: trois trajectoires
   BE->>OP: affiche les trois trajectoires
   OP->>BE: clique une trajectoire
-  BE->>RB: /robotN/select_path
+  BE->>RB: /go2_N/select_path
   RB->>MM: SelectPath (identifiant)
   MM->>PP: récupère la trajectoire choisie
   MM->>NAV: follow_path

@@ -7,7 +7,7 @@ through **roslibpy**.
 
 ```
 dashboard --POST /api/mission/start--> backend :5050
-                                          |  roslibpy: call /go2/start_mission
+                                          |  roslibpy: call /go2_1/start_mission
                                           v  (go2_msgs/srv/StartMission)
                                   rosbridge :9090
                                           |
@@ -19,9 +19,15 @@ dashboard --POST /api/mission/start--> backend :5050
                                      v         |
                          frontier_explorer_node --goals--> Nav2 --> /cmd_vel
 
-node_controller --> /go2/robot_state --> rosbridge --> backend --"state_update"--> dashboard
-                                                       roslibpy: subscribed to /go2/robot_state
+node_controller --> /go2_1/robot_state --> rosbridge --> backend --"state_update"--> dashboard
+                                                       roslibpy: subscribed to /go2_1/robot_state
 ```
+
+A single robot is always `go2_1`, whichever launch started it. With
+`exploration.launch.py`, which starts two robots by default, the second gets
+the same interfaces under `go2_2` (`/go2_2/start_mission`, etc.). The backend's
+default `ROBOT_IDS` is `go2_1,go2_2` to match; a robot that is listed but not
+launched shows as "Hors ligne".
 
 Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
@@ -31,13 +37,14 @@ It comes up with the simulation, rosbridge included. The exploration needs a
 map and Nav2 as well, so start the launch file that brings up both:
 
 ```bash
-ros2 launch go2_bringup exploration.launch.py
+ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
-The website has to be running too, in another terminal on the host:
+The website lists `go2_1` and `go2_2` by default. For another count, set its
+IDs to match the launch when starting it:
 
 ```bash
-cd website && docker compose up -d
+cd website && ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up -d
 ```
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
@@ -63,21 +70,23 @@ ros2 launch go2_bringup sim.launch.py web_bridge:=false
 which is the quickest way to tell a robot problem from a backend one:
 
 ```bash
-ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
-ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
-ros2 service call /go2/identify      go2_msgs/srv/SelfIdentify "{}"
+ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
+ros2 service call /go2_1/stop_mission  go2_msgs/srv/StopMission  "{}"
+ros2 service call /go2_1/identify      go2_msgs/srv/SelfIdentify "{}"
 ```
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
-robot's namespace, or `go2` when it has none. Only this mission interface is
-prefixed that way: `cmd_vel`, `odom` and the algorithm follow the namespace, so
-the default launch keeps them at the root where SLAM and Nav2 expect them.
+robot's namespace, or `go2_1` when it has none, so a single robot has the same
+ID with or without a namespace. In `sim.launch.py` without a
+namespace, `cmd_vel`, `odom` and the algorithm stay at the root; in
+`exploration.launch.py`, each of them follows the robot namespace.
 
 | Launch | Mission interface | Driving |
 |---|---|---|
-| `sim.launch.py` | `/go2/start_mission`, `/go2/robot_state` | `/cmd_vel` |
-| `sim.launch.py namespace:=robot1` | `/robot1/start_mission`, `/robot1/robot_state` | `/robot1/cmd_vel` |
+| `sim.launch.py` | `/go2_1/start_mission`, `/go2_1/robot_state` | `/cmd_vel` |
+| `sim.launch.py namespace:=go2_1` | `/go2_1/start_mission`, `/go2_1/robot_state` | `/go2_1/cmd_vel` |
+| `exploration.launch.py num_robots:=2` | `/go2_1/start_mission`, `/go2_1/robot_state` (and `go2_2`) | `/go2_1/cmd_vel` (and `go2_2`) |
 
 The backend addresses the robots listed in `ROBOT_IDS`
 (`website/backend/constants/server.py`, or the `ROBOT_IDS` environment variable,
@@ -96,6 +105,12 @@ comma separated).
 | identify, robot idle | `success: true`, "Identifying", at once |
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
+| identify, joint controller not active yet (just after launch) | `success: false`, "The robot is not ready yet" |
+
+Until `joint_group_effort_controller` is active, `robot_state` says `NOT_READY`
+instead of `IDLE`: the robot is there but its legs are not driven. The
+dashboard shows it as "Pas prêt" and keeps it unselectable, so neither button
+can be pressed too early.
 
 `start_mission` answers only once the mission is launched. The robot's legs
 have no controller until `joint_group_effort_controller` is spawned, and a gait
@@ -125,6 +140,13 @@ Nav2 own the robot then, and the dashboard greys the button out anyway.
 | `identify_duration` | `3.0` | seconds |
 | `identify_amplitude` | `0.25` | peak roll, radians (about 14°) |
 | `identify_frequency` | `1.0` | wiggles per second |
+| `identify_max_speedup` | `3.5` | see below |
+
+The gesture is timed in wall time, so it lasts 3 s for whoever watches. In a
+simulation running slower than real time that makes it faster for the robot,
+and past a point the legs twitch without the body rolling. So it never
+advances faster than `identify_max_speedup` times the simulation clock: at a
+real-time factor above 1/3.5 it lasts its 3 s, below that it stretches.
 
 ### Not on the physical robot
 
@@ -239,7 +261,7 @@ Work down the chain:
 ros2 node list | grep -E "rosbridge|node_controller"
 
 # 2. does the robot answer on its own, with no website involved?
-ros2 service call /go2/stop_mission go2_msgs/srv/StopMission "{}"
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
 
 # 3. did the backend reach rosbridge? Look for "Connected to the robot's
 #    rosbridge". A 503 from the dashboard means it did not.
@@ -249,6 +271,5 @@ docker logs -f website-backend-1
 ros2 action list                # /navigate_to_pose must be there
 ros2 topic echo /cmd_vel        # non zero during a mission, 0.0 after
 ros2 topic echo /algorithm_state  # what the algorithm says
-ros2 topic echo /go2/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
+ros2 topic echo /go2_1/robot_state  # what the backend gets, once a second: 1 EXPLORING, 0 IDLE
 ```
-

@@ -1,0 +1,46 @@
+%% Vue globale du projet : station au sol, couche d'autonomie et plateforme.
+%% L'ordre de déclaration des noeuds d'un sous-graphe fixe leur empilement au rendu : ne pas le trier.
+flowchart LR
+  OP(["Opérateur"])
+
+  subgraph STATION["Station au sol, docker compose website"]
+    direction LR
+
+    subgraph FRONTEND["Interface Web<br/>Angular, port 8080"]
+      direction TB
+      PAGES["Pages<br/>accueil, missions,<br/>robots, cartes"]
+      SVC["Services<br/>robot-data,<br/>mission-data,<br/>robot-socket"]
+    end
+
+    subgraph BACKEND["Serveur<br/>Flask, port 5050"]
+      direction TB
+      RC["robot_client<br/>roslibpy"]
+      SIO["Événements<br/>Socket.IO"]
+      API["Routes HTTP<br/>/api"]
+    end
+  end
+
+  subgraph ROBOT["docker compose robot, ROS 2 Jazzy, réseau hôte"]
+    direction LR
+    RB["rosbridge 9090<br/>liste blanche"]
+
+    subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
+      direction TB
+      COMP["Comportements<br/>exploration, trajectoires,<br/>détection d'objets"]
+      NAV["Navigation<br/>Nav2, slam_toolbox,<br/>filtre de zone"]
+      MISSION["Mission<br/>mission_manager,<br/>node_controller"]
+      PERC["Perception<br/>nuage vers scan, EKF"]
+    end
+  end
+
+  subgraph PLATEFORME["Plateforme,<br/>choisie au lancement"]
+    direction TB
+    SIM["Simulation<br/>Gazebo Harmonic,<br/>CHAMP,<br/>deux robots ou plus"]
+    REAL["Go2 X physiques<br/>SDK Unitree"]
+  end
+
+  OP -->|"navigateur"| FRONTEND
+  FRONTEND <-->|"HTTP : commandes<br/>Socket.IO : états"| BACKEND
+  BACKEND <-->|"WebSocket<br/>services de mission,<br/>robot_state"| RB
+  RB <--> AUTONOMIE
+  AUTONOMIE <-->|"vitesse,<br/>capteurs"| PLATEFORME

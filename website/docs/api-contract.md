@@ -22,12 +22,13 @@ the frontend receives.
 
 | `go2_msgs` | Value | Meaning |
 |---|---|---|
-| `0` | `IDLE` | Connected, no mission running |
+| `0` | `IDLE` | Ready, no mission running |
 | `1` | `EXPLORING` | Mission in progress |
 | `2` | `RETURNING` | Heading back to start position |
 | `3` | `ERROR` | Robot reported a fault, or its algorithm exited unexpectedly |
 | `4` | `IDENTIFYING` | Identifying itself |
 | `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
+| `6` | `NOT_READY` | Connected, but its leg controller is not active yet (simulation still starting): it can neither identify itself nor walk. Becomes `IDLE` by itself |
 | — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
@@ -51,12 +52,12 @@ the frontend receives.
 
 ```jsonc
 // GET robots: battery is null until the robot's first robot_state message
-// → 200 { "robots": [{ "id": "go2", "state": "IDLE", "battery": 87.5 }] }
+// → 200 { "robots": [{ "id": "go2_1", "state": "IDLE", "battery": 87.5 }] }
 
 // POST identify: 200 accepted, 409 refused (unknown robot, mission running,
 // already identifying), 503 robot unreachable. The robot_state that follows
 // says IDENTIFYING for the length of the gesture, then IDLE.
-// → 200 { "id": "go2", "accepted": true, "message": "Identifying" }
+// → 200 { "id": "go2_1", "accepted": true, "message": "Identifying" }
 
 // POST goto
 { "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }

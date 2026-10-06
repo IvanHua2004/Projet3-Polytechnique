@@ -3,6 +3,7 @@ import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
+  [RobotStatus.NotReady]: 'Pas prêt',
   [RobotStatus.Online]: 'En ligne',
   [RobotStatus.Starting]: 'Démarrage de la mission',
   [RobotStatus.Mission]: 'En mission',
@@ -18,6 +19,7 @@ export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStat
 export const MISSION_STATUSES: RobotStatus[] = [RobotStatus.Starting, RobotStatus.Mission];
 
 export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
+  [ContractState.NotReady, RobotStatus.NotReady],
   [ContractState.Idle, RobotStatus.Online],
   [ContractState.Starting, RobotStatus.Starting],
   [ContractState.Exploring, RobotStatus.Mission],

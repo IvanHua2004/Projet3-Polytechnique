@@ -10,11 +10,12 @@ namespace
 
 constexpr auto PENDING_START_CHECK_PERIOD = std::chrono::milliseconds(500);
 constexpr auto ALGORITHM_WATCH_PERIOD = std::chrono::milliseconds(500);
+constexpr auto JOINT_CONTROLLER_WATCH_PERIOD = std::chrono::milliseconds(500);
 // robot_state is otherwise only published on a change, so an idle robot would stay silent.
 // The backend marks a robot OFFLINE after a few missed beats (OFFLINE_TIMEOUT_SEC).
 constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds(1);
 constexpr auto IDENTIFY_PERIOD = std::chrono::milliseconds(20);
-constexpr auto DEFAULT_ROBOT_ID = "go2";
+constexpr auto DEFAULT_ROBOT_ID = "go2_1";
 
 std::string known_algorithm_ids()
 {
@@ -67,6 +68,7 @@ void NodeController::declare_parameters()
   identify_gesture_.duration = declare_parameter("identify_duration", 3.0);
   identify_gesture_.amplitude = declare_parameter("identify_amplitude", 0.25);
   identify_gesture_.frequency = declare_parameter("identify_frequency", 1.0);
+  identify_max_speedup_ = declare_parameter("identify_max_speedup", 3.5);
 }
 
 void NodeController::create_ros_interfaces()
@@ -110,6 +112,8 @@ void NodeController::create_ros_interfaces()
 
   pending_start_timer_ =
     create_wall_timer(PENDING_START_CHECK_PERIOD, [this] {serve_pending_start();});
+  joint_controller_watch_timer_ =
+    create_wall_timer(JOINT_CONTROLLER_WATCH_PERIOD, [this] {watch_joint_controller();});
   algorithm_watch_timer_ =
     create_wall_timer(ALGORITHM_WATCH_PERIOD, [this] {watch_algorithm();});
   heartbeat_timer_ = create_wall_timer(HEARTBEAT_PERIOD, [this] {publish_current_state();});
@@ -132,7 +136,6 @@ void NodeController::handle_start_mission(
 
   pending_start_ =
     PendingStart{algorithm_id, seconds_from_now(ready_timeout_), request_header};
-  required_controller_active_ = false;
 
   RCLCPP_INFO(
     get_logger(), "start_mission: '%s' waiting for the robot to be ready", algorithm_id.c_str());
@@ -212,28 +215,43 @@ std::optional<std::string> NodeController::identify_refusal_reason(
   if (is_identifying()) {
     return "Already identifying";
   }
+  if (!joints_ready()) {
+    return "The robot is not ready yet: '" + required_controller_ + "' is not active";
+  }
   return std::nullopt;
 }
 
 void NodeController::start_identify()
 {
-  identify_started_ = Clock::now();
+  identify_progress_ = IdentifyProgress{0.0, Clock::now(), now()};
   publish_state(RobotState::IDENTIFYING);
   identify_timer_ = create_wall_timer(IDENTIFY_PERIOD, [this] {play_identify();});
 }
 
 void NodeController::play_identify()
 {
-  if (!identify_started_) {
+  if (!identify_progress_) {
     return;
   }
-  const double elapsed =
-    std::chrono::duration<double>(Clock::now() - *identify_started_).count();
-  if (elapsed >= identify_gesture_.duration) {
+  // The gesture follows wall time, so the operator sees it last what it should. But a
+  // simulation runs slower than real time, and to the robot a wall-timed wiggle is that much
+  // faster: past a point the legs twitch and the body never rolls. So it advances no faster
+  // than identify_max_speedup times the robot's own clock, and stretches instead.
+  const Clock::time_point wall_time = Clock::now();
+  const rclcpp::Time node_time = now();
+  const double wall_step =
+    std::chrono::duration<double>(wall_time - identify_progress_->last_wall_time).count();
+  const double node_step = (node_time - identify_progress_->last_node_time).seconds();
+  identify_progress_->elapsed +=
+    std::clamp(node_step * identify_max_speedup_, 0.0, wall_step);
+  identify_progress_->last_wall_time = wall_time;
+  identify_progress_->last_node_time = node_time;
+
+  if (identify_progress_->elapsed >= identify_gesture_.duration) {
     stop_identify();
     return;
   }
-  body_pose_publisher_->publish(identify_pose(identify_gesture_, elapsed));
+  body_pose_publisher_->publish(identify_pose(identify_gesture_, identify_progress_->elapsed));
 }
 
 void NodeController::stop_identify()
@@ -243,14 +261,14 @@ void NodeController::stop_identify()
   }
   // Cancelled rather than reset: this can run inside the timer's own callback.
   identify_timer_->cancel();
-  identify_started_.reset();
+  identify_progress_.reset();
   body_pose_publisher_->publish(Pose());
   publish_state(RobotState::IDLE);
 }
 
 bool NodeController::is_identifying() const
 {
-  return identify_started_.has_value();
+  return identify_progress_.has_value();
 }
 
 void NodeController::serve_pending_start()
@@ -285,6 +303,14 @@ void NodeController::serve_pending_start()
   ask_controller_manager();
 }
 
+void NodeController::watch_joint_controller()
+{
+  // A pending start asks for itself; this covers identify, which needs the legs driven too.
+  if (!pending_start_ && !joints_ready()) {
+    ask_controller_manager();
+  }
+}
+
 void NodeController::ask_controller_manager()
 {
   if (controller_manager_request_in_flight_ || !controller_manager_client_->service_is_ready()) {
@@ -296,7 +322,12 @@ void NodeController::ask_controller_manager()
     std::make_shared<ListControllers::Request>(),
     [this](rclcpp::Client<ListControllers>::SharedFuture future) {
       controller_manager_request_in_flight_ = false;
+      const bool was_ready = joints_ready();
       required_controller_active_ = is_required_controller_active(future.get()->controller);
+      if (joints_ready() != was_ready) {
+        // Not left to the heartbeat: the dashboard unlocks the robot on this.
+        publish_current_state();
+      }
     });
 }
 
@@ -447,7 +478,12 @@ void NodeController::publish_state(uint8_t state)
 
 void NodeController::publish_current_state()
 {
-  robot_state_publisher_->publish(current_state_);
+  RobotState message = current_state_;
+  // A robot whose legs are not driven yet is there, but can neither walk nor identify itself.
+  if (message.state == RobotState::IDLE && !joints_ready()) {
+    message.state = RobotState::NOT_READY;
+  }
+  robot_state_publisher_->publish(message);
 }
 
 bool NodeController::mission_in_progress() const
@@ -457,10 +493,14 @@ bool NodeController::mission_in_progress() const
 
 bool NodeController::robot_is_ready_for(const Algorithm & algorithm) const
 {
-  const bool joints_ready = required_controller_.empty() || required_controller_active_;
   const bool navigation_ready = !algorithm.uses_nav2 ||
     navigation_client_->action_server_is_ready();
-  return joints_ready && navigation_ready;
+  return joints_ready() && navigation_ready;
+}
+
+bool NodeController::joints_ready() const
+{
+  return required_controller_.empty() || required_controller_active_;
 }
 
 std::string NodeController::namespace_without_slash() const
