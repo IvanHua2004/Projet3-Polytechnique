@@ -1,29 +1,44 @@
-"""Go2 simulation navigating autonomously on a map saved earlier.
-
-Runs the simulator plus the full Nav2 stack, including the map server and AMCL
-for localisation. Make a map with slam.launch.py first.
-
-    ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/my_map.yaml
-
-Set the initial pose in RViz with the "2D Pose Estimate" tool before giving a
-goal. AMCL does not know where the robot is until you do.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            OpaqueFunction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+
+
+def check_map_matches_world(context, *args, **kwargs):
+    """Abort when the map was toured on a different world than the one launching."""
+    map_yaml = LaunchConfiguration("map").perform(context)
+    world = LaunchConfiguration("world").perform(context)
+    recorded = None
+    try:
+        with open(map_yaml) as handle:
+            for line in handle:
+                if line.startswith("# world:"):
+                    recorded = line.split(":", 1)[1].strip()
+                    break
+                if not line.startswith("#"):
+                    break
+    except OSError as error:
+        raise RuntimeError(f"cannot read the map {map_yaml}: {error}") from error
+
+    if recorded and os.path.abspath(recorded) != os.path.abspath(world):
+        raise RuntimeError(
+            f"{map_yaml} was made on {recorded}, but this launch is starting "
+            f"{world}. AMCL would localise against the wrong map and say "
+            f"nothing. Pass world:={recorded}, or map a new world with "
+            f"go2_nav/scripts/map_world.py.")
+    return []
 
 
 def generate_launch_description():
     go2_bringup = get_package_share_directory("go2_bringup")
     go2_nav = get_package_share_directory("go2_nav")
-    unitree_go2_description = get_package_share_directory("unitree_go2_description")
+    go2_sim_world = get_package_share_directory("go2_sim_world")
 
-    default_world = os.path.join(unitree_go2_description, "worlds", "default.sdf")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -50,11 +65,11 @@ def generate_launch_description():
             os.path.join(go2_bringup, "launch", "sim.launch.py")
         ),
         launch_arguments={
-            # AMCL owns map->odom once it has localised. See slam.launch.py.
             "publish_map_odom_tf": "false",
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "randomize": "false",
         }.items(),
     )
 
@@ -68,4 +83,8 @@ def generate_launch_description():
         }.items(),
     )
 
-    return LaunchDescription(declared_arguments + [simulation, navigation])
+    return LaunchDescription(
+        declared_arguments
+        + [OpaqueFunction(function=check_map_matches_world),
+           simulation, navigation]
+    )

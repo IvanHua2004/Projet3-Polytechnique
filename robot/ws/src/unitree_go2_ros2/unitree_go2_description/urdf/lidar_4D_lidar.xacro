@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-    <xacro:macro name="lidar_l1">
+    <!-- INF3995-102 patch 4: prefix carries the per robot namespace, empty by default. -->
+    <xacro:macro name="lidar_l1" params="prefix:=''">
 
         <!-- Lidar L1-->
         <link name="lidar_l1_link">
@@ -39,7 +40,7 @@
 
         <gazebo reference="lidar_l1_link">
             <sensor name="lidar_l1" type="gpu_lidar">
-                <topic>unitree_lidar</topic>
+                <topic>${prefix}unitree_lidar</topic>
                 <update_rate>10</update_rate>
                 <lidar>
                     <scan>
@@ -68,7 +69,7 @@
                     </noise>
                 </lidar>
                 <visualize>false</visualize>
-                <gz_frame_id>lidar_l1_link</gz_frame_id>
+                <gz_frame_id>${prefix}lidar_l1_link</gz_frame_id>
                 <always_on>1</always_on>
             </sensor>
         </gazebo>

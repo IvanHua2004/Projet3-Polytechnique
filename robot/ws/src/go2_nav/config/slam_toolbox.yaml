@@ -5,7 +5,7 @@
 #                          static map->odom publisher must be turned off
 #   odom -> base_footprint owned by the two robot_localization EKF nodes
 #   base_footprint -> base_link and below, owned by robot_state_publisher
-slam_toolbox:
+/**/slam_toolbox:
   ros__parameters:
     use_sim_time: true
 
@@ -20,11 +20,17 @@ slam_toolbox:
     map_frame: map
     base_frame: base_footprint
     scan_topic: /scan
+    # Relative so each namespaced SLAM instance publishes its own map topic.
+    # The slam_toolbox default is absolute (/map), which makes every robot
+    # publish the same map and leaves Nav2's namespaced static layer empty.
+    map_name: map
     use_map_saver: true
     mode: mapping
 
     debug_logging: false
     throttle_scans: 1
+    # Keep a short backlog when EKF updates are delayed under multi-robot load.
+    scan_queue_size: 10
     transform_publish_period: 0.02
     map_update_interval: 2.0
     resolution: 0.05

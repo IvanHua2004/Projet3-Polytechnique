@@ -1,0 +1,263 @@
+import math
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    TimerAction,
+)
+from launch.conditions import IfCondition
+from launch.launch_description_sources import (
+    AnyLaunchDescriptionSource,
+    PythonLaunchDescriptionSource,
+)
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+ROBOT_ARGUMENTS = (
+    "world_init_y",
+    "world_init_z",
+    "world_init_heading",
+    "command_interface",
+    "disable_camera",
+    "disable_d455",
+    "disable_lidar_l1",
+    "disable_velodyne_lidar",
+)
+
+
+def launch_setup(context, *args, **kwargs):
+    """Start one shared world and an independent exploration stack per robot."""
+    go2_bringup = get_package_share_directory("go2_bringup")
+    go2_nav = get_package_share_directory("go2_nav")
+    try:
+        num_robots = int(LaunchConfiguration("num_robots").perform(context))
+        start_x = float(LaunchConfiguration("world_init_x").perform(context))
+        spacing = float(LaunchConfiguration("robot_spacing").perform(context))
+        startup_stagger = float(
+            LaunchConfiguration("startup_stagger_sec").perform(context)
+        )
+        nav_startup_delay = float(
+            LaunchConfiguration("nav_startup_delay_sec").perform(context)
+        )
+    except ValueError as error:
+        raise ValueError(
+            "'num_robots' must be a positive integer and positions/delays must be numbers"
+        ) from error
+    if num_robots < 1:
+        raise ValueError("'num_robots' must be a positive integer")
+    if not all(math.isfinite(value) for value in (
+        start_x, spacing, startup_stagger, nav_startup_delay
+    )):
+        raise ValueError("Spawn positions and startup delays must be finite")
+    if spacing <= 0:
+        raise ValueError("'robot_spacing' must be positive")
+    if startup_stagger < 0 or nav_startup_delay < 0:
+        raise ValueError("Startup delays must be non-negative")
+
+    world = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(go2_bringup, "launch", "world.launch.py")
+        ),
+        launch_arguments={
+            name: LaunchConfiguration(name)
+            for name in ("world", "gui", "randomize", "seed")
+        }.items(),
+    )
+
+    robot_launches = []
+    navigation_launches = []
+    mission_controllers = []
+    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
+    for index, robot_id in enumerate(robot_ids):
+        robot_arguments = {name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS}
+        robot_arguments.update(
+            {
+                "namespace": robot_id,
+                "robot_name": robot_id,
+                "world_init_x": str(start_x + index * spacing),
+                "publish_map_odom_tf": "false",
+            }
+        )
+        robot_launch = IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(go2_bringup, "launch", "robot.launch.py")
+            ),
+            launch_arguments=robot_arguments.items(),
+        )
+        robot_delay = index * startup_stagger
+        robot_launches.append(
+            robot_launch
+            if robot_delay == 0
+            else TimerAction(period=robot_delay, actions=[robot_launch])
+        )
+
+        navigation_launch = IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(go2_nav, "launch", "slam.launch.py")
+            ),
+            launch_arguments={
+                "namespace": robot_id,
+                "world_init_x": robot_arguments["world_init_x"],
+                "world_init_y": LaunchConfiguration("world_init_y"),
+                "world_init_heading": LaunchConfiguration("world_init_heading"),
+                "other_robots": ",".join(
+                    other for other in robot_ids if other != robot_id),
+                "rviz": "false",
+                "params_file": LaunchConfiguration("params_file"),
+                "slam_params_file": LaunchConfiguration("slam_params_file"),
+            }.items(),
+        )
+        navigation_delay = robot_delay + nav_startup_delay
+        navigation_launches.append(
+            TimerAction(period=navigation_delay, actions=[navigation_launch])
+        )
+        mission_controllers.append(
+            Node(
+                package="go2_controller",
+                executable="node_controller",
+                name="node_controller",
+                namespace=robot_id,
+                output="screen",
+                parameters=[{"robot_id": robot_id, "use_sim_time": True}],
+                condition=IfCondition(LaunchConfiguration("web_bridge")),
+            )
+        )
+
+    rviz_config = os.path.join(
+        get_package_share_directory("nav2_bringup"),
+        "rviz",
+        "nav2_default_view.rviz",
+    )
+    first_robot = "go2_1"
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        name="rviz2",
+        namespace=first_robot,
+        output="screen",
+        arguments=["-d", rviz_config],
+        parameters=[{"use_sim_time": True}],
+        remappings=[
+            ("/map", f"/{first_robot}/map"),
+            ("/scan", f"/{first_robot}/scan"),
+            ("/plan", f"/{first_robot}/plan"),
+            ("/global_costmap/costmap", f"/{first_robot}/global_costmap/costmap"),
+            ("/local_costmap/costmap", f"/{first_robot}/local_costmap/costmap"),
+            (
+                "/velodyne_points/points",
+                f"/{first_robot}/velodyne_points/points",
+            ),
+        ],
+        condition=IfCondition(LaunchConfiguration("rviz")),
+    )
+
+    return [
+        world,
+        *robot_launches,
+        *navigation_launches,
+        *mission_controllers,
+        rviz,
+    ]
+
+
+def generate_launch_description():
+    """Declare shared simulation settings and per-robot exploration options."""
+    go2_sim_world = get_package_share_directory("go2_sim_world")
+    go2_nav = get_package_share_directory("go2_nav")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
+    declared_arguments = [
+        DeclareLaunchArgument(
+            "num_robots",
+            default_value="2",
+            description="Number of robots to explore independently.",
+        ),
+        DeclareLaunchArgument(
+            "robot_spacing",
+            default_value="2.5",
+            description="Distance in metres between consecutive robots along X.",
+        ),
+        DeclareLaunchArgument(
+            "startup_stagger_sec",
+            default_value="0.0",
+            description="Delay between spawning consecutive robots. Zero "
+                        "spawns them together; raise it on a machine that "
+                        "cannot bring up every robot at once.",
+        ),
+        DeclareLaunchArgument(
+            "nav_startup_delay_sec",
+            default_value="15.0",
+            description="Delay between spawning a robot and starting its SLAM/Nav2 stack.",
+        ),
+        DeclareLaunchArgument("world", default_value=default_world),
+        DeclareLaunchArgument(
+            "gui",
+            default_value="true",
+            description="Open the Gazebo GUI. Set false to run headless, for "
+                        "example when no display is reachable.",
+        ),
+        DeclareLaunchArgument("randomize", default_value="false"),
+        DeclareLaunchArgument("seed", default_value=""),
+        DeclareLaunchArgument("world_init_x", default_value="0.0"),
+        DeclareLaunchArgument("world_init_y", default_value="0.0"),
+        DeclareLaunchArgument("world_init_z", default_value="0.25"),
+        DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument("command_interface", default_value="effort"),
+        DeclareLaunchArgument(
+            "disable_camera",
+            default_value="true",
+            description="Leave out the RGB camera to reduce Gazebo load; "
+                        "exploration only uses the Velodyne.",
+        ),
+        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
+        DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
+        DeclareLaunchArgument(
+            "params_file",
+            default_value=os.path.join(go2_nav, "config", "nav2_params.yaml"),
+            description="Nav2 parameters.",
+        ),
+        DeclareLaunchArgument(
+            "slam_params_file",
+            default_value=os.path.join(go2_nav, "config", "slam_toolbox.yaml"),
+            description="slam_toolbox parameters.",
+        ),
+        DeclareLaunchArgument(
+            "rviz",
+            default_value="true",
+            description="Open RViz displaying go2_1; TF contains every robot.",
+        ),
+        DeclareLaunchArgument(
+            "web_bridge",
+            default_value="true",
+            description="Start one rosbridge and per-robot mission controllers.",
+        ),
+        DeclareLaunchArgument("rosbridge_port", default_value="9090"),
+    ]
+
+    rosbridge = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(
+                get_package_share_directory("rosbridge_server"),
+                "launch",
+                "rosbridge_websocket_launch.xml",
+            )
+        ),
+        launch_arguments={
+            "port": LaunchConfiguration("rosbridge_port"),
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
+            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_pub_glob": "'[]'",
+            "params_glob": "'[]'",
+            "default_call_service_timeout": "70.0",
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
+    return LaunchDescription(
+        declared_arguments
+        + [rosbridge, OpaqueFunction(function=launch_setup)]
+    )

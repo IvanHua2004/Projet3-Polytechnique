@@ -1,14 +1,36 @@
-from flask_cors import CORS
-from flask import Flask
+import eventlet
+
+eventlet.monkey_patch()
+
+import logging  # noqa: E402
+
+from flask import Flask  # noqa: E402
+from flask_cors import CORS  # noqa: E402
+
+from api_routes import api  # noqa: E402
+from constants.server import (  # noqa: E402
+    ASYNC_MODE,
+    CORS_ALLOWED_ORIGINS,
+    HOST,
+    LOG_FORMAT,
+    LOG_LEVEL,
+    PORT,
+)
+from extensions import robot_client, socketio  # noqa: E402
+from socket_events import emit_state_update, watch_for_offline_robots  # noqa: E402
+
+logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 CORS(app)
 
-
-@app.route("/")
-def hello_world():
-    return "Hello world"
+app.register_blueprint(api)
+socketio.init_app(app, cors_allowed_origins=CORS_ALLOWED_ORIGINS, async_mode=ASYNC_MODE)
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5050)
+    robot_client.connect(on_state=emit_state_update)
+    socketio.start_background_task(watch_for_offline_robots)
+    logger.info("Starting backend on %s:%s", HOST, PORT)
+    socketio.run(app, host=HOST, port=PORT)

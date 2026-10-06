@@ -1,46 +1,24 @@
-"""Go2 simulation, without mapping or navigation.
-
-Thin wrapper over unitree_go2_sim's launch file, which is vendored upstream
-code. Project defaults belong here rather than in the vendored copy, so that
-updating the vendor stays a clean drop-in.
-
-The RealSense D455 and the 4D Lidar L1 are off by default. Both are rendered
-sensors, and under software rendering they cost more than the simulation can
-afford. The Velodyne stays on because SLAM and Nav2 consume it.
-"""
-
 import os
 
 from ament_index_python.packages import get_package_share_directory
+from go2_bringup.constants.launch_arguments import ROBOT_ARGUMENTS
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
-
-# Passed straight through to the vendored launch file.
-FORWARDED_ARGUMENTS = (
-    "rviz",
-    "gui",
-    "world",
-    "robot_name",
-    "world_init_x",
-    "world_init_y",
-    "world_init_z",
-    "world_init_heading",
-    "command_interface",
-    "publish_map_odom_tf",
-    "disable_camera",
-    "disable_d455",
-    "disable_lidar_l1",
-    "disable_velodyne_lidar",
+from launch.conditions import IfCondition
+from launch.launch_description_sources import (
+    AnyLaunchDescriptionSource,
+    PythonLaunchDescriptionSource,
 )
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    go2_bringup = get_package_share_directory("go2_bringup")
+    go2_sim_world = get_package_share_directory("go2_sim_world")
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
-    unitree_go2_description = get_package_share_directory("unitree_go2_description")
 
-    default_world = os.path.join(unitree_go2_description, "worlds", "default.sdf")
+    default_world = os.path.join(go2_sim_world, "worlds", "arena.sdf")
 
     declared_arguments = [
         DeclareLaunchArgument(
@@ -61,17 +39,40 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,
-            description="Path to the Gazebo world file.",
+            description="Path to the Gazebo world file. Defaults to the "
+                        "project's bounded arena. The vendored open-plane "
+                        "world is still reachable with "
+                        "world:=$(ros2 pkg prefix --share "
+                        "unitree_go2_description)/worlds/default.sdf",
         ),
         DeclareLaunchArgument(
-            "robot_name", default_value="go2",
-            description="Name the robot is spawned under in Gazebo.",
+            "randomize", default_value="false",
+            description="Generate a fresh random world before starting, for "
+                        "R.C.3. Two successive launches give two different "
+                        "environments without restarting the container.",
+        ),
+        DeclareLaunchArgument(
+            "seed", default_value="",
+            description="Reproduce a particular random world. Only read when "
+                        "randomize is true.",
+        ),
+        DeclareLaunchArgument(
+            "namespace", default_value="",
+            description="Per robot namespace, for example go2_1. Empty, the "
+                        "default, reproduces the un-namespaced graph exactly, "
+                        "which is what slam.launch.py and nav.launch.py still "
+                        "expect.",
+        ),
+        DeclareLaunchArgument(
+            "robot_name", default_value="",
+            description="Name the robot is spawned under in Gazebo. Empty "
+                        "follows the namespace, or 'go2' when there is none.",
         ),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
-            "world_init_z", default_value="0.375",
-            description="Spawn height. Too low and the robot starts inside the ground.",
+            "world_init_z", default_value="0.25",
+            description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
@@ -104,15 +105,79 @@ def generate_launch_description():
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
+        DeclareLaunchArgument(
+            "web_bridge", default_value="true",
+            description="Start rosbridge and go2_controller, which is what "
+                        "lets the web dashboard run missions. Set false to keep "
+                        "/cmd_vel to yourself, for teleop or for a test that "
+                        "must not be disturbed.",
+        ),
+        DeclareLaunchArgument(
+            "rosbridge_port", default_value="9090",
+            description="Port rosbridge listens on. The website backend "
+                        "connects to it with roslibpy; see ROSBRIDGE_PORT in "
+                        "website/backend/constants/server.py.",
+        ),
     ]
 
-    simulation = IncludeLaunchDescription(
+    world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(unitree_go2_sim, "launch", "unitree_go2_launch.py")
+            os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name) for name in FORWARDED_ARGUMENTS
+            "world": LaunchConfiguration("world"),
+            "gui": LaunchConfiguration("gui"),
+            "randomize": LaunchConfiguration("randomize"),
+            "seed": LaunchConfiguration("seed"),
         }.items(),
     )
 
-    return LaunchDescription(declared_arguments + [simulation])
+    robot = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(go2_bringup, "launch", "robot.launch.py")
+        ),
+        launch_arguments={
+            name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS
+        }.items(),
+    )
+
+    rosbridge = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(get_package_share_directory("rosbridge_server"),
+                         "launch", "rosbridge_websocket_launch.xml")
+        ),
+        launch_arguments={
+            "port": LaunchConfiguration("rosbridge_port"),
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
+            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_pub_glob": "'[]'",
+            "params_glob": "'[]'",
+            # start_mission can wait up to node_controller's ready_timeout
+            # (60 s); roslibpy cannot raise the 5 s default per call.
+            "default_call_service_timeout": "70.0",
+        }.items(),
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
+    web_bridge = Node(
+        package="go2_controller",
+        executable="node_controller",
+        name="node_controller",
+        namespace=LaunchConfiguration("namespace"),
+        output="screen",
+        parameters=[{"use_sim_time": True}],
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        name="rviz2",
+        arguments=["-d", os.path.join(unitree_go2_sim, "rviz/rviz.rviz")],
+        parameters=[{"use_sim_time": True}],
+        condition=IfCondition(LaunchConfiguration("rviz")),
+    )
+
+    return LaunchDescription(
+        declared_arguments + [world, robot, rosbridge, web_bridge, rviz]
+    )

@@ -1,1 +1,62 @@
 /* You can add global styles to this file, and also import other style files */
+
+:root {
+  --bg: #050b14;
+  --surface: #0a1420;
+  --border: #16283a;
+  --cyan: #22d3ee;
+  --cyan-dim: rgba(34, 211, 238, 0.35);
+  --green: #22c55e;
+  --blue: #3b82f6;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --text: #e6f7fb;
+  --text-muted: #9db3bd;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Single scale lever: every rem-based size in the app (and anything
+     that inherits an unset font-size) grows proportionally from here.
+     Scales fluidly with the viewport instead of jumping at fixed
+     breakpoints: 16px at a 13" laptop (~1280px), 20px at a 16" laptop
+     (~1920px), up to 32px on a 4K display (3840px). Below ~770px it holds
+     at 14px so phones and tablets keep readable text. */
+  font-size: clamp(14px, 8px + 0.625vw, 32px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  user-select: none;
+}
+
+/* Shared status color utilities: reused by the robot list, the robot detail
+   view, and anywhere else that needs to color something by robot status. */
+.status-online { color: var(--green); }
+.status-starting { color: var(--blue); }
+.status-mission { color: var(--blue); }
+.status-maintenance { color: var(--amber); }
+.status-offline { color: var(--red); }
+.status-identifying { color: var(--cyan); }
+.status-error { color: var(--red); }
+
+.status-not-ready-bg { background: var(--amber); }
+.status-online-bg { background: var(--green); }
+.status-starting-bg { background: var(--blue); }
+.status-mission-bg { background: var(--blue); }
+.status-maintenance-bg { background: var(--amber); }
+.status-offline-bg { background: var(--red); }
+.status-identifying-bg { background: var(--cyan); }
+.status-error-bg { background: var(--red); }

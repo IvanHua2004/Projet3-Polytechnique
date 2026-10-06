@@ -1,0 +1,23 @@
+%% Retour à la base : un seul chemin pour trois déclencheurs (R.F.6, R.F.7, R.F.24).
+sequenceDiagram
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant MM as mission_manager
+  participant NC as node_controller
+  participant NAV as Nav2
+
+  alt demande de l'opérateur
+    BE->>RB: /go2_N/return_home
+    RB->>MM: ReturnHome
+  else batterie sous le seuil, 30 % par défaut
+    MM->>MM: seuil franchi
+  else station perdue
+    MM->>MM: aucun battement pendant le délai
+  end
+  MM->>NC: arrête l'algorithme
+  NC-->>MM: algorithme arrêté
+  MM->>NAV: annule le but en cours
+  MM->>NAV: navigate_to_pose vers la pose de départ
+  MM-)RB: robot_state RETURNING
+  NAV-->>MM: base atteinte
+  MM-)RB: robot_state IDLE

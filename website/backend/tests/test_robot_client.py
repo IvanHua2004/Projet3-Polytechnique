@@ -1,0 +1,68 @@
+import pytest
+
+import robot_client as robot_client_module
+from constants.robot_state import RobotState
+from constants.server import OFFLINE_TIMEOUT_SEC
+from robot_client import RobotClient
+
+IDLE_MESSAGE = {"state": 0, "battery_percent": 80.0}
+EXPLORING_MESSAGE = {"state": 1, "battery_percent": 79.0}
+STARTING_MESSAGE = {"state": 5, "battery_percent": 80.0}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(robot_client_module.time, "monotonic", lambda: now[0])
+    return now
+
+
+@pytest.fixture
+def client():
+    return RobotClient("localhost", 9090, ["go2_1", "go2_2"])
+
+
+def states(client):
+    return {robot["id"]: robot["state"] for robot in client.robots()}
+
+
+def test_a_robot_is_offline_until_it_reports(client):
+    assert states(client) == {"go2_1": RobotState.OFFLINE, "go2_2": RobotState.OFFLINE}
+
+
+def test_record_state_returns_the_state_only_when_it_changes(client, clock):
+    assert client.record_state("go2_1", IDLE_MESSAGE) == RobotState.IDLE
+    assert client.record_state("go2_1", IDLE_MESSAGE) is None
+    assert client.record_state("go2_1", EXPLORING_MESSAGE) == RobotState.EXPLORING
+    assert client.robots()[0] == {"id": "go2_1", "state": RobotState.EXPLORING, "battery": 79.0}
+
+
+def test_a_robot_that_keeps_reporting_stays_online(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += OFFLINE_TIMEOUT_SEC - 1
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += OFFLINE_TIMEOUT_SEC - 1
+
+    assert client.mark_silent_robots_offline() == []
+    assert states(client)["go2_1"] == RobotState.IDLE
+
+
+def test_a_silent_robot_is_marked_offline_once(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += OFFLINE_TIMEOUT_SEC + 1
+
+    assert client.mark_silent_robots_offline() == ["go2_1"]
+    assert client.robots()[0] == {"id": "go2_1", "state": RobotState.OFFLINE, "battery": None}
+    assert client.mark_silent_robots_offline() == []
+
+
+def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += OFFLINE_TIMEOUT_SEC + 1
+    client.mark_silent_robots_offline()
+
+    assert client.record_state("go2_1", IDLE_MESSAGE) == RobotState.IDLE
+
+
+def test_a_pending_mission_start_is_reported_as_starting(client, clock):
+    assert client.record_state("go2_1", STARTING_MESSAGE) == RobotState.STARTING

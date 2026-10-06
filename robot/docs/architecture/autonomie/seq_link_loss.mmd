@@ -1,0 +1,21 @@
+%% Perte de communication : avec la station, puis avec le robot (R.F.24).
+sequenceDiagram
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant MM as mission_manager
+  participant NAV as Nav2
+  participant PF as Plateforme
+
+  loop chaque seconde
+    BE-)RB: battement sur /heartbeat
+    RB-)MM: battement
+  end
+  Note over BE: serveur arrêté, essai de R.F.24
+  MM->>MM: délai dépassé sans battement
+  MM->>NAV: retour à la base, séquence dédiée
+  Note over MM: RETURNING reste publié et sera lu à la reconnexion
+
+  PF--xMM: télémétrie interrompue
+  MM->>NAV: annule tous les buts
+  MM-)RB: robot_state ERROR
+  Note over MM,PF: sans lien, le robot ne peut que s'arrêter

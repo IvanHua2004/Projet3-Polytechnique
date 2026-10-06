@@ -1,4 +1,8 @@
-footprint_to_odom_ekf:
+# INF3995-102 patch 4: the /**/ wildcard so this file applies to a namespaced
+# node as well as a bare one. Without it the EKF came up with no inputs at all
+# and published nothing. Frame names are overridden per robot in
+# robot.launch.py.
+/**/footprint_to_odom_ekf:
   ros__parameters:
     frequency: 50.0
     publish_tf: true
