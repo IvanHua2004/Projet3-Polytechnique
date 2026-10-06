@@ -7,7 +7,7 @@ sequenceDiagram
   participant NAV as Nav2
 
   alt demande de l'opérateur
-    BE->>RB: /robotN/return_home
+    BE->>RB: /go2_N/return_home
     RB->>MM: ReturnHome
   else batterie sous le seuil, 30 % par défaut
     MM->>MM: seuil franchi

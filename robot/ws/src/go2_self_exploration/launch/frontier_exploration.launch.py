@@ -8,7 +8,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     arguments = [
         DeclareLaunchArgument("namespace", default_value=""),
-        DeclareLaunchArgument("robot_id", default_value="go2"),
+        DeclareLaunchArgument("robot_id", default_value="go2_1"),
     ]
 
     explorer = Node(

@@ -407,16 +407,16 @@ otherwise the test cannot see your class.
 ## Architecture diagrams
 
 The architecture sections of the project report are drawn from the Mermaid
-sources in `robot/docs/architecture/`: `autonomie/` for the autonomy layer,
-`simulation/` for the simulated environment, both styled by the shared
-`mermaid.json`. Edit those, never the images. They describe the target
+sources in `robot/docs/architecture/`: `global/` for the whole project,
+`autonomie/` for the autonomy layer, `simulation/` for the simulated
+environment, all styled by the shared `mermaid.json`. Edit those, never the images. They describe the target
 architecture, not the current state of each branch. To re-export at print
 resolution, outside the repository:
 
 ```bash
 cd robot/docs/architecture
 OUT=~/architecture-png
-for d in autonomie simulation; do
+for d in global autonomie simulation; do
   mkdir -p "$OUT/$d"
   for f in "$d"/*.mmd; do
     npx -y -p @mermaid-js/mermaid-cli mmdc -i "$f" -o "$OUT/${f%.mmd}.png" \

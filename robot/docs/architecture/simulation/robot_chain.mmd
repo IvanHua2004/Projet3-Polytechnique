@@ -1,6 +1,6 @@
 %% Chaîne d'un robot simulé : les flèches suivent les données, avec le nom du sujet.
 flowchart TB
-  subgraph COMMANDES["Autonomie, robotN/"]
+  subgraph COMMANDES["Autonomie, go2_N/"]
     direction LR
     CM["collision_monitor"]
     MM["mission_manager"]
@@ -12,7 +12,7 @@ flowchart TB
   SE["CHAMP<br/>state_estimation"]
   BR["Ponts<br/>ros_gz"]
 
-  subgraph MESURES["Autonomie, robotN/"]
+  subgraph MESURES["Autonomie, go2_N/"]
     direction LR
     PERC["Perception<br/>EKF, scan"]
     DET["Détection<br/>d'objets"]

@@ -52,6 +52,7 @@ body {
 .status-identifying { color: var(--cyan); }
 .status-error { color: var(--red); }
 
+.status-not-ready-bg { background: var(--amber); }
 .status-online-bg { background: var(--green); }
 .status-starting-bg { background: var(--blue); }
 .status-mission-bg { background: var(--blue); }

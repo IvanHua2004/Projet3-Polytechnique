@@ -7,7 +7,7 @@ install(DIRECTORY config launch maps
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(PROGRAMS scripts/go_to.py scripts/map_world.py
+install(PROGRAMS scripts/go_to.py scripts/map_world.py scripts/robot_scan_filter.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -26,6 +26,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
+  ament_add_pytest_test(test_robot_scan_filter test/test_robot_scan_filter.py)
   ament_add_pytest_test(test_world_geometry test/test_world_geometry.py)
 
   # Q000 only; see the note in the config file.

@@ -29,6 +29,7 @@ services:
 
     volumes:
       - ./ws:/home/ws
+      - ./fastdds_localhost.xml:/etc/fastdds/localhost.xml:ro
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
 
     environment:
@@ -42,8 +43,13 @@ services:
       # and is correct here because every node runs inside this container.
       GZ_IP: "127.0.0.1"
       ROS_DOMAIN_ID: "42"
-      # ROS_LOCALHOST_ONLY was removed in Jazzy and is silently ignored.
-      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      # Discovery stays on loopback, but through fastdds_localhost.xml rather
+      # than ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST: that mode only reaches
+      # the first 32 ROS processes, so the second robot of a multi-robot
+      # launch could not see its own nodes. SYSTEM_DEFAULT lets the XML apply.
+      # (ROS_LOCALHOST_ONLY was removed in Jazzy and is silently ignored.)
+      ROS_AUTOMATIC_DISCOVERY_RANGE: SYSTEM_DEFAULT
+      FASTDDS_DEFAULT_PROFILES_FILE: /etc/fastdds/localhost.xml
       # Software rendering by default so this works without GPU drivers.
       # Use docker-compose.gpu.yml to turn it off.
       LIBGL_ALWAYS_SOFTWARE: "1"

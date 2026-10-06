@@ -78,32 +78,95 @@ and the viewer is not.
 ## Autonomous exploration
 
 `go2_self_exploration` explores on its own: it looks for frontiers, the free
-cells next to unknown ones in `/map`, and sends the most useful one to Nav2 as
-a goal, again every second, until none is left. It is a mission algorithm, so
-`node_controller` starts and stops it; it serves no service itself.
+cells next to unknown ones in that robot's map, and sends the most useful one to
+its Nav2 stack as a goal, again every second, until none is left. Each robot
+gets its own SLAM map, Nav2 stack, frontier explorer, and mission controller;
+the maps are not merged. The world, Gazebo clock bridge, and rosbridge are
+shared. The default launch starts two robots, and `num_robots` controls the
+count:
 
 ```bash
-ros2 launch go2_bringup exploration.launch.py
+ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
-Wait until the robot is standing, then press "Lancer la mission" on the
-dashboard, or call the service directly:
+To keep the full terminal output and per-node ROS logs in the workspace instead
+of losing them in the scrolling terminal, run the logging wrapper from `/home/ws`:
 
 ```bash
-ros2 service call /go2/start_mission go2_msgs/srv/StartMission "{}"
-ros2 service call /go2/stop_mission  go2_msgs/srv/StopMission  "{}"
-ros2 topic echo /go2/robot_state
+bash run_exploration.sh num_robots:=2 rviz:=false
 ```
 
-When no reachable frontier remains, the explorer publishes `IDLE` and exits,
-and `node_controller` reports the mission as finished. For a headless run, use
-`gui:=false rviz:=false`.
+It prints a unique directory under `/home/ws/logs/`; `console.log` contains all
+launch and child-process output, while `ros/` contains ROS logger files. The
+directory is on the mounted workspace, so it remains available after the
+container restarts. To find the second robot's Nav2 startup messages, search
+the printed directory:
+
+```bash
+grep -n -E 'go2_2.controller_server|go2_2.lifecycle_manager_navigation' \
+  /home/ws/logs/exploration_*/console.log
+```
+
+`exploration.launch.py` spawns every robot at once and starts each robot's
+SLAM/Nav2 stack 15 seconds after its spawn. On a machine that cannot bring
+them all up together, spread the spawns out with `startup_stagger_sec` (seconds
+between consecutive robots); `nav_startup_delay_sec` moves the Nav2 delay. A
+headless, lower-load launch is:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py num_robots:=2 gui:=false rviz:=false
+```
+
+The RGB camera is disabled by default in this launch to leave more Gazebo
+resources for the robots' controllers and lidar processing; autonomous
+exploration only uses the Velodyne. To include the RGB camera, pass
+`disable_camera:=false`.
+
+Wait until each robot's Nav2 servers are `active [3]` before starting its
+mission; for example, check `/go2_2/controller_server` with
+`ros2 lifecycle get /go2_2/controller_server`. Start and stop missions
+separately.
+The IDs and namespaces are `go2_1`, `go2_2`, etc.; each robot has its own
+services and state topic:
+
+```bash
+ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission
+ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission
+ros2 topic echo /go2_1/robot_state
+ros2 topic echo /go2_2/robot_state
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission
+```
+
+Each SLAM instance publishes its map under its namespace (`/go2_1/map`,
+`/go2_2/map`), in its own frame (`go2_1/map`, `go2_2/map`). That frame is
+placed in the shared `map` frame at the robot's spawn pose, so RViz shows the
+robots and their maps where Gazebo has them. See
+[Running more than one robot](multi-robot.md). A relative `map_name` in `slam_toolbox.yaml` is important here:
+slam_toolbox defaults to the absolute `/map`, which would make Nav2's
+namespaced costmaps wait forever for their own map.
+
+The web dashboard can start or stop each robot independently as well. When no
+reachable frontier remains, that robot's explorer publishes `IDLE` and exits,
+and its `node_controller` reports the mission as finished. RViz displays
+`go2_1` by default; the shared TF tree contains every robot. For a headless run,
+use `gui:=false rviz:=false`.
 
 To watch the map grow and the goals it picks:
 
 ```bash
-rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz --ros-args -p use_sim_time:=true
+rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz \
+  --ros-args -p use_sim_time:=true \
+  -r /map:=/go2_1/map \
+  -r /scan:=/go2_1/scan \
+  -r /plan:=/go2_1/plan \
+  -r /global_costmap/costmap:=/go2_1/global_costmap/costmap \
+  -r /local_costmap/costmap:=/go2_1/local_costmap/costmap \
+  -r /velodyne_points/points:=/go2_1/velodyne_points/points
 ```
+
+Set RViz's Fixed Frame to `map`. The command remaps the default view's map, scan,
+and costmap subscriptions to `go2_1`; add a Map display on `/go2_2/map` and its
+costmaps to see the other robot, in its place next to the first.
 
 ## Checking it is healthy
 
@@ -244,4 +307,3 @@ applied together, puts the robot on its back. That is worth knowing not because
 falling is dramatic but because of what it does to the diagnosis: a robot on its
 back points the Velodyne at the sky, so `/scan` goes to nonsense and every
 downstream symptom points somewhere other than the cause.
-
