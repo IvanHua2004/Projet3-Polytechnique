@@ -261,7 +261,7 @@ through to it:
 | Argument | Default | Meaning |
 |---|---|---|
 | `randomize`, `seed` | `false`, *empty* | Generate a random world instead. See [random-worlds.md](docs/random-worlds.md) |
-| `namespace` | *empty* | Put the robot under `/robot1` and so on. Empty reproduces the un-namespaced graph exactly |
+| `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
 | `disable_d455` | `true` | Leave out the RealSense depth camera |
@@ -326,8 +326,9 @@ its legs and drifts slowly, which reads as nothing moving.
 Three couplings to know about before debugging anything. Two of them have
 already caused real failures.
 
-The transform tree is `map` to `odom` to `base_footprint` to `base_link`, or
-`map` to `robot1/odom` and so on once a namespace is in play. `odom` to
+The transform tree is `map` to `odom` to `base_footprint` to `base_link`. Once a
+namespace is in play under SLAM, each robot gets its own map frame:
+`map` to `go2_1/map` to `go2_1/odom` and so on. `odom` to
 `base_footprint` comes from two `robot_localization` EKF nodes started by
 `robot.launch.py`. `map` to `odom` is owned by slam_toolbox while mapping and
 by AMCL while navigating, so the simulator's own static publisher for that edge
@@ -348,7 +349,7 @@ Velocity commands reach the robot as
 `/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel`, which CHAMP
 subscribes to. Every link in that chain has to be configured or the robot sits
 still while Nav2 reports a perfectly good plan. Under a namespace every one of
-those is prefixed, `/robot1/cmd_vel` and so on, and the remap that feeds CHAMP
+those is prefixed, `/go2_1/cmd_vel` and so on, and the remap that feeds CHAMP
 is relative for exactly that reason.
 
 A mission algorithm that navigates sends goals to Nav2 rather than velocities

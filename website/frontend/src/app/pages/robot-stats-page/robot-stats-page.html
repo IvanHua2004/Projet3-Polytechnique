@@ -3,6 +3,7 @@
 <app-page-shell title="État de la flotte">
   <div class="summary">
     <span class="summary-item">Total: <strong>{{ robots().length }}</strong></span>
+    <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
     <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
     <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
     <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>

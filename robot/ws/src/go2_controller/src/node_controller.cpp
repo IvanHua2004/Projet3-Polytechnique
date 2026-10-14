@@ -6,7 +6,7 @@ namespace go2_controller
 namespace
 {
 
-constexpr auto DEFAULT_ROBOT_ID = "go2";
+constexpr auto DEFAULT_ROBOT_ID = "go2_1";
 constexpr auto DEFAULT_ALGORITHM = "frontier_exploration";
 
 }  // namespace

@@ -2,7 +2,7 @@
 flowchart LR
   BE["Station<br/>au sol"]
 
-  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous robotN/"]
+  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
     direction TB
     RB["rosbridge<br/>liste blanche"]
     AUT["Mission,<br/>navigation,<br/>perception"]
@@ -11,7 +11,7 @@ flowchart LR
   subgraph SIMULATION["Environnement simulé, si platform:=sim"]
     direction LR
 
-    subgraph ROBOTS["Par robot simulé, sous robotN/"]
+    subgraph ROBOTS["Par robot simulé, sous go2_N/"]
       direction TB
       CHAMP["Locomotion<br/>CHAMP"]
       RSP["robot_state_<br/>publisher"]

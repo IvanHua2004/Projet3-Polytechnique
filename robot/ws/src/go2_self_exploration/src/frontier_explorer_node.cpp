@@ -11,16 +11,19 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   tf_buffer_(this->get_clock()),
   tf_listener_(tf_buffer_)
 {
-  robot_id_ = this->declare_parameter<std::string>("robot_id", "go2");
-
-  std::string ns = this->get_namespace();
-  if (!ns.empty() && ns.front() == '/') {
-    ns.erase(0, 1);
+  robot_id_ = this->declare_parameter<std::string>("robot_id", "go2_1");
+  // Each robot's SLAM owns <namespace>/map, so the pose must be read in that
+  // frame, the one the map it explores is expressed in.
+  std::string frame_prefix = get_namespace();
+  frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
+  if (!frame_prefix.empty()) {
+    frame_prefix += "/";
   }
-  base_frame_ = ns.empty() ? "base_footprint" : ns + "/base_footprint";
+  robot_frame_ = frame_prefix + "base_footprint";
+  map_frame_ = frame_prefix + "map";
 
   map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
-    "/map", TOPIC_QUEUE_DEPTH,
+    "map", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
@@ -210,7 +213,7 @@ bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
 {
   try {
     const auto transform =
-      tf_buffer_.lookupTransform("map", base_frame_, tf2::TimePointZero);
+      tf_buffer_.lookupTransform(map_frame_, robot_frame_, tf2::TimePointZero);
     robot_pose.position.x = transform.transform.translation.x;
     robot_pose.position.y = transform.transform.translation.y;
     robot_pose.position.z = transform.transform.translation.z;

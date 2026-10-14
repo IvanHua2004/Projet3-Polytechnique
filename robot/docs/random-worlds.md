@@ -70,8 +70,8 @@ ros2 run go2_sim_world generate_world.py --spawn 0,0 --spawn 2.5,0 \
   --output /home/ws/worlds_generated/multi.sdf
 
 ros2 launch go2_bringup world.launch.py world:=/home/ws/worlds_generated/multi.sdf
-ros2 launch go2_bringup robot.launch.py namespace:=robot1 world_init_x:=0.0
-ros2 launch go2_bringup robot.launch.py namespace:=robot2 world_init_x:=2.5
+ros2 launch go2_bringup robot.launch.py namespace:=go2_1 world_init_x:=0.0
+ros2 launch go2_bringup robot.launch.py namespace:=go2_2 world_init_x:=2.5
 ```
 
 **Two worlds side by side**, to compare files, not windows:

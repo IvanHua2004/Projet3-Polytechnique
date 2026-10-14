@@ -1,4 +1,5 @@
 export enum ContractState {
+  NotReady = 'NOT_READY',
   Idle = 'IDLE',
   Starting = 'STARTING',
   Exploring = 'EXPLORING',

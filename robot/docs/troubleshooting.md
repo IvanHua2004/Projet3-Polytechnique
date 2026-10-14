@@ -18,7 +18,7 @@
 | Builds for you, fails on a clean checkout | A dependency is missing from `package.xml` or `find_package` |
 | Confusing CMake errors after a refactor | `rm -rf build install log` and rebuild |
 | `colcon test` says failed but not why | Run `colcon test-result --verbose` |
-| `ros2 control list_controllers` is empty or inactive | Gazebo started too slowly. Raise the `TimerAction` periods in `go2_bringup/launch/robot.launch.py`. Under a namespace, point the check at the right manager: `-c /robot1/controller_manager` |
+| `ros2 control list_controllers` is empty or inactive | Gazebo started too slowly. Raise the `TimerAction` periods in `go2_bringup/launch/robot.launch.py`. Under a namespace, point the check at the right manager: `-c /go2_1/controller_manager` |
 | The robot collapses instead of standing | The effort controller did not activate. Same fix as above |
 | Nav2 reports a valid path but the robot does not move | Something in the `cmd_vel` chain is misconfigured; see "How the pieces fit together" in the [README](../README.md#how-the-pieces-fit-together). Check each topic with `ros2 topic hz` |
 | `nav.launch.py` aborts with "Failed to bring up all requested nodes" and AMCL repeats "Please set the initial pose" | AMCL has no pose, so nothing publishes `map`->`odom` and the global costmap cannot activate. Confirm `set_initial_pose: true` is in the `amcl` section of `nav2_params.yaml` |
@@ -34,12 +34,14 @@
 | An edit to `entrypoint.sh` or `ros_setup.sh` seems to have no effect | Both are `COPY`ed into the image, not bind-mounted. `docker compose up -d` reuses the existing image; you need `docker compose build` first |
 | `worlds_generated/` is empty after starting the container | The workspace was not built when the entrypoint ran. Build it, then `ros2 run go2_sim_world generate_world.py`, or just pass `randomize:=true` at launch |
 | A package stops configuring with `Could not find a package configuration file provided by "ament_cmake_flake8"` | The image lost a linter. They are installed by name in the Dockerfile precisely so this does not happen; rebuild the image; do not edit the CMakeLists |
-| A node in a namespace behaves as if its parameter file were empty | A bare node-name key does not match a namespaced node. Check the file starts with `/**/`, and confirm with `ros2 param get /robot1/<node> <param>` |
-| `/robot1/odom` is silent while `/robot1/odom/raw` publishes | The EKF got none of its parameters, so it has no inputs. Same wildcard cause as the row above |
-| Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /robot2/cmd_vel` while driving robot1 |
-| Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /robot1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
+| A node in a namespace behaves as if its parameter file were empty | A bare node-name key does not match a namespaced node. Check the file starts with `/**/`, and confirm with `ros2 param get /go2_1/<node> <param>` |
+| `/go2_1/odom` is silent while `/go2_1/odom/raw` publishes | The EKF got none of its parameters, so it has no inputs. Same wildcard cause as the row above |
+| Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /go2_2/cmd_vel` while driving go2_1 |
+| Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /go2_1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
 | Two robots, one sensor stream | A Gazebo topic in the xacro is missing its prefix. `gz topic -l` shows the real names; each robot must have its own |
+| One robot works, the next one hangs on `Waiting for service controller_server/get_state...`, spawners cannot reach `list_controllers`, or `ros2 node list` shows a different partial graph each time | DDS discovery capped at 32 processes. Check `docker compose exec robot env \| grep -E 'DISCOVERY_RANGE\|FASTDDS'` shows `SYSTEM_DEFAULT` and `/etc/fastdds/localhost.xml`. See [A note on ROS discovery](#a-note-on-ros-discovery) |
 | The second robot never spawns | Gazebo refuses a duplicate model name. `robot_name` follows the namespace, so give the two robots different namespaces |
+| RViz draws the robots on top of each other while Gazebo shows them apart | Each SLAM puts its map origin at its robot's start. Check `ros2 run tf2_ros tf2_echo map go2_2/map` gives the spawn offset; if not, the spawn pose did not reach `slam.launch.py` |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
 | slam_toolbox never produces a map | Check `/scan` is publishing. If empty, the converter is not seeing `/velodyne_points/points` |
 | `/scan` publishes but every range is `inf` | The height band in `pointcloud_to_laserscan.yaml` is wrong for your world |
@@ -62,6 +64,25 @@ nothing at all, which is the quickest way to confirm it.
 `GZ_IP=127.0.0.1` in `docker-compose.yml` pins discovery to loopback. That is
 correct here because every node runs inside the one container. If you ever split
 nodes across containers or machines, this needs revisiting.
+
+## A note on ROS discovery
+
+Every ROS process is one DDS participant, and a two-robot exploration launch
+runs about 55 of them. With `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`,
+rmw_fastrtps ignores any Fast DDS XML and, since loopback has no `MULTICAST`
+flag, finds peers only by unicast to the ports of participants 0 to 31. From
+the 33rd process on, two late processes never discover each other, although
+both still see the first 32. The first robot's nodes fit under the cap and
+work; the second robot's Nav2 nodes start, but its `lifecycle_manager_navigation`
+never sees `controller_server/get_state`. Depending on timing, a spawner or
+`create` lands past the cap instead. Each `ros2` CLI call and the CLI daemon is
+itself a participant, which is why successive `ros2 node list` calls disagree.
+
+`docker-compose.yml` therefore sets `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`
+and points `FASTDDS_DEFAULT_PROFILES_FILE` at `fastdds_localhost.xml`, which
+keeps traffic on 127.0.0.1 but probes 128 participants. Both are container
+settings, so recreate it: `docker compose up -d`. Stop any running
+`ros2 daemon` inside so it restarts with the new settings.
 
 ## A note on snap Docker and "permission denied"
 

@@ -40,7 +40,8 @@ def _get_rosbridge_host():
 # The robot's rosbridge; the default is this machine (see extra_hosts in docker-compose.yml).
 ROSBRIDGE_HOST = _get_rosbridge_host()
 ROSBRIDGE_PORT = int(os.environ.get("ROSBRIDGE_PORT", "9090"))
-ROBOT_IDS = os.environ.get("ROBOT_IDS", "go2").split(",")
+# Matches exploration.launch.py's default num_robots; a robot that is not launched shows OFFLINE.
+ROBOT_IDS = os.environ.get("ROBOT_IDS", "go2_1,go2_2").split(",")
 
 SERVICE_TIMEOUT_SEC = 5.0
 # Above the robot's ready_timeout (60 s) and rosbridge's call timeout (70 s, sim.launch.py).
