@@ -127,6 +127,14 @@ def launch_setup(context, *args, **kwargs):
             )
         )
 
+    map_merger = Node(
+        package="go2_nav",
+        executable="map_merger.py",
+        name="map_merger",
+        output="screen",
+        parameters=[{"use_sim_time": True, "robots": ",".join(robot_ids)}],
+    )
+
     rviz_config = os.path.join(
         get_package_share_directory("nav2_bringup"),
         "rviz",
@@ -160,6 +168,7 @@ def launch_setup(context, *args, **kwargs):
         *robot_launches,
         *navigation_launches,
         *mission_controllers,
+        map_merger,
         rviz,
     ]
 
