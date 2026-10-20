@@ -23,6 +23,8 @@ class FrontierExplorer
   static constexpr double K_EPSILON = 0.1;              // avoids division by zero
 
 public:
+  static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
+
   bool isFrontierCell(
     const nav_msgs::msg::OccupancyGrid & grid,
     robot_utils::Point2D point) const;
@@ -42,7 +44,12 @@ public:
   std::optional<geometry_msgs::msg::PoseStamped> findNextGoal(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position,
-    const std::vector<robot_utils::Point2D> & banned_goals = {}) const;
+    const std::vector<robot_utils::Point2D> & banned_goals = {},
+    const std::vector<robot_utils::Point2D> & other_robot_goals = {}) const;
+  static bool isNearAny(
+    const robot_utils::Point2D & point,
+    const std::vector<robot_utils::Point2D> & centers,
+    double radius);
 
 private:
   double computeUtility(double distance, std::size_t cluster_size) const;

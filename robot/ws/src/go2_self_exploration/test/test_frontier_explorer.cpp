@@ -177,3 +177,34 @@ TEST(FrontierExplorerTest, BannedGoalsAreExcluded)
 
   EXPECT_FALSE(goal.has_value());
 }
+
+TEST(FrontierExplorerTest, FrontiersNearAnotherRobotGoalAreExcluded)
+{
+  FrontierExplorer explorer;
+  const auto map = createTestMap();
+
+  const auto goal = explorer.findNextGoal(
+    map, Point2D{.x = 1.0, .y = 1.0}, {}, {Point2D{.x = 0.1, .y = 0.1}});
+
+  EXPECT_FALSE(goal.has_value());
+}
+
+TEST(FrontierExplorerTest, AnotherRobotGoalFarAwayIsIgnored)
+{
+  FrontierExplorer explorer;
+  const auto map = createTestMap();
+
+  const auto goal = explorer.findNextGoal(
+    map, Point2D{.x = 1.0, .y = 1.0}, {}, {Point2D{.x = 10.0, .y = 10.0}});
+
+  EXPECT_TRUE(goal.has_value());
+}
+
+TEST(FrontierExplorerTest, DetectsPointNearACenter)
+{
+  const std::vector<Point2D> centers = {{0.0, 0.0}, {5.0, 5.0}};
+
+  EXPECT_TRUE(FrontierExplorer::isNearAny(Point2D{.x = 4.0, .y = 5.0}, centers, 2.0));
+  EXPECT_FALSE(FrontierExplorer::isNearAny(Point2D{.x = 2.5, .y = 2.5}, centers, 2.0));
+  EXPECT_FALSE(FrontierExplorer::isNearAny(Point2D{.x = 0.0, .y = 0.0}, {}, 2.0));
+}
