@@ -1,13 +1,14 @@
-#include "go2_controller/identify_gesture.hpp"
+#include "go2_state_manager/identify_gesture.hpp"
 
 #include <cmath>
 
-namespace go2_controller
+namespace go2_state_manager
 {
 
 geometry_msgs::msg::Pose identify_pose(const IdentifyGesture & gesture, double elapsed_seconds)
 {
   geometry_msgs::msg::Pose pose;
+  pose.orientation.w = 1.0;
   if (elapsed_seconds <= 0.0 || elapsed_seconds >= gesture.duration) {
     return pose;
   }
@@ -21,4 +22,4 @@ geometry_msgs::msg::Pose identify_pose(const IdentifyGesture & gesture, double e
   return pose;
 }
 
-}
+}  // namespace go2_state_manager

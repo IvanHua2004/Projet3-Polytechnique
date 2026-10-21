@@ -1,0 +1,338 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <memory>
+#include <string>
+
+#include "action_msgs/msg/goal_status_array.hpp"
+#include "geometry_msgs/msg/pose.hpp"
+#include "go2_msgs/msg/exploration_status.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/srv/return_home.hpp"
+#include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/start_exploration.hpp"
+#include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_exploration.hpp"
+#include "go2_msgs/srv/stop_mission.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+#define private public
+#define STATE_MANAGER_NODE_NO_MAIN
+#include "../src/state_manager_node.cpp"
+#undef STATE_MANAGER_NODE_NO_MAIN
+#undef private
+
+using namespace std::chrono_literals;
+
+class StateManagerTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite()
+  {
+    if (!rclcpp::ok()) {
+      rclcpp::init(0, nullptr);
+    }
+  }
+
+  static void TearDownTestSuite()
+  {
+    if (rclcpp::ok()) {
+      rclcpp::shutdown();
+    }
+  }
+
+  void SetUp() override
+  {
+    rclcpp::NodeOptions manager_options;
+    manager_options.arguments({"--ros-args", "-r", "__ns:=/test_state_manager"});
+    manager_options.append_parameter_override("robot_id", "go2");
+    manager = std::make_shared<StateManager>(manager_options);
+
+    rclcpp::NodeOptions exp_options;
+    exp_options.arguments({"--ros-args", "-r", "__ns:=/test_state_manager"});
+    exploration_node = std::make_shared<rclcpp::Node>("mock_exploration", exp_options);
+    start_service = exploration_node->create_service<go2_msgs::srv::StartExploration>(
+      "exploration/start",
+      [](const std::shared_ptr<go2_msgs::srv::StartExploration::Request>,
+      std::shared_ptr<go2_msgs::srv::StartExploration::Response> response) {
+        response->success = true;
+        response->message = "Exploration started";
+      });
+    stop_service = exploration_node->create_service<go2_msgs::srv::StopExploration>(
+      "exploration/stop",
+      [](const std::shared_ptr<go2_msgs::srv::StopExploration::Request>,
+      std::shared_ptr<go2_msgs::srv::StopExploration::Response> response) {
+        response->success = true;
+        response->message = "Exploration stopped";
+      });
+    spin_nodes();
+    ASSERT_TRUE(
+      manager->behavior_clients_.at("frontier_exploration").start->wait_for_service(5s));
+    ASSERT_TRUE(
+      manager->behavior_clients_.at("frontier_exploration").stop->wait_for_service(5s));
+  }
+
+  void TearDown() override
+  {
+    start_service.reset();
+    stop_service.reset();
+    exploration_node.reset();
+    manager.reset();
+  }
+
+  void spin_nodes()
+  {
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(manager);
+    executor.add_node(exploration_node);
+    for (int cycle = 0; cycle < 5; ++cycle) {
+      executor.spin_some();
+      rclcpp::sleep_for(10ms);
+    }
+  }
+
+  std::shared_ptr<StateManager> manager;
+  rclcpp::Node::SharedPtr exploration_node;
+  rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service;
+  rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service;
+};
+
+TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
+{
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->publish_state();
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(manager->has_odom_);
+  EXPECT_GE(manager->battery_percent_, 0.0);
+  EXPECT_LE(manager->battery_percent_, 100.0);
+}
+
+TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
+{
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+  EXPECT_TRUE(manager->mission_start_pending_);
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  EXPECT_TRUE(manager->stop_mission());
+  EXPECT_TRUE(manager->mission_stop_pending_);
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
+{
+  EXPECT_FALSE(manager->stop_mission());
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::STARTING);
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_TRUE(manager->stop_mission());
+  spin_nodes();
+
+  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
+  EXPECT_FALSE(manager->return_home());
+  EXPECT_FALSE(manager->self_identify());
+}
+
+TEST_F(StateManagerTest, RejectsUnregisteredBehavior)
+{
+  EXPECT_FALSE(manager->start_mission("unknown_behavior"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, RejectsRegisteredBehaviorWhenServiceIsUnavailable)
+{
+  EXPECT_FALSE(manager->start_mission("straight_line_test"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, ServiceCallbacksValidateRobotIdAndSetResponses)
+{
+  auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();
+  auto start_response = std::make_shared<go2_msgs::srv::StartMission::Response>();
+
+  start_request->robot_id = "wrong_robot";
+  manager->start_mission_callback(start_request, start_response);
+  EXPECT_FALSE(start_response->success);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  start_request->robot_id = manager->robot_id_;
+  manager->start_mission_callback(start_request, start_response);
+  EXPECT_TRUE(start_response->success);
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+}
+
+TEST_F(StateManagerTest, ReturnHomeStoresPoseAndEntersReturning)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 4.0;
+  odom->pose.pose.position.y = -2.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 4.0);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -2.0);
+}
+
+TEST_F(StateManagerTest, NavigationSuccessDoesNotEndExploration)
+{
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus goal_status;
+  goal_status.goal_info.goal_id.uuid[0] = 7;
+  goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
+  status->status_list.push_back(goal_status);
+
+  manager->nav_status_callback(status);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_EQ(manager->consecutive_aborts_, 0);
+}
+
+TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
+{
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  auto completion = std::make_shared<go2_msgs::msg::ExplorationStatus>();
+  completion->status = go2_msgs::msg::ExplorationStatus::SUCCEEDED;
+  manager->exploration_status_callback(completion);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
+{
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
+  failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
+  manager->exploration_status_callback(failure);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, RepeatedAbortedGoalsDoNotTriggerError)
+{
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  for (uint8_t goal_id = 1; goal_id <= 3; ++goal_id) {
+    status->status_list.clear();
+    action_msgs::msg::GoalStatus goal_status;
+    goal_status.goal_info.goal_id.uuid[0] = goal_id;
+    goal_status.status = action_msgs::msg::GoalStatus::STATUS_ABORTED;
+    status->status_list.push_back(goal_status);
+    manager->nav_status_callback(status);
+  }
+
+  EXPECT_EQ(manager->consecutive_aborts_, 3);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  auto duplicate = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus duplicate_status;
+  duplicate_status.goal_info.goal_id.uuid[0] = 3;
+  duplicate_status.status = action_msgs::msg::GoalStatus::STATUS_ABORTED;
+  duplicate->status_list.push_back(duplicate_status);
+  manager->nav_status_callback(duplicate);
+  EXPECT_EQ(manager->consecutive_aborts_, 3);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, FallingOverEntersLatchedError)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  // Normal upright orientation (quaternion w=1.0)
+  odom->pose.pose.orientation.w = 1.0;
+  manager->odom_callback(odom);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  // Severe tilt / fall: roll > 60 deg (1.05 rad) -> roll = 1.2 rad
+  odom->pose.pose.orientation.x = std::sin(1.2 / 2.0);
+  odom->pose.pose.orientation.w = std::cos(1.2 / 2.0);
+  manager->odom_callback(odom);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
+{
+  ASSERT_TRUE(manager->self_identify());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
+  ASSERT_NE(manager->identify_timer_, nullptr);
+
+  manager->identify_started_ = std::chrono::steady_clock::now() - 4s;
+  manager->play_identify();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, StopMissionCancelsIdentification)
+{
+  ASSERT_TRUE(manager->self_identify());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
+
+  EXPECT_TRUE(manager->stop_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentifying)
+{
+  auto request = std::make_shared<go2_msgs::srv::SelfIdentify::Request>();
+  auto response = std::make_shared<go2_msgs::srv::SelfIdentify::Response>();
+
+  ASSERT_TRUE(manager->self_identify());
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Already identifying");
+
+  EXPECT_TRUE(manager->stop_mission());
+
+  request->robot_id = "wrong_robot";
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+
+  request->robot_id = "";
+  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  manager->self_identify_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Robot is in error");
+}
+
+TEST_F(StateManagerTest, DirectIdentifyServiceExposedForRobotId)
+{
+  ASSERT_NE(manager->identify_service_, nullptr);
+  EXPECT_STREQ(manager->identify_service_->get_service_name(), "/go2/identify");
+}
+
+TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  manager->last_update_ = std::chrono::steady_clock::now() - 10s;
+  manager->publish_state();
+  const double idle_battery = manager->battery_percent_;
+
+  manager->battery_percent_ = 100.0;
+  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  manager->odom_callback(odom);
+  manager->last_update_ = std::chrono::steady_clock::now() - 10s;
+  manager->publish_state();
+
+  EXPECT_LT(manager->battery_percent_, idle_battery);
+}
