@@ -1,5 +1,6 @@
 export enum SocketEvent {
   StateUpdate = 'state_update',
+  BatteryUpdate = 'battery_update',
 }
 
 export enum ApiEndpoint {

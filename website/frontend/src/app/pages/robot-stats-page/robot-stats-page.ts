@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
@@ -43,6 +43,17 @@ export class RobotStatsPage {
 
   protected readonly selectedCount = this.robotData.selectedCount;
   protected readonly selectedNames = this.robotData.selectedNames;
+
+  constructor() {
+    effect(() => {
+      const running = this.missionRunning();
+      untracked(() => {
+        if (!running && this.actionStatus() === MissionActionStatus.Moving) {
+          this.actionStatus.set(MissionActionStatus.Idle);
+        }
+      });
+    });
+  }
 
   protected count(status: RobotStatus): number {
     return this.robots().filter((robot) => robot.status === status).length;

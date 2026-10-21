@@ -255,17 +255,24 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     return std::nullopt;
   }
 
-  robot_utils::Point2D goal_cell = best_cluster->cells.front();
-  double best_cell_distance_squared = std::numeric_limits<double>::max();
+  robot_utils::Point2D goal_cell = best_cluster->centroid;
+  const auto valid_cell = findValidGoalCell(map, best_cluster->centroid);
+  if (valid_cell.has_value()) {
+    goal_cell = *valid_cell;
+  } else {
+    // Fall back to the cluster cell closest to the centroid
+    goal_cell = best_cluster->cells.front();
+    double best_cell_distance_squared = std::numeric_limits<double>::max();
 
-  for (const auto & cell : best_cluster->cells) {
-    const double dx = cell.x - best_cluster->centroid.x;
-    const double dy = cell.y - best_cluster->centroid.y;
-    const double distance_squared = dx * dx + dy * dy;
+    for (const auto & cell : best_cluster->cells) {
+      const double dx = cell.x - best_cluster->centroid.x;
+      const double dy = cell.y - best_cluster->centroid.y;
+      const double distance_squared = dx * dx + dy * dy;
 
-    if (distance_squared < best_cell_distance_squared) {
-      best_cell_distance_squared = distance_squared;
-      goal_cell = cell;
+      if (distance_squared < best_cell_distance_squared) {
+        best_cell_distance_squared = distance_squared;
+        goal_cell = cell;
+      }
     }
   }
 

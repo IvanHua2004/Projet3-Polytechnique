@@ -7,9 +7,13 @@ find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RobotState.msg"
+  "msg/ExplorationStatus.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"
+  "srv/ReturnHome.srv"
+  "srv/StartExploration.srv"
+  "srv/StopExploration.srv"
   DEPENDENCIES geometry_msgs
 )
 

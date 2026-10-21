@@ -66,3 +66,10 @@ def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
 
 def test_a_pending_mission_start_is_reported_as_starting(client, clock):
     assert client.record_state("go2_1", STARTING_MESSAGE) == RobotState.STARTING
+
+
+def test_record_battery_reports_battery_changes(client):
+    assert client.record_battery("go2_1", {"battery_percent": 95.42}) == 95.4
+    assert client.record_battery("go2_1", {"battery_percent": 95.41}) is None
+    assert client.record_battery("go2_1", {"battery_percent": 95.28}) == 95.3
+    assert client.record_battery("go2_1", {}) is None

@@ -1,33 +1,49 @@
 // Copyright 2026 INF3995-102
 #pragma once
 
-#include <tf2_ros/buffer.h>
-#include <tf2_ros/transform_listener.h>
-
 #include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <geometry_msgs/msg/pose.hpp>
+#include <go2_msgs/srv/start_exploration.hpp>
+#include <go2_msgs/srv/stop_exploration.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
 
+#include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
-#include "go2_msgs/msg/robot_state.hpp"
+
+class FrontierExplorerNodeTest;
 
 namespace go2_self_exploration
 {
 class FrontierExplorerNode : public rclcpp::Node
 {
 public:
+  friend class ::FrontierExplorerNodeTest;
+
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 
-  FrontierExplorerNode();
+  explicit FrontierExplorerNode(
+    const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   bool explorationFinished() const;
+  bool is_exploration_finished() const;
+  uint8_t get_current_status() const;
+  bool is_exploration_active() const;
+
+  void startExploration(
+    const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartExploration::Response> response);
+  void stopExploration(
+    const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
+    std::shared_ptr<go2_msgs::srv::StopExploration::Response> response);
 
 private:
   struct BannedGoal
@@ -36,7 +52,8 @@ private:
     rclcpp::Time expires_at;
   };
 
-  static constexpr int EMPTY_GOALS_BEFORE_DONE = 5;
+  static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
+  static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
   static constexpr std::chrono::seconds STATE_PUBLISH_PERIOD{1};
@@ -49,23 +66,28 @@ private:
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_subscription_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr exploration_timer_;
-  rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr state_publisher_;
+  rclcpp::Publisher<go2_msgs::msg::ExplorationStatus>::SharedPtr status_publisher_;
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
+  rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
+  rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
+  GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;
 
   std::string robot_id_;
   std::string robot_frame_;
   std::string map_frame_;
-  uint8_t current_state_{go2_msgs::msg::RobotState::IDLE};
+  uint8_t current_status_{go2_msgs::msg::ExplorationStatus::IDLE};
   bool exploration_finished_{false};
+  bool exploration_active_{false};
   int consecutive_empty_goals_{0};
+  int consecutive_goal_failures_{0};
   bool goal_active_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   std::vector<BannedGoal> banned_goals_;
 
   void publishCurrentState();
-  void setState(uint8_t state);
+  void setStatus(uint8_t status);
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();
