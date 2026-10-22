@@ -280,3 +280,38 @@ TEST(ObstacleSdf, a_cylinder_keeps_its_radius_and_height)
   const std::string sdf = av::obstacle_sdf(Shape::cylinder("pole", 0.0, 0.0, 0.25), 0.4);
   EXPECT_NE(sdf.find("<radius>0.25</radius><length>0.4</length>"), std::string::npos);
 }
+
+namespace
+{
+// A 10 x 8 m room with one pillar, for placing drops in.
+go2_nav::World room()
+{
+  go2_nav::World world;
+  world.name = "room";
+  world.shapes = {
+    Shape::box("wall_north", 0.0, 4.15, 10.6, 0.3, 0.0),
+    Shape::box("wall_south", 0.0, -4.15, 10.6, 0.3, 0.0),
+    Shape::box("wall_east", 5.15, 0.0, 0.3, 8.0, 0.0),
+    Shape::box("wall_west", -5.15, 0.0, 0.3, 8.0, 0.0),
+    Shape::cylinder("pillar", 2.0, 2.0, 0.4)};
+  world.half_x = 5.3;
+  world.half_y = 4.3;
+  return world;
+}
+}  // namespace
+
+TEST(DropBlocker, open_floor_away_from_everyone_is_fine)
+{
+  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, room(), {{-3.0, 0.0}}, {}, 1.2), "");
+}
+
+TEST(DropBlocker, says_why_a_spot_is_refused)
+{
+  const auto world = room();
+  EXPECT_EQ(av::drop_blocker(9.0, 0.0, 0.5, world, {}, {}, 1.2), "outside the world's walls");
+  EXPECT_EQ(av::drop_blocker(4.6, 0.0, 0.5, world, {}, {}, 1.2), "against wall_east");
+  EXPECT_EQ(av::drop_blocker(2.0, 1.2, 0.5, world, {}, {}, 1.2), "against pillar");
+  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, world, {{0.5, 0.5}}, {}, 1.2), "too close to a robot");
+  const std::vector<Shape> earlier{Shape::box("first_drop", 0.8, 0.0, 0.5, 0.5, 0.0)};
+  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, world, {}, earlier, 1.2), "too close to first_drop");
+}

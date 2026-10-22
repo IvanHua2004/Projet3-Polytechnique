@@ -43,6 +43,7 @@ public:
   int integer(const std::string & name) const;
   Point point(const std::string & name) const;
   std::vector<double> numbers(const std::string & name) const;
+  std::vector<std::string> texts(const std::string & name) const;
 
   std::string help() const;
 

@@ -78,8 +78,10 @@ are still Python, which is normal and does not make the package a Python one.
 
 Anything that runs while the robot is on a mission is C++, and so are the
 hand-run tools in `go2_nav`: `go_to` sends one goal after checking the world
-file, `map_world` tours a world and saves its map, and `obstacle_trial` drops
-obstacles in front of a moving robot and scores the dodge. They share one
+file, `map_world` tours a world and saves its map, `obstacle_trial` drops
+obstacles in front of a robot it drives itself and scores the dodge, and
+`obstacle_drop` does the same in front of robots something else is driving,
+exploring for instance. They share one
 library: `Navigator` for the Nav2 action client, `Floor` for the world file, and
 `CommandLine` for their flags, which keep the `--name value` form the original
 Python scripts had. None of the tools can run on the physical robot, which has

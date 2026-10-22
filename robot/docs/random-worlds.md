@@ -62,8 +62,10 @@ with nothing in the logs to say so. To navigate a random world with a saved map,
 tour it with `ros2 run go2_nav map_world` first; to navigate one right now, use
 `slam.launch.py` as above.
 
-**Several robots.** Declare every spawn point, or a robot at a fixed offset
-lands inside an obstacle in about a third of worlds:
+**Several robots.** `exploration.launch.py` generates a random world by default
+and declares every robot's spawn point itself. Started by hand, declare every
+spawn point, or a robot at a fixed offset lands inside an obstacle in about a
+third of worlds:
 
 ```bash
 ros2 run go2_sim_world generate_world.py --spawn 0,0 --spawn 2.5,0 \

@@ -212,6 +212,31 @@ std::vector<std::string> failures(const Metrics & metrics)
   return reasons;
 }
 
+std::string drop_blocker(
+  double x, double y, double size, const World & world,
+  const std::vector<Point> & robots, const std::vector<Shape> & dropped, double keep_away)
+{
+  if (std::abs(x) > world.half_x - size || std::abs(y) > world.half_y - size) {
+    return "outside the world's walls";
+  }
+  for (const Shape & shape : world.shapes) {
+    if (shape.hits(x, y, size)) {
+      return "against " + shape.name;
+    }
+  }
+  for (const Point & robot : robots) {
+    if (std::hypot(x - robot.first, y - robot.second) < keep_away) {
+      return "too close to a robot";
+    }
+  }
+  for (const Shape & shape : dropped) {
+    if (std::hypot(x - shape.x, y - shape.y) < keep_away) {
+      return "too close to " + shape.name;
+    }
+  }
+  return "";
+}
+
 std::string obstacle_sdf(const Shape & shape, double height)
 {
   std::ostringstream geometry;

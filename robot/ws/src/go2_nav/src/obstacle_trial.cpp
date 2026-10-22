@@ -15,9 +15,6 @@
 // Several --lead and --offset values run every combination, --repeat times
 // each. The pass bar is in go2_nav/avoidance.hpp.
 
-#include <gz/msgs/boolean.pb.h>
-#include <gz/msgs/entity.pb.h>
-#include <gz/msgs/entity_factory.pb.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -38,7 +35,6 @@
 #include <vector>
 
 #include <geometry_msgs/msg/twist.hpp>
-#include <gz/transport/Node.hh>
 #include <nav2_msgs/msg/collision_monitor_state.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -46,6 +42,7 @@
 #include "go2_nav/avoidance.hpp"
 #include "go2_nav/command_line.hpp"
 #include "go2_nav/navigator.hpp"
+#include "go2_nav/spawner.hpp"
 #include "go2_nav/world_geometry.hpp"
 
 namespace go2_nav
@@ -64,7 +61,6 @@ constexpr double MAX_HEADING_ERROR = 15.0 * M_PI / 180.0;
 // turn at the start of every leg after the first is still settling at 1 m.
 constexpr double ALIGN_ALLOWANCE = 1.0;
 const char NOT_LINED_UP[] = "never lined up with the goal";
-constexpr unsigned int GZ_TIMEOUT_MS = 2000;
 constexpr auto SPIN_PERIOD = 20ms;
 
 const std::vector<std::string> METRIC_FIELDS = {
@@ -184,48 +180,6 @@ std::vector<Cells> trajectory(std::size_t index, const std::string & name, const
   return rows;
 }
 }  // namespace
-
-// Create and remove obstacles in a running Gazebo world.
-class Spawner
-{
-public:
-  explicit Spawner(std::string world)
-  : world_(std::move(world)) {}
-
-  // Create a static obstacle with shape's footprint; report success.
-  bool spawn(const Shape & shape, double height)
-  {
-    gz::msgs::EntityFactory request;
-    request.set_sdf(avoidance::obstacle_sdf(shape, height));
-    request.set_name(shape.name);
-    request.set_allow_renaming(false);
-    request.mutable_pose()->mutable_position()->set_x(shape.x);
-    request.mutable_pose()->mutable_position()->set_y(shape.y);
-    request.mutable_pose()->mutable_position()->set_z(height / 2);
-    request.mutable_pose()->mutable_orientation()->set_z(std::sin(shape.yaw / 2));
-    request.mutable_pose()->mutable_orientation()->set_w(std::cos(shape.yaw / 2));
-    gz::msgs::Boolean reply;
-    bool result = false;
-    return node_.Request("/world/" + world_ + "/create", request, GZ_TIMEOUT_MS, reply, result) &&
-           result && reply.data();
-  }
-
-  // Delete the named model; report success.
-  bool remove(const std::string & name)
-  {
-    gz::msgs::Entity request;
-    request.set_name(name);
-    request.set_type(gz::msgs::Entity::MODEL);
-    gz::msgs::Boolean reply;
-    bool result = false;
-    return node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result) &&
-           result && reply.data();
-  }
-
-private:
-  gz::transport::Node node_;
-  std::string world_;
-};
 
 // A Navigator that also records what the robot and its safety layer did.
 class ObstacleTrial : public Navigator

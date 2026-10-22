@@ -91,6 +91,17 @@ count:
 ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ```
 
+The world is random by default (R.C.3): every launch generates a fresh one, and
+keeps each robot's spawn point clear. Its seed is in the header of
+`/home/ws/worlds_generated/generated.sdf`; `seed:=` rebuilds that world, and
+`world:=` explores a fixed file instead, the arena for example:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py seed:=892135787
+ros2 launch go2_bringup exploration.launch.py \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
+```
+
 To keep the full terminal output and per-node ROS logs in the workspace instead
 of losing them in the scrolling terminal, run the logging wrapper from `/home/ws`:
 
@@ -169,6 +180,24 @@ rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz \
 Set RViz's Fixed Frame to `map`. The command remaps the default view's map, scan,
 and costmap subscriptions to `go2_1`; add a Map display on `/go2_2/map` and its
 costmaps to see the other robot, in its place next to the first.
+
+### Dropping obstacles in front of exploring robots
+
+`obstacle_drop` adds obstacles while the robots explore, the way R.F.18 adds
+them from the dashboard, without steering the robots itself. Every `--every`
+seconds it picks the next robot that is walking, drops a box `--lead` metres in
+front of it, and reports how close that robot came, how long it stood still,
+whether the collision monitor stopped it, and whether it fell:
+
+```bash
+ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
+  --robots go2_1 go2_2 --every 40 --count 6 --csv drops.csv
+```
+
+Start it once the missions are running. It keeps boxes off the world's walls,
+off the robots and off each other, and leaves them in place unless you pass
+`--remove`. Results are under [Obstacles that appear during a
+mission](#obstacles-that-appear-during-a-mission).
 
 ## Checking it is healthy
 

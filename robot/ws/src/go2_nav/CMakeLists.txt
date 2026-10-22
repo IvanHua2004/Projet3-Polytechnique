@@ -50,13 +50,23 @@ target_link_libraries(go_to go2_nav_navigator)
 add_executable(map_world src/map_world.cpp)
 target_link_libraries(map_world go2_nav_navigator)
 
+# Obstacles created and removed through Gazebo, for the two trial tools.
+add_library(go2_nav_spawner STATIC src/spawner.cpp)
+target_link_libraries(go2_nav_spawner PUBLIC
+  go2_nav_geometry
+  gz-msgs::gz-msgs
+  gz-transport::gz-transport
+)
+
 add_executable(obstacle_trial src/obstacle_trial.cpp)
 target_link_libraries(obstacle_trial
   go2_nav_navigator
-  gz-msgs::gz-msgs
-  gz-transport::gz-transport
+  go2_nav_spawner
   ${geometry_msgs_TARGETS}
 )
+
+add_executable(obstacle_drop src/obstacle_drop.cpp)
+target_link_libraries(obstacle_drop go2_nav_navigator go2_nav_spawner)
 
 # Runs during every multi-robot mission, started by launch/slam.launch.py.
 add_executable(robot_scan_filter src/robot_scan_filter.cpp)
@@ -68,7 +78,7 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
-install(TARGETS go_to map_world obstacle_trial robot_scan_filter
+install(TARGETS go_to map_world obstacle_drop obstacle_trial robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 

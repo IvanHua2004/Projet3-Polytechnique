@@ -37,7 +37,10 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
                 mapping[key] = f"{robot_id}/odom"
             elif key in ("map_frame", "map_frame_id", "global_frame_id"):
                 mapping[key] = f"{robot_id}/map"
-            elif key == "global_frame" and value in ("map", "odom"):
+            elif key in ("global_frame", "local_frame") and value in ("map", "odom"):
+                # local_frame is behavior_server's. Left bare, no "odom" frame
+                # exists under a namespace, and every spin and backup recovery
+                # fails at once with "robot pose is not available".
                 mapping[key] = f"{robot_id}/{value}"
             elif key == "odom_topic":
                 mapping[key] = "odom"

@@ -84,3 +84,15 @@ TEST(CommandLine, a_point_needs_two_numbers)
   EXPECT_FALSE(CommandLine::parse_point("a,b").has_value());
   EXPECT_EQ(*CommandLine::parse_point("1,-2"), (go2_nav::Point{1.0, -2.0}));
 }
+
+TEST(CommandLine, a_text_list_keeps_every_word)
+{
+  CommandLine cli("tool", "A tool.");
+  cli.add("robots", CommandLine::Kind::TEXT, "robots", {}, true);
+  ASSERT_TRUE(cli.parse({"--robots", "go2_1", "go2_2"}));
+  EXPECT_EQ(cli.texts("robots"), (std::vector<std::string>{"go2_1", "go2_2"}));
+  CommandLine empty("tool", "A tool.");
+  empty.add("robots", CommandLine::Kind::TEXT, "robots", {}, true);
+  ASSERT_TRUE(empty.parse({}));
+  EXPECT_TRUE(empty.texts("robots").empty());
+}

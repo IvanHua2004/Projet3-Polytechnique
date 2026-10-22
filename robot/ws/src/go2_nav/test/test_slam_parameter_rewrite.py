@@ -57,3 +57,24 @@ def test_a_relative_cloud_topic_is_made_absolute_too(tmp_path):
     rewritten = _rewritten(tmp_path, source, scan="scan")
     assert rewritten["collision_monitor"]["velodyne"]["topic"] == (
         "/go2_1/velodyne_points/points")
+
+
+def _frames(mapping, path=()):
+    """Yield (path, value) for every parameter naming a TF frame."""
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            yield from _frames(value, path + (key,))
+        elif "frame" in key and isinstance(value, str):
+            yield path + (key,), value
+
+
+def test_every_frame_nav2_uses_is_the_robots_own(tmp_path):
+    """No frame may be left bare: none of them exists under a namespace.
+
+    The one that slipped through was behavior_server's local_frame, and with it
+    every recovery spin and backup failed on "robot pose is not available".
+    """
+    frames = list(_frames(_rewritten(tmp_path, NAV2_PARAMS)))
+    assert frames
+    for path, frame in frames:
+        assert frame.startswith("go2_1/"), ".".join(path)

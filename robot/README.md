@@ -253,7 +253,7 @@ All four take these:
 |---|---|---|
 | `rviz` | `false` on `sim`, `true` on the others | Open RViz |
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
-| `world` | `go2_sim_world/worlds/arena.sdf` | Path to the Gazebo world |
+| `world` | `go2_sim_world/worlds/arena.sdf`; on `exploration`, a fresh random world | Path to the Gazebo world. Exploration generates a new one each launch unless you name one |
 
 `sim.launch.py` takes more, and `slam.launch.py` passes `randomize` and `seed`
 through to it:
@@ -272,7 +272,10 @@ through to it:
 
 Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
 unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
-takes the physics server down with it.
+takes the physics server down with it. Where the X display cannot be reached at
+all, add `headless_rendering:=true` to `world.launch.py` or
+`exploration.launch.py`, so the lidar renders through EGL instead; without it
+the Velodyne publishes nothing.
 
 The default world is `go2_sim_world/worlds/arena.sdf`, a bounded 12 m by 10 m
 room with three interior walls and four free-standing obstacles. The vendored

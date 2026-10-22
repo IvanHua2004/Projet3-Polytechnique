@@ -139,6 +139,13 @@ Metrics score(
 // Why a scored leg falls short of the bar; empty when it passes.
 std::vector<std::string> failures(const Metrics & metrics);
 
+// Why an obstacle size across cannot be dropped at (x, y), or empty when it
+// can: outside the world's walls, against one of its shapes, within keep_away
+// of a robot's centre, or within keep_away of an obstacle already dropped.
+std::string drop_blocker(
+  double x, double y, double size, const World & world,
+  const std::vector<Point> & robots, const std::vector<Shape> & dropped, double keep_away);
+
 // The SDF of a static obstacle with shape's footprint, height tall. The model's
 // origin is its centre, so spawn it at z = height / 2. It carries a visual as
 // well as a collision because the Velodyne is a gpu_lidar, which ranges against

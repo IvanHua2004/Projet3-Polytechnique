@@ -188,6 +188,11 @@ std::vector<double> CommandLine::numbers(const std::string & name) const
   return result;
 }
 
+std::vector<std::string> CommandLine::texts(const std::string & name) const
+{
+  return values(name);
+}
+
 std::string CommandLine::help() const
 {
   std::string text = "usage: " + program_ + " [flags]\n\n" + summary_ + "\n\nflags:\n";
