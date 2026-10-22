@@ -29,7 +29,7 @@ def check_map_matches_world(context, *args, **kwargs):
             f"{map_yaml} was made on {recorded}, but this launch is starting "
             f"{world}. AMCL would localise against the wrong map and say "
             f"nothing. Pass world:={recorded}, or map a new world with "
-            f"go2_nav/scripts/map_world.py.")
+            f"ros2 run go2_nav map_world.")
     return []
 
 

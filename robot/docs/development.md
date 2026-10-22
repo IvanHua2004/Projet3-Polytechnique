@@ -41,7 +41,7 @@ services and actions, never by including each other's headers.
 |---|---|---|
 | `unitree_go2_ros2` | robot description, CHAMP gait controller, Gazebo bringup | vendored, read only |
 | `go2_bringup` | top level launch files, the single entry point | launch files |
-| `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps, test tools | YAML, Python tools |
+| `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps, the scan filter, test tools | YAML, C++ |
 | `go2_msgs` | `RobotState` message and mission control services | interfaces |
 | `go2_controller` | starts and stops algorithms for the website, over rosbridge | C++ |
 | `go2_self_exploration` | frontier exploration, launched by `go2_controller` | C++ |
@@ -76,24 +76,26 @@ ros2 pkg list | grep go2
 Always `ament_cmake`, never `ament_python`. We are a C++ project. Launch files
 are still Python, which is normal and does not make the package a Python one.
 
-The line is drawn at mission time. **Anything that runs while the robot is on a
-mission is C++.** Offline tooling and development utilities are Python, under
-the same linters as everything else: `generate_world.py` writes an SDF and never
-talks to ROS at all, and `go_to.py`, `map_world.py` and `world_geometry.py`
-exist to set up and inspect tests. None of them can run on the physical robot,
-which has no world file to read. If one of them ever needs to run inside a
-control loop, that is the signal it has crossed the line and should be
-rewritten.
+Anything that runs while the robot is on a mission is C++, and so are the
+hand-run tools in `go2_nav`: `go_to` sends one goal after checking the world
+file, `map_world` tours a world and saves its map, and `obstacle_trial` drops
+obstacles in front of a moving robot and scores the dodge. They share one
+library: `Navigator` for the Nav2 action client, `Floor` for the world file, and
+`CommandLine` for their flags, which keep the `--name value` form the original
+Python scripts had. None of the tools can run on the physical robot, which has
+no world file to read. `robot_scan_filter`, also in `go2_nav`, is mission code:
+`slam.launch.py` starts it for every robot in a multi-robot run.
 
-`go_to.py` is already known to be on that path, so treat it as a prototype.
-R.F.6 asks that "Retour à la base" bring each robot back to its starting
-position, on the physical robot as well as in simulation, which is navigating to
-a given pose during a mission. That belongs in a C++ mission algorithm, not in
-this script. Write it fresh rather than porting `go_to.py`, and keep `go_to.py`
-as it is: pointed at the same `navigate_to_pose` action, it tells you whether
-Nav2 is healthy independently of the mission layer. Only the action client in
-`navigator.py`, about twenty-five lines, would transfer anyway; the rest reads
-SDF files, which the physical robot does not have.
+Python is left for what never talks to ROS at all, like `generate_world.py`,
+which writes an SDF offline, and for launch files.
+
+`go_to` is not the answer to R.F.6. "Retour à la base" brings each robot back to
+its starting position on the physical robot as well as in simulation, which is
+navigating to a given pose during a mission, so it belongs in a mission
+algorithm. Keep `go_to` as it is: pointed at the same `navigate_to_pose` action,
+it tells you whether Nav2 is healthy independently of the mission layer. Only
+`Navigator::send` would transfer; the rest reads SDF files, which the physical
+robot does not have.
 
 ## Package layout
 
@@ -316,7 +318,7 @@ What each package actually wires up today:
 |---|---|---|---|---|
 | `go2_bringup` | yes | yes | no C++ | none |
 | `go2_msgs` | yes | yes | no C++ | none |
-| `go2_nav` | yes | yes | no C++ | pytest |
+| `go2_nav` | yes | yes | yes | gtest, and pytest for `slam.launch.py` |
 | `go2_sim_world` | yes | yes | no C++ | pytest |
 | `go2_self_exploration` | **no**, despite its launch file | yes | yes | gtest |
 | `go2_controller` | no Python | yes | **no**, despite being C++ | none |
@@ -353,7 +355,11 @@ Nothing else is suppressed. When the linter fails, it has found something.
 | Package | Test | Covers |
 |---|---|---|
 | `go2_self_exploration` | `test/test_frontier_explorer.cpp`, gtest | the `FrontierExplorer` class |
-| `go2_nav` | `test/test_world_geometry.py`, pytest | `world_geometry.py`, the SDF reading behind `go_to.py` and `map_world.py` |
+| `go2_nav` | `test/test_world_geometry.cpp`, gtest | `Floor`, the SDF reading and reachability behind `go_to` and `map_world` |
+| `go2_nav` | `test/test_avoidance.cpp`, gtest | how `obstacle_trial` places an obstacle and scores the dodge |
+| `go2_nav` | `test/test_scan_filter.cpp`, gtest | the scan split around other robots in `robot_scan_filter` |
+| `go2_nav` | `test/test_command_line.cpp`, gtest | the tools' flags |
+| `go2_nav` | `test/test_slam_parameter_rewrite.py`, pytest | every sensor topic `slam.launch.py` hands a namespaced Nav2 resolves under that robot |
 | `go2_sim_world` | `test/test_generate_world.py`, pytest | the random world generator's guarantees |
 
 The frontier tests cover frontier detection for valid and out-of-bounds cells,

@@ -45,6 +45,11 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
                 # Absolute: a costmap would resolve a relative topic under its
                 # own namespace, /<robot>/local_costmap/, where nothing publishes.
                 mapping[key] = f"/{robot_id}/{scan}"
+            elif key == "topic" and value.lstrip("/") == "velodyne_points/points":
+                # Absolute for the same reason: both costmaps read the cloud as
+                # well as the collision monitor. Never scan_nav's split: the
+                # cloud is the robot's own sensor, other robots included.
+                mapping[key] = f"/{robot_id}/velodyne_points/points"
             elif key == "footprint_topic" and value.startswith("/"):
                 mapping[key] = value.lstrip("/")
 
@@ -131,7 +136,7 @@ def launch_setup(context, *args, **kwargs):
         actions.append(
             Node(
                 package="go2_nav",
-                executable="robot_scan_filter.py",
+                executable="robot_scan_filter",
                 namespace=namespace,
                 parameters=[{"use_sim_time": True, "other_robots": other_robots}],
             )

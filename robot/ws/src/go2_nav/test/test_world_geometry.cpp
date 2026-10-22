@@ -1,0 +1,183 @@
+// Copyright 2026 INF3995-102
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "go2_nav/world_geometry.hpp"
+
+using go2_nav::Floor;
+using go2_nav::Shape;
+
+namespace
+{
+std::filesystem::path scratch(const std::string & name)
+{
+  const auto directory = std::filesystem::temp_directory_path() /
+    ("go2_nav_test_world_geometry_" +
+    std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+  std::filesystem::create_directories(directory);
+  return directory / name;
+}
+
+// A world from the random generator, the same file a launch with
+// randomize:=true would load.
+Floor generated(int seed)
+{
+  const auto path = scratch("seed_" + std::to_string(seed) + ".sdf");
+  const std::string command = std::string("python3 ") + GENERATE_WORLD + " --seed " +
+    std::to_string(seed) + " --output " + path.string() + " > /dev/null";
+  EXPECT_EQ(std::system(command.c_str()), 0) << command;
+  return Floor(path.string());
+}
+
+std::string box_model(
+  const std::string & name, double x, double y, double size_x, double size_y)
+{
+  const std::string size = std::to_string(size_x) + " " + std::to_string(size_y) + " 1.5";
+  return "<model name=\"" + name + "\"><static>true</static><pose>" + std::to_string(x) + " " +
+         std::to_string(y) + " 0.75 0 0 0</pose><link name=\"link\"><collision name=\"c\">"
+         "<geometry><box><size>" + size + "</size></box></geometry></collision></link></model>";
+}
+
+Floor arena()
+{
+  return Floor(ARENA_SDF);
+}
+}  // namespace
+
+class GeneratedWorld : public ::testing::TestWithParam<int> {};
+
+// Anything --suggest prints has to be somewhere Nav2 will actually go.
+TEST_P(GeneratedWorld, suggested_points_are_reachable_and_clear)
+{
+  Floor floor = generated(GetParam());
+  const auto points = floor.waypoints();
+  EXPECT_GE(points.size(), 3u);
+  for (const auto & [x, y] : points) {
+    const auto [ok, reason] = floor.status(x, y);
+    EXPECT_TRUE(ok) << reason;
+    EXPECT_EQ(floor.obstructed(x, y, go2_nav::WAYPOINT_CLEARANCE), nullptr);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, GeneratedWorld, ::testing::Values(3, 42, 1234));
+
+// arena.sdf is hand-written, so it exercises a different shape of file. It
+// predates the generator and names its models differently, so this catches a
+// reader that only ever worked on generated worlds.
+TEST(Arena, parses_and_is_fully_connected)
+{
+  Floor floor = arena();
+  EXPECT_EQ(floor.shapes().size(), 11u);
+  EXPECT_EQ(floor.obstructed(0.0, 0.0, go2_nav::ROBOT_RADIUS), nullptr);
+
+  const auto & seen = floor.reachable_from({0.0, 0.0});
+  int free = 0;
+  int reachable = 0;
+  for (int ix = 0; ix < floor.nx(); ++ix) {
+    for (int iy = 0; iy < floor.ny(); ++iy) {
+      if (!floor.occupied(ix, iy)) {
+        ++free;
+        reachable += seen[ix][iy];
+      }
+    }
+  }
+  EXPECT_GT(free, 0);
+  EXPECT_EQ(reachable, free);
+}
+
+// The message has to identify the obstacle, not just refuse.
+TEST(Arena, a_point_inside_a_wall_is_named)
+{
+  Floor floor = arena();
+  const auto [ok, reason] = floor.status(-2.5, -3.0);
+  EXPECT_FALSE(ok);
+  EXPECT_NE(reason.find("wall_inner_1"), std::string::npos) << reason;
+}
+
+// Cylinders take the other branch of the reader, so check one too.
+TEST(Arena, a_point_inside_a_pillar_is_named)
+{
+  Floor floor = arena();
+  const auto [ok, reason] = floor.status(3.5, -2.5);
+  EXPECT_FALSE(ok);
+  EXPECT_NE(reason.find("pillar_south_east"), std::string::npos) << reason;
+}
+
+// Outside and walled off are different failures and read differently.
+TEST(Arena, a_point_outside_the_arena_says_so)
+{
+  Floor floor = arena();
+  const auto [ok, reason] = floor.status(50.0, 50.0);
+  EXPECT_FALSE(ok);
+  EXPECT_NE(reason.find("outside the world"), std::string::npos) << reason;
+}
+
+// The distinction that matters: clear floor the robot cannot get to. Two
+// full-height walls leave three pockets. The spawn is in the middle one, so a
+// point in an outer pocket is open floor and still unreachable.
+TEST(Sealed, a_walled_off_point_says_so)
+{
+  const auto path = scratch("sealed.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"sealed\">" <<
+    box_model("wall_north", 0.0, 4.15, 10.6, 0.3) <<
+    box_model("wall_south", 0.0, -4.15, 10.6, 0.3) <<
+    box_model("wall_east", 5.15, 0.0, 0.3, 8.0) <<
+    box_model("wall_west", -5.15, 0.0, 0.3, 8.0) <<
+    box_model("wall_inner_1", -2.0, 0.0, 0.3, 8.0) <<
+    box_model("wall_inner_2", 2.0, 0.0, 0.3, 8.0) <<
+    "</world></sdf>";
+  Floor floor(path.string());
+
+  EXPECT_EQ(floor.obstructed(-4.0, 0.0, go2_nav::ROBOT_RADIUS), nullptr);
+  const auto [ok, reason] = floor.status(-4.0, 0.0, {0.0, 0.0});
+  EXPECT_FALSE(ok);
+  EXPECT_NE(reason.find("walled off"), std::string::npos) << reason;
+  EXPECT_TRUE(floor.status(0.0, 3.0, {0.0, 0.0}).first);
+}
+
+// A start inside the padding must not report the whole world unreachable. A
+// robot merely near a wall rasterises as occupied, and flooding from there
+// naively returns nothing, so every goal comes back "walled off".
+TEST(Arena, standing_close_to_a_wall_still_floods)
+{
+  Floor floor = arena();
+  const go2_nav::Point near_wall{0.0, 4.8};
+  EXPECT_EQ(floor.obstructed(near_wall.first, near_wall.second), nullptr);
+  EXPECT_NE(floor.obstructed(near_wall.first, near_wall.second, go2_nav::ROBOT_RADIUS), nullptr);
+  const auto [ok, reason] = floor.status(0.0, 0.0, near_wall);
+  EXPECT_TRUE(ok) << reason;
+}
+
+// waypoints() and status() both flood; doing it twice is wasted work.
+TEST(Arena, the_same_floor_is_not_reflooded)
+{
+  Floor floor = arena();
+  floor.reachable_from({0.0, 0.0});
+  const std::size_t before = floor.floods();
+  floor.reachable_from({0.02, 0.02});
+  EXPECT_EQ(floor.floods(), before);
+}
+
+TEST(ReadWorld, a_missing_file_is_reported_not_crashed_on)
+{
+  EXPECT_THROW(go2_nav::read_world("/nonexistent/world.sdf"), std::runtime_error);
+}
+
+TEST(ReadWorld, the_arena_keeps_its_name_and_shapes)
+{
+  const go2_nav::World world = go2_nav::read_world(ARENA_SDF);
+  EXPECT_EQ(world.name, "arena");
+  const Shape * pillar = nullptr;
+  for (const Shape & shape : world.shapes) {
+    pillar = shape.name == "pillar_south_east" ? &shape : pillar;
+  }
+  ASSERT_NE(pillar, nullptr);
+  EXPECT_EQ(pillar->kind, Shape::Kind::CYLINDER);
+  EXPECT_NEAR(pillar->radius, 0.4, 1e-9);
+  EXPECT_NEAR(world.half_x, 6.3, 1e-9);
+  EXPECT_NEAR(world.half_y, 5.3, 1e-9);
+}

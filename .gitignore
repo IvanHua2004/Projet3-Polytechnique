@@ -23,6 +23,7 @@ Thumbs.db
 
 # --- Gazebo ---
 *.log
+*.logs
 *.gzstate
 
 # --- Worlds from go2_sim_world/scripts/generate_world.py ---

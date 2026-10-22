@@ -23,6 +23,11 @@
 #     pointcloud_to_laserscan. Keep laser_min_range in step with range_min in
 #     pointcloud_to_laserscan.yaml.
 #   - enable_stamped_cmd_vel pinned false. See the note in controller_server.
+#   - inflation_radius 1.0 in both costmaps, for obstacles that appear
+#     during a mission. See the note in local_costmap.
+#   - The 3D cloud, 0.20 to 0.75 m, in both costmaps, and an obstacle
+#     layer in place of the local voxel layer, for obstacles below the
+#     scan's band. See the note at the local costmap's plugins.
 #
 amcl:
   ros__parameters:
@@ -190,12 +195,20 @@ controller_server:
       # get-up behaviour, and a robot on its back points the Velodyne at the
       # sky, so /scan goes to nonsense and the planner reports "no valid path"
       # for reasons that look nothing like the real cause. The README already
-      # says the gait is much more stable slow. These are roughly two thirds of
-      # the ceiling. Raise the gait first if you ever want more speed.
-      vx_max: 0.2
+      # says the gait is much more stable slow.
+      #
+      # Raised on 22 October 2026 from 0.2 and 0.35, two thirds of the
+      # ceiling, to 0.25 and 0.45, still short of it and with strafing still
+      # near zero. Over 24 obstacle_trial legs at each setting: no falls,
+      # 99th-percentile body tilt 6.0 deg before and 6.8 after, the
+      # obstacle-free leg 10% quicker. Most of that comes from the yaw limit:
+      # MPPI rarely commands the forward ceiling, its median is about 0.15 m/s
+      # either way, but every leg starts with a turn. Raise the gait first if
+      # you want more than this.
+      vx_max: 0.25
       vx_min: -0.10
       vy_max: 0.04
-      wz_max: 0.35
+      wz_max: 0.45
       iteration_count: 1
       prune_distance: 1.7
       transform_tolerance: 0.1
@@ -282,21 +295,39 @@ local_costmap:
       height: 4
       resolution: 0.05
       robot_radius: 0.35  # Go2 body plus gait margin
-      plugins: ["voxel_layer", "inflation_layer"]
+      # An obstacle layer, not the voxel layer this used to be, fed the 3D cloud
+      # as well as the scan, so obstacles below the scan's 0.30 m band are seen:
+      # a low box in the lab, or another Go2's body.
+      #
+      # The scan alone missed a 0.25 m box. The robot walked into it in all
+      # three trials, held off only by the collision monitor, which does read
+      # the cloud from 0.20 m. A voxel layer cannot take the cloud: it clears a
+      # voxel only along an in-band ray, and floor returns are out of band, so
+      # floor that a trotting body tilts into the band is marked and never
+      # cleared. That left 155 to 260 lethal cells on open floor, and the robot
+      # stalled in every trial. This 2D layer clears every cell a scan ray
+      # crosses, so the same leak lasts one update: at most 7 cells, mostly
+      # none. The cloud is in the global costmap too; see the note there.
+      plugins: ["obstacle_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.55
-      voxel_layer:
-        plugin: "nav2_costmap_2d::VoxelLayer"
+        # 1.0, up from 0.55, for obstacles that appear during a mission (R.F.18).
+        #
+        # MPPI's CostCritic steers by the cost gradient around an obstacle, and
+        # with robot_radius 0.35 a 0.55 m radius left 0.20 m of it: cost fell
+        # from about 138 straight to nothing at 0.55 m. A box dropped 1 m ahead
+        # gave no signal until a sampled trajectory was nearly on it, and the
+        # robot stood still for up to 1.7 s before turning. At 1.0 m the cost
+        # reads 187, 138, 76 and 36 at 0.45, 0.55, 0.75 and 1.0 m, and the
+        # longest stop fell to 0.8 s. Measured with obstacle_trial; the runs are
+        # in docs/navigation.md. Keep it equal to the global one below, or the
+        # path and MPPI disagree about how wide to pass.
+        inflation_radius: 1.0
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        publish_voxel_map: True
-        origin_z: 0.0
-        z_resolution: 0.05
-        z_voxels: 16
-        max_obstacle_height: 2.0
-        mark_threshold: 0
-        observation_sources: scan
+        observation_sources: scan velodyne
         scan:
           topic: /scan
           max_obstacle_height: 2.0
@@ -307,6 +338,22 @@ local_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 4.0
           obstacle_min_range: 0.0
+        # The collision monitor's band, so the planner and the safety layer see
+        # the same things. Do not lower min_obstacle_height: below 0.20 the
+        # floor leaks in while trotting, for the reason given at min_height in
+        # pointcloud_to_laserscan.yaml. obstacle_min_range clears the legs, as
+        # range_min does there.
+        velodyne:
+          topic: /velodyne_points/points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.20
+          max_obstacle_height: 0.75
+          clearing: True
+          marking: True
+          raytrace_max_range: 4.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 3.0
+          obstacle_min_range: 0.45
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
@@ -326,7 +373,7 @@ global_costmap:
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: scan
+        observation_sources: scan velodyne
         scan:
           topic: /scan
           max_obstacle_height: 2.0
@@ -337,13 +384,35 @@ global_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 15.0
           obstacle_min_range: 0.0
+        # The cloud here as well as in the local costmap. With it only there,
+        # the path still ran straight through a low box, MPPI stalled between
+        # the path and the cost for up to 3 s, and 2 of 3 trials failed. With
+        # it here the planner routes round, and all 3 passed at 0.9 m.
+        velodyne:
+          topic: /velodyne_points/points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.20
+          max_obstacle_height: 0.75
+          clearing: True
+          marking: True
+          raytrace_max_range: 4.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 3.0
+          obstacle_min_range: 0.45
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.55
+        # 1.0, up from 0.55, matching the local costmap. Left at 0.55, the
+        # replanned path skirted a new obstacle at 0.55 m while MPPI's wider
+        # gradient pushed out further, and the robot passed as close as 0.44 m.
+        # Matched, the median clearance went from 0.56 m to 0.89 m at the same
+        # speed. Beyond the 0.35 m inscribed radius the cost is not lethal, so
+        # start and goal checks are unchanged and the 1.2 m corridors of the
+        # random worlds stay passable, through their middle.
+        inflation_radius: 1.0
       always_send_full_costmap: True
 
 # The yaml_filename does not need to be specified since it going to be set by defaults in launch.
@@ -489,8 +558,8 @@ velocity_smoother:
     # for the same reason the velocities are: a gait cannot absorb a 1.0 m/s^2
     # step the way a wheeled base can, and the lurch at the start of every
     # segment is what puts the robot on its back.
-    max_velocity: [0.2, 0.04, 0.35]
-    min_velocity: [-0.10, -0.04, -0.35]
+    max_velocity: [0.25, 0.04, 0.45]
+    min_velocity: [-0.10, -0.04, -0.45]
     max_accel: [0.5, 0.5, 1.0]
     max_decel: [-0.5, -0.5, -1.0]
     odom_topic: "odom"

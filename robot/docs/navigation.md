@@ -71,9 +71,11 @@ it"](mapping.md#how-slam_toolbox-actually-builds-it): watch it snap into a new
 shape when a loop closure fires. Both are silent unless something is running,
 which is normal and not a symptom.
 
-`/local_costmap/voxel_grid` does publish a genuine 3D voxel grid at 5 Hz, but
-Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
-and the viewer is not.
+Both costmaps take the 3D cloud as well as `/scan`, so a PointCloud2 display on
+`/velodyne_points/points` shows everything the planner can mark, from 0.20 m up.
+The local costmap is a flat obstacle layer, not a voxel layer, and publishes no
+voxel grid; [Obstacles that appear during a
+mission](#obstacles-that-appear-during-a-mission) says why.
 
 ## Autonomous exploration
 
@@ -270,9 +272,153 @@ the same cell, in RViz or from a script:
   tucked into corners are not. That is why exploration should pick frontier
   centroids in open space, not points hard against a wall.
 
+## Obstacles that appear during a mission
+
+R.F.18 adds obstacles while a robot is navigating: from the dashboard in
+simulation, or a box put down in the lab. Nothing in the mission layer hears
+about it. The robot finds out the way it finds out about anything, through its
+lidar:
+
+```
+/scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:
+  local costmap, 5 Hz   ->  MPPI, 10 Hz      bends the trajectory away
+  global costmap, 1 Hz  ->  planner, 1 Hz    routes the path round
+  collision monitor                          the last resort, slows or stops
+```
+
+The mission state stays `EXPLORING`. If the obstacle makes the goal
+unreachable, Nav2 fails the goal and the explorer sets that frontier aside, as
+it would for any other failed goal.
+
+Three settings make the robot swing round an obstacle instead of stopping in
+front of it and then turning. Each is explained where it is set in
+`nav2_params.yaml`, and summarised under [Settings that navigation depends
+on](#settings-that-navigation-depends-on-and-why):
+
+- **`inflation_radius: 1.0` in both costmaps**, up from 0.55, so MPPI has a
+  cost gradient to steer by from about a metre out.
+- **The 3D cloud from 0.20 m in both costmaps**, as well as `/scan`, so an
+  obstacle below the scan's 0.30 m band is seen by the planner and not only by
+  the collision monitor.
+- **A flat obstacle layer in the local costmap**, where there used to be a voxel
+  layer, because only a flat layer clears the floor that a trotting body tilts
+  into the cloud's band.
+
+MPPI's critics and sampling are unchanged; only its speed limits were raised,
+for speed rather than for avoidance. Two avoidance changes were tried and
+reverted.
+The robot sometimes slows for about a second just after a box appears, with
+going left and going right equally good, and sets off once it has picked a
+side. A 2 Hz global costmap, to reroute the path sooner, did not shorten those
+stops. Halving MPPI's `temperature` to 0.15, so the best samples count for more
+and it picks a side sooner, did not shorten them either, and the robot fell on
+the third trial.
+
+### Measuring it
+
+`obstacle_trial` drives the robot from the spawn to `(5, 0)`, across the open
+middle of the arena. Once the robot has covered a metre, it spawns a box in
+front of it, then scores the dodge against Gazebo's ground truth. Afterwards it
+removes the box and drives back, which is the control leg with no obstacle, and
+also shows that the costmaps clear where the box stood.
+
+```bash
+ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml rviz:=false
+# a second terminal, once Nav2 is active
+ros2 run go2_nav obstacle_trial \
+  --world $(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf \
+  --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2 --csv trials.csv
+```
+
+Use `nav.launch.py` for a series, not `slam.launch.py`. Its map is fixed, while
+SLAM keeps each box in its map after it is removed, so the next trial would
+start with the robot already avoiding it. `--lead` is the distance from the
+robot's centre to the box's near face when the box appears. `--height 0.25`
+drops a box below the scan's band, `--shape cylinder` a pole, and `--help` lists
+the rest. A trial is invalid, not failed, when the robot is still turning out of
+its last leg, or the box would land against a wall.
+
+A trial passes when the robot does all of these:
+
+| Check | Bar |
+|---|---|
+| Goal | reached, robot upright, no Nav2 recovery |
+| Stopping | never stands still for more than 1.0 s between the box appearing and passing it |
+| Collision monitor | never stops the robot |
+| Clearance | robot centre at least 0.45 m from the box's surface, its 0.35 m radius plus 0.10 m |
+| Reaction | already 0.10 m to one side while still at least 0.6 m from the box |
+
+The bar was fixed before any tuning, and none of it moved afterwards.
+
+### What was measured
+
+Measured on 21 and 22 October 2026, in simulation, headless on a GPU. Twelve
+trials per run, every lead and offset above twice, with a 0.5 m by 1 m box:
+
+| Configuration | Passed | Closest pass | Median clearance | Longest stop | Control leg |
+|---|---|---|---|---|---|
+| Before, inflation 0.55 m | 7 of 9 valid | 0.54 m | 0.59 m | 1.7 s | 44.5 s |
+| Local inflation 1.0 m | 11 of 12 | 0.44 m | 0.56 m | 0.8 s | 44.8 s |
+| Both inflations 1.0 m | 11 of 12 | 0.46 m | 0.89 m | 0.9 s | 46.2 s |
+| Final, first run | 12 of 12 valid | 0.70 m | 0.88 m | 1.0 s | 47.7 s |
+| Final, second run | 9 of 11 valid | 0.53 m | 0.90 m | 1.5 s | 45.5 s |
+| Final, at 0.25 m/s and 0.45 rad/s | 11 of 12 | 0.49 m | 0.89 m | 1.3 s | 41.4 s |
+
+"Final" is the cloud in both costmaps as well as both inflations at 1.0 m. The
+last row is the speed now configured; see [velocity
+limits](#settings-that-navigation-depends-on-and-why). The control leg is the
+median time back to the start with no obstacle, the price of the wider berth.
+
+Every failure since the inflation change is one of three things. A stop just
+over the 1.0 s bar, about one trial in twenty: the robot slows while it picks a
+side, then goes round wide. A planner hiccup, "no valid path", that a costmap
+clear fixes at once, twice in about 70 trials. And once, in 16 launches, a robot
+that stood still on its very first goal for 90 s before walking off, three
+recoveries counted against a trial whose box had not yet appeared. The first
+run's one invalid trial, a box that would have landed against a wall, was run
+again and passed. Before the change, every long stop was with the box 1 m away.
+The collision monitor never stopped the robot on these boxes.
+
+A 0.25 m box, which the scan cannot see, three trials each at a 1.5 m lead:
+
+| Configuration | Passed | What happened |
+|---|---|---|
+| Scan only, the old local costmap | 0 of 3 | walked into it, centre within 0.15 to 0.19 m of its face, held off only by the collision monitor |
+| Cloud in a local voxel layer | 0 of 3 | 155 to 260 phantom lethal cells on open floor, stalls of 2 to 5 s, two recoveries |
+| Cloud in a local obstacle layer only | 1 of 3 | floor clean, but the path still ran through the box and MPPI stalled for up to 3 s |
+| Final: cloud in both costmaps | 3 of 3 | passed at 0.90 to 0.95 m, longest stop 0.7 s |
+
+A pole 0.5 m across and 1 m tall, six trials at a 1.5 m lead, with the final
+configuration: 4 passed. Both failures were at the bar rather than near a
+collision. One passed 0.447 m from the pole's surface, its side still about
+0.29 m clear, and the other stood still for just over a second. Clearance
+ranged from 0.45 to 1.07 m.
+
+On the return legs, not one lethal cell appeared within 0.6 m of where a box
+had stood, so a removed obstacle does not linger in the costmaps.
+
+On `slam.launch.py`, the mission configuration, one trial per fresh launch: 1
+of 3 passed. Both failures were stops of 1.3 and 1.4 s, with the robot still
+passing 0.94 and 1.03 m out.
+
+With two robots, under `exploration.launch.py`'s namespaces, `go2_1` was sent
+by a Nav2 goal straight through the spot where `go2_2` stood, and went round it
+1.42 m away, centre to centre. In 160 s explorations they came no closer than
+1.17 m with the new parameters, and 0.87 m with the old. In some runs `go2_1` fell within seconds of its first exploration
+goal: 1 of 2 runs with the old parameters, 3 of 5 with the new ones, so the
+change neither causes nor cures it. Those runs started exploring as soon as
+Nav2 was active, without the settling time CHAMP needs after its controllers
+start, which is the likely cause; the single-robot trials waited, and never
+fell at the start.
+
+Not measured: the physical robot. The Go2 X carries no Velodyne, and R.M.1 and
+R.M.3 rule out adding one. Both costmaps' `velodyne` source has to be pointed at
+the cloud it does publish, and the 0.20 m band checked against its own floor
+returns, before the numbers above mean anything there.
+
 ## Settings that navigation depends on, and why
 
-Four values are set the way they are for reasons that are not obvious from the
+Six values are set the way they are for reasons that are not obvious from the
 value alone. Changing any of them back will break navigation in a way that does
 not point at the setting.
 
@@ -300,10 +446,33 @@ open floor. Nav2 inflates each one into a 0.35 m disc of untraversable cost,
 which is how you end up with the planner reporting no valid path from the middle
 of an empty room.
 
-**Velocity limits below the gait ceiling.** MPPI and the velocity smoother are
-set to 0.2, 0.15 and 0.35, roughly two thirds of what `gait.yaml` allows, with
-accelerations halved. Driving at the ceiling, especially with strafe and yaw
-applied together, puts the robot on its back. That is worth knowing not because
+**Velocity limits below the gait ceiling.** MPPI and the velocity smoother allow
+0.25 m/s forward, 0.04 m/s sideways and 0.45 rad/s of turn, against the 0.3,
+0.25 and 0.5 that `gait.yaml` allows, with accelerations halved. They were 0.2
+and 0.35 until 22 October 2026. The raise was measured over 24 obstacle trials
+each: no falls either way, the 99th-percentile body tilt went from 6.0 to 6.8
+degrees, and an obstacle-free leg got 10% quicker, mostly from turning faster,
+since MPPI rarely uses the forward ceiling. Driving at the ceiling, especially
+with strafe and yaw applied together, puts the robot on its back. That is worth knowing not because
 falling is dramatic but because of what it does to the diagnosis: a robot on its
 back points the Velodyne at the sky, so `/scan` goes to nonsense and every
 downstream symptom points somewhere other than the cause.
+
+**`inflation_radius: 1.0` in both costmaps.** MPPI steers away from an obstacle
+by the slope of the cost around it, and at the old 0.55 m that slope was 0.20 m
+wide: past the robot's 0.35 m radius, the cost fell from about 138 to nothing.
+A box dropped 1 m ahead gave no signal until a sampled trajectory was nearly on
+it, and the robot stood still for up to 1.7 s before turning. The two costmaps
+have to match. With the global one left at 0.55, the replanned path skirted the
+obstacle at 0.55 m while MPPI pushed further out, and the robot passed as close
+as 0.44 m.
+
+**The cloud, from 0.20 m, in a flat obstacle layer.** The scan's band starts at
+0.30 m, so a lower box is invisible to it; the robot walked into a 0.25 m one,
+held off only by the collision monitor. Both costmaps therefore also read the
+cloud, from 0.20 m like the collision monitor. Two things break it. In a voxel
+layer, floor that the trotting body tilts into the band is marked and never
+cleared, because floor returns lie below the band and clear nothing, so the
+local costmap fills with phantom obstacles. And in the local costmap alone, the
+global path still runs straight through the low box and MPPI stalls against it
+for seconds.

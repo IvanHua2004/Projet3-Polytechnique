@@ -59,7 +59,7 @@ The maps are not merged: where two robots map the same place, the two grids
 line up only as well as their odometry did.
 
 Each robot knows where the others are from the shared TF tree, and
-`robot_scan_filter.py` uses it to split its `scan` in two, treating every
+`robot_scan_filter` uses it to split its `scan` in two, treating every
 other robot as a 0.7 m safety disc (its body plus a margin):
 
 - `scan_slam`, for SLAM: beams ending in a disc read as no return.
@@ -76,6 +76,10 @@ Go2's body at close range. Its safety zone is the robot grown by 0.10 m; in
 `approach` mode the robot slows so that zone never reaches an obstacle, and
 stops short of it. Measured on 5 October 2026 with a 0.15 m margin, `go2_1`
 driven straight at a standing `go2_2` stopped 1.07 m from it, centre to centre.
+Both costmaps now read the cloud too, so Nav2 plans round another robot's body
+as well as its disc. Measured on 22 October 2026, `go2_1` sent by a Nav2 goal
+straight through the spot where `go2_2` stood went round it, never closer than
+1.42 m, centre to centre.
 
 `exploration.launch.py` passes each robot the others' namespaces through
 `slam.launch.py`'s `other_robots`; with one robot the filter does not run.
