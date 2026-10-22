@@ -328,7 +328,9 @@ on](#settings-that-navigation-depends-on-and-why):
   cost gradient to steer by from about a metre out.
 - **The 3D cloud from 0.20 m in both costmaps**, as well as `/scan`, so an
   obstacle below the scan's 0.30 m band is seen by the planner and not only by
-  the collision monitor.
+  the collision monitor. Out to 3 m in the local costmap, but only 1.5 m in the
+  global one, which keeps marks for good and otherwise fills with false ones on
+  a long exploration.
 - **A flat obstacle layer in the local costmap**, where there used to be a voxel
   layer, because only a flat layer clears the floor that a trotting body tilts
   into the cloud's band.
@@ -415,7 +417,8 @@ A 0.25 m box, which the scan cannot see, three trials each at a 1.5 m lead:
 | Scan only, the old local costmap | 0 of 3 | walked into it, centre within 0.15 to 0.19 m of its face, held off only by the collision monitor |
 | Cloud in a local voxel layer | 0 of 3 | 155 to 260 phantom lethal cells on open floor, stalls of 2 to 5 s, two recoveries |
 | Cloud in a local obstacle layer only | 1 of 3 | floor clean, but the path still ran through the box and MPPI stalled for up to 3 s |
-| Final: cloud in both costmaps | 3 of 3 | passed at 0.90 to 0.95 m, longest stop 0.7 s |
+| Cloud in both costmaps, out to 3 m | 3 of 3 | passed at 0.90 to 0.95 m, longest stop 0.7 s |
+| Final: cloud out to 3 m locally, 1.5 m globally | 2 of 3 | passed at 0.56 to 0.91 m; the third stopped 1.5 s first |
 
 A pole 0.5 m across and 1 m tall, six trials at a 1.5 m lead, with the final
 configuration: 4 passed. Both failures were at the bar rather than near a
@@ -439,6 +442,22 @@ change neither causes nor cures it. Those runs started exploring as soon as
 Nav2 was active, without the settling time CHAMP needs after its controllers
 start, which is the likely cause; the single-robot trials waited, and never
 fell at the start.
+
+**Exploring a random world while obstacles are dropped in front of the robots.**
+Two robots explored the same random world, seed 592031716, for 330 s, while
+`obstacle_drop` put a box 1.5 m ahead of one of them every 40 s, up to six:
+
+| Configuration | Frontiers reached, both robots | Boxes | Closest pass | Falls |
+|---|---|---|---|---|
+| Original parameters | 9 of 12 | 6 | 0.58 m | 0 |
+| Cloud out to 3 m in the global costmap | 6 of 27 | 4 | 0.56 m | 0 |
+| Final, out to 1.5 m | 9 of 16 | 6 | 0.59 m | 0 |
+
+Every box was walked round, and the collision monitor never had to stop a robot.
+With the cloud out to 3 m, marks of floor and of the other robot piled up in
+the global costmap until neither robot could plan a path to most of its
+frontiers. In every configuration some goals fail because a box now sits on or
+beside them; the explorer sets those aside for 30 s and tries elsewhere.
 
 Not measured: the physical robot. The Go2 X carries no Velodyne, and R.M.1 and
 R.M.3 rule out adding one. Both costmaps' `velodyne` source has to be pointed at
@@ -504,4 +523,7 @@ layer, floor that the trotting body tilts into the band is marked and never
 cleared, because floor returns lie below the band and clear nothing, so the
 local costmap fills with phantom obstacles. And in the local costmap alone, the
 global path still runs straight through the low box and MPPI stalls against it
-for seconds.
+for seconds. Its reach is 3 m in the local costmap but 1.5 m in the global
+one. The global costmap keeps every mark until a later ray crosses it, and at
+3 m it filled up, over a long exploration, with leaked floor and with the other
+robot's old positions, until neither robot could reach its frontiers.

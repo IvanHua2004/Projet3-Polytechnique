@@ -25,9 +25,10 @@
 #   - enable_stamped_cmd_vel pinned false. See the note in controller_server.
 #   - inflation_radius 1.0 in both costmaps, for obstacles that appear
 #     during a mission. See the note in local_costmap.
-#   - The 3D cloud, 0.20 to 0.75 m, in both costmaps, and an obstacle
-#     layer in place of the local voxel layer, for obstacles below the
-#     scan's band. See the note at the local costmap's plugins.
+#   - The 3D cloud, 0.20 to 0.75 m, in both costmaps, out to 3 m locally and
+#     1.5 m globally, and an obstacle layer in place of the local voxel
+#     layer, for obstacles below the scan's band. See the note at the local
+#     costmap's plugins.
 #
 amcl:
   ros__parameters:
@@ -388,6 +389,18 @@ global_costmap:
         # the path still ran straight through a low box, MPPI stalled between
         # the path and the cost for up to 3 s, and 2 of 3 trials failed. With
         # it here the planner routes round, and all 3 passed at 0.9 m.
+        #
+        # But only out to 1.5 m, where the local one reaches 3. This costmap
+        # keeps every mark until a later ray crosses it, and over a long
+        # exploration it kept two kinds of false ones: floor that a trotting
+        # body tilts into the band, which takes range to rise 0.2 m, and the
+        # other robot's body, marked as it walked and never seen again from
+        # the next room. At 3 m they walled both robots off their frontiers:
+        # 6 of 27 goals reached on one random world, against 9 of 16 at 1.5 m
+        # and 9 of 12 with the original parameters, on the same world. At
+        # 1.5 m a 0.25 m box is still routed round, 2 trials of 3 within the
+        # bar and the third after a 1.5 s stop, against 1 of 3 with no cloud
+        # here at all.
         velodyne:
           topic: /velodyne_points/points
           data_type: "PointCloud2"
@@ -397,7 +410,7 @@ global_costmap:
           marking: True
           raytrace_max_range: 4.0
           raytrace_min_range: 0.0
-          obstacle_max_range: 3.0
+          obstacle_max_range: 1.5
           obstacle_min_range: 0.45
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
