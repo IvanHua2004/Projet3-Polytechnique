@@ -11,6 +11,7 @@ find_package(gz_msgs_vendor REQUIRED)
 find_package(gz-msgs REQUIRED)
 find_package(gz_transport_vendor REQUIRED)
 find_package(gz-transport REQUIRED)
+find_package(nav2_map_server REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -21,12 +22,14 @@ find_package(tf2_ros REQUIRED)
 find_package(tinyxml2_vendor REQUIRED)
 find_package(TinyXML2 REQUIRED)
 
-# World files, the scoring of a dodge, the scan split around other robots, and
-# the tools' flags. Free of ROS, so all of it is unit tested.
+# World files, the scoring of a dodge, the scan split around other robots, map
+# comparison, and the tools' flags. Free of ROS, so all of it is unit tested.
 add_library(go2_nav_geometry STATIC
   src/avoidance.cpp
   src/command_line.cpp
+  src/map_compare.cpp
   src/scan_filter.cpp
+  src/trial_files.cpp
   src/world_geometry.cpp
 )
 target_include_directories(go2_nav_geometry PUBLIC
@@ -68,6 +71,18 @@ target_link_libraries(obstacle_trial
 add_executable(obstacle_drop src/obstacle_drop.cpp)
 target_link_libraries(obstacle_drop go2_nav_navigator go2_nav_spawner)
 
+# Exploration maps against map_world's reference; map_io loads maps as Nav2 does.
+add_executable(compare_maps src/compare_maps.cpp)
+target_include_directories(compare_maps PRIVATE ${nav2_map_server_INCLUDE_DIRS})
+target_link_libraries(compare_maps
+  go2_nav_geometry
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${nav_msgs_TARGETS}
+  ${nav2_map_server_LIBRARIES}
+)
+
 # Runs during every multi-robot mission, started by launch/slam.launch.py.
 add_executable(robot_scan_filter src/robot_scan_filter.cpp)
 target_link_libraries(robot_scan_filter
@@ -78,7 +93,7 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
-install(TARGETS go_to map_world obstacle_drop obstacle_trial robot_scan_filter
+install(TARGETS compare_maps go_to map_world obstacle_drop obstacle_trial robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -102,7 +117,8 @@ if(BUILD_TESTING)
   # run straight from the source tree.
   set(ARENA_SDF "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/worlds/arena.sdf")
   set(GENERATE_WORLD "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/scripts/generate_world.py")
-  foreach(test test_avoidance test_command_line test_scan_filter test_world_geometry)
+  foreach(test test_avoidance test_command_line test_map_compare test_scan_filter
+      test_trial_files test_world_geometry)
     ament_add_gtest(${test} test/${test}.cpp)
     target_link_libraries(${test} go2_nav_geometry)
     target_compile_definitions(${test} PRIVATE

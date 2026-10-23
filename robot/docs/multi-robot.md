@@ -72,14 +72,13 @@ other robot as a 0.7 m safety disc (its body plus a margin):
 
 The disc is only as accurate as the two robots' SLAM estimates, so the
 collision monitor also reads the 3D cloud from 0.20 m up, which does see a
-Go2's body at close range. Its safety zone is the robot grown by 0.10 m; in
-`approach` mode the robot slows so that zone never reaches an obstacle, and
+Go2's body at close range. Its safety zone is the robot grown by 0.10 m, ahead
+when driving forward and behind when reversing; in `approach` mode the robot
+slows so that zone never reaches an obstacle, and
 stops short of it. Measured on 5 October 2026 with a 0.15 m margin, `go2_1`
 driven straight at a standing `go2_2` stopped 1.07 m from it, centre to centre.
-Both costmaps now read the cloud too, so Nav2 plans round another robot's body
-as well as its disc. Measured on 22 October 2026, `go2_1` sent by a Nav2 goal
-straight through the spot where `go2_2` stood went round it, never closer than
-1.42 m, centre to centre.
+Both costmaps read the cloud too, so Nav2 plans round the other robot's body:
+`go2_1`, sent through `go2_2`'s spot, passed 1.42 m away (22 October 2026).
 
 `exploration.launch.py` passes each robot the others' namespaces through
 `slam.launch.py`'s `other_robots`; with one robot the filter does not run.

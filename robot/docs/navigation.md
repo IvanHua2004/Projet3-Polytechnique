@@ -183,21 +183,20 @@ costmaps to see the other robot, in its place next to the first.
 
 ### Dropping obstacles in front of exploring robots
 
-`obstacle_drop` adds obstacles while the robots explore, the way R.F.18 adds
-them from the dashboard, without steering the robots itself. Every `--every`
-seconds it picks the next robot that is walking, drops a box `--lead` metres in
-front of it, and reports how close that robot came, how long it stood still,
-whether the collision monitor stopped it, and whether it fell:
+`obstacle_drop` drops obstacles in front of exploring robots, as R.F.18 does
+from the dashboard, and reports for each one the closest pass, the longest
+stop, collision-monitor time and falls. Start it once the missions run:
 
 ```bash
 ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
-  --robots go2_1 go2_2 --every 40 --count 6 --csv drops.csv
+  --robots go2_1 go2_2 --every 40 --count 6
 ```
 
-Start it once the missions are running. It keeps boxes off the world's walls,
-off the robots and off each other, and leaves them in place unless you pass
-`--remove`. Results are under [Obstacles that appear during a
-mission](#obstacles-that-appear-during-a-mission).
+It drops only where the world generator could place an obstacle: against a
+wall at most, 1.2 m from other obstacles, 0.9 m from robots, never sealing a
+passage. A test checks that the generator's own obstacles pass the same rules.
+Flags are in the [README](../README.md#flags), results
+[below](#obstacles-that-appear-during-a-mission).
 
 ## Checking it is healthy
 
@@ -303,88 +302,69 @@ the same cell, in RViz or from a script:
 
 ## Obstacles that appear during a mission
 
-R.F.18 adds obstacles while a robot is navigating: from the dashboard in
-simulation, or a box put down in the lab. Nothing in the mission layer hears
-about it. The robot finds out the way it finds out about anything, through its
-lidar:
+R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. The
+mission layer is not told; the robot sees them through its lidar:
 
 ```
 /scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:
   local costmap, 5 Hz   ->  MPPI, 10 Hz      bends the trajectory away
   global costmap, 1 Hz  ->  planner, 1 Hz    routes the path round
-  collision monitor                          the last resort, slows or stops
+  collision monitor                          last resort, slows or stops
 ```
 
-The mission state stays `EXPLORING`. If the obstacle makes the goal
-unreachable, Nav2 fails the goal and the explorer sets that frontier aside, as
-it would for any other failed goal.
+The mission stays `EXPLORING`. If the obstacle blocks the goal, Nav2 fails it
+and the explorer sets that frontier aside.
 
-Three settings make the robot swing round an obstacle instead of stopping in
-front of it and then turning. Each is explained where it is set in
-`nav2_params.yaml`, and summarised under [Settings that navigation depends
-on](#settings-that-navigation-depends-on-and-why):
+Three settings in `nav2_params.yaml` make the robot swing round an obstacle
+instead of stopping and then turning ([why](#settings-that-navigation-depends-on-and-why)):
 
-- **`inflation_radius: 1.0` in both costmaps**, up from 0.55, so MPPI has a
-  cost gradient to steer by from about a metre out.
-- **The 3D cloud from 0.20 m in both costmaps**, as well as `/scan`, so an
-  obstacle below the scan's 0.30 m band is seen by the planner and not only by
-  the collision monitor. Out to 3 m in the local costmap, but only 1.5 m in the
-  global one, which keeps marks for good and otherwise fills with false ones on
-  a long exploration.
-- **A flat obstacle layer in the local costmap**, where there used to be a voxel
-  layer, because only a flat layer clears the floor that a trotting body tilts
-  into the cloud's band.
+- **`inflation_radius: 1.0`** in both costmaps, was 0.55: MPPI gets a cost
+  slope to steer by from about 1 m out.
+- **The Velodyne cloud from 0.20 m** in both costmaps, besides `/scan`, so
+  obstacles under the scan's 0.30 m band are planned around. Its range is 3 m
+  locally, 1.5 m globally.
+- **A flat obstacle layer** in the local costmap, instead of a voxel layer.
 
-MPPI's critics and sampling are unchanged; only its speed limits were raised,
-for speed rather than for avoidance. Two avoidance changes were tried and
-reverted.
-The robot sometimes slows for about a second just after a box appears, with
-going left and going right equally good, and sets off once it has picked a
-side. A 2 Hz global costmap, to reroute the path sooner, did not shorten those
-stops. Halving MPPI's `temperature` to 0.15, so the best samples count for more
-and it picks a side sooner, did not shorten them either, and the robot fell on
-the third trial.
+MPPI's critics are unchanged. A 2 Hz global costmap and `temperature: 0.15`
+were tried and reverted: neither shortened the pause of about 1 s while the
+robot picks a side, and the second made it fall once.
 
 ### Measuring it
 
-`obstacle_trial` drives the robot from the spawn to `(5, 0)`, across the open
-middle of the arena. Once the robot has covered a metre, it spawns a box in
-front of it, then scores the dodge against Gazebo's ground truth. Afterwards it
-removes the box and drives back, which is the control leg with no obstacle, and
-also shows that the costmaps clear where the box stood.
+`obstacle_trial` drives the robot, drops an obstacle in its path, and scores
+the dodge against Gazebo's ground truth. Each trial then drives back with no
+obstacle, as a control. Use `nav.launch.py`; SLAM would keep each removed box
+in its map.
 
 ```bash
 ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml rviz:=false
-# a second terminal, once Nav2 is active
-ros2 run go2_nav obstacle_trial \
-  --world $(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf \
-  --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2 --csv trials.csv
+A=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
+ros2 run go2_nav obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
+ros2 run go2_nav obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
+  --offset -0.3 0.3 --shape box cylinder
+ros2 run go2_nav obstacle_trial --world $A --random-route --repeat 4
 ```
 
-Use `nav.launch.py` for a series, not `slam.launch.py`. Its map is fixed, while
-SLAM keeps each box in its map after it is removed, so the next trial would
-start with the robot already avoiding it. `--lead` is the distance from the
-robot's centre to the box's near face when the box appears. `--height 0.25`
-drops a box below the scan's band, `--shape cylinder` a pole, and `--help` lists
-the rest. A trial is invalid, not failed, when the robot is still turning out of
-its last leg, or the box would land against a wall.
+Lists run as every combination; `--random` draws within their ranges, and
+`--seed` replays a run. `--height 0.25` tests a box below the scan. All flags
+are in the [README](../README.md#flags). A trial is invalid, not failed, when
+the robot is still turning from its last leg or the drop spot breaks the
+placement rules.
 
-A trial passes when the robot does all of these:
+A trial passes when the robot does all of these (fixed before tuning):
 
 | Check | Bar |
 |---|---|
-| Goal | reached, robot upright, no Nav2 recovery |
-| Stopping | never stands still for more than 1.0 s between the box appearing and passing it |
+| Goal | reached, upright, no Nav2 recovery |
+| Stopping | never still for more than 1.0 s between drop and pass |
 | Collision monitor | never stops the robot |
-| Clearance | robot centre at least 0.45 m from the box's surface, its 0.35 m radius plus 0.10 m |
-| Reaction | already 0.10 m to one side while still at least 0.6 m from the box |
-
-The bar was fixed before any tuning, and none of it moved afterwards.
+| Clearance | centre 0.45 m or more from the box, its 0.35 m radius plus 0.10 m |
+| Reaction | 0.10 m to one side while still 0.6 m or more from the box |
 
 ### What was measured
 
-Measured on 21 and 22 October 2026, in simulation, headless on a GPU. Twelve
-trials per run, every lead and offset above twice, with a 0.5 m by 1 m box:
+21 and 22 October 2026, simulation. Twelve trials per run, every lead and
+offset above twice, 0.5 m by 1 m box:
 
 | Configuration | Passed | Closest pass | Median clearance | Longest stop | Control leg |
 |---|---|---|---|---|---|
@@ -395,78 +375,53 @@ trials per run, every lead and offset above twice, with a 0.5 m by 1 m box:
 | Final, second run | 9 of 11 valid | 0.53 m | 0.90 m | 1.5 s | 45.5 s |
 | Final, at 0.25 m/s and 0.45 rad/s | 11 of 12 | 0.49 m | 0.89 m | 1.3 s | 41.4 s |
 
-"Final" is the cloud in both costmaps as well as both inflations at 1.0 m. The
-last row is the speed now configured; see [velocity
-limits](#settings-that-navigation-depends-on-and-why). The control leg is the
-median time back to the start with no obstacle, the price of the wider berth.
+"Final" adds the cloud to both costmaps. The last row is the speed now set. The
+control leg is the median time back with no obstacle. Failures since the
+inflation change: a stop just over 1.0 s while picking a side (about 1 trial in
+20), a "no valid path" fixed by the next costmap clear (2 in about 70), and one
+robot idle for 90 s on its first goal (1 launch in 16). The collision monitor
+never stopped the robot.
 
-Every failure since the inflation change is one of three things. A stop just
-over the 1.0 s bar, about one trial in twenty: the robot slows while it picks a
-side, then goes round wide. A planner hiccup, "no valid path", that a costmap
-clear fixes at once, twice in about 70 trials. And once, in 16 launches, a robot
-that stood still on its very first goal for 90 s before walking off, three
-recoveries counted against a trial whose box had not yet appeared. The first
-run's one invalid trial, a box that would have landed against a wall, was run
-again and passed. Before the change, every long stop was with the box 1 m away.
-The collision monitor never stopped the robot on these boxes.
-
-A 0.25 m box, which the scan cannot see, three trials each at a 1.5 m lead:
+A 0.25 m box, below the scan, three trials at a 1.5 m lead:
 
 | Configuration | Passed | What happened |
 |---|---|---|
-| Scan only, the old local costmap | 0 of 3 | walked into it, centre within 0.15 to 0.19 m of its face, held off only by the collision monitor |
-| Cloud in a local voxel layer | 0 of 3 | 155 to 260 phantom lethal cells on open floor, stalls of 2 to 5 s, two recoveries |
-| Cloud in a local obstacle layer only | 1 of 3 | floor clean, but the path still ran through the box and MPPI stalled for up to 3 s |
-| Cloud in both costmaps, out to 3 m | 3 of 3 | passed at 0.90 to 0.95 m, longest stop 0.7 s |
-| Final: cloud out to 3 m locally, 1.5 m globally | 2 of 3 | passed at 0.56 to 0.91 m; the third stopped 1.5 s first |
+| Scan only, old local costmap | 0 of 3 | walked into it, held off only by the collision monitor |
+| Cloud in a local voxel layer | 0 of 3 | 155 to 260 phantom cells on open floor, stalls of 2 to 5 s |
+| Cloud in the local costmap only | 1 of 3 | the path still ran through the box; MPPI stalled up to 3 s |
+| Cloud in both, out to 3 m | 3 of 3 | passed 0.90 to 0.95 m out |
+| Final: 3 m locally, 1.5 m globally | 2 of 3 | passed 0.56 to 0.91 m out; the third stopped 1.5 s first |
 
-A pole 0.5 m across and 1 m tall, six trials at a 1.5 m lead, with the final
-configuration: 4 passed. Both failures were at the bar rather than near a
-collision. One passed 0.447 m from the pole's surface, its side still about
-0.29 m clear, and the other stood still for just over a second. Clearance
-ranged from 0.45 to 1.07 m.
+Other results with the final configuration:
 
-On the return legs, not one lethal cell appeared within 0.6 m of where a box
-had stood, so a removed obstacle does not linger in the costmaps.
+- **A pole** 0.5 m across: 4 of 6 passed, both failures at the bar (0.447 m
+  clearance, a stop just over 1 s).
+- **Return legs**: no lethal cell within 0.6 m of a removed box.
+- **`slam.launch.py`**: 1 of 3 passed; the others stopped 1.3 and 1.4 s but
+  passed 0.94 and 1.03 m out.
+- **Two robots**: `go2_1` sent through `go2_2`'s spot went round it 1.42 m away,
+  centre to centre. Robots that start exploring before CHAMP settles can fall
+  at their first goal, with old and new parameters alike.
 
-On `slam.launch.py`, the mission configuration, one trial per fresh launch: 1
-of 3 passed. Both failures were stops of 1.3 and 1.4 s, with the robot still
-passing 0.94 and 1.03 m out.
+Two robots exploring seed 592031716 for 330 s, a box 1.5 m ahead of one every
+40 s:
 
-With two robots, under `exploration.launch.py`'s namespaces, `go2_1` was sent
-by a Nav2 goal straight through the spot where `go2_2` stood, and went round it
-1.42 m away, centre to centre. In 160 s explorations they came no closer than
-1.17 m with the new parameters, and 0.87 m with the old. In some runs `go2_1` fell within seconds of its first exploration
-goal: 1 of 2 runs with the old parameters, 3 of 5 with the new ones, so the
-change neither causes nor cures it. Those runs started exploring as soon as
-Nav2 was active, without the settling time CHAMP needs after its controllers
-start, which is the likely cause; the single-robot trials waited, and never
-fell at the start.
-
-**Exploring a random world while obstacles are dropped in front of the robots.**
-Two robots explored the same random world, seed 592031716, for 330 s, while
-`obstacle_drop` put a box 1.5 m ahead of one of them every 40 s, up to six:
-
-| Configuration | Frontiers reached, both robots | Boxes | Closest pass | Falls |
+| Configuration | Frontiers reached | Boxes | Closest pass | Falls |
 |---|---|---|---|---|
 | Original parameters | 9 of 12 | 6 | 0.58 m | 0 |
-| Cloud out to 3 m in the global costmap | 6 of 27 | 4 | 0.56 m | 0 |
-| Final, out to 1.5 m | 9 of 16 | 6 | 0.59 m | 0 |
+| Cloud out to 3 m globally | 6 of 27 | 4 | 0.56 m | 0 |
+| Final, 1.5 m globally | 9 of 16 | 6 | 0.59 m | 0 |
 
-Every box was walked round, and the collision monitor never had to stop a robot.
-With the cloud out to 3 m, marks of floor and of the other robot piled up in
-the global costmap until neither robot could plan a path to most of its
-frontiers. In every configuration some goals fail because a box now sits on or
-beside them; the explorer sets those aside for 30 s and tries elsewhere.
+At 3 m, false marks piled up in the global costmap until most frontiers were
+unreachable.
 
-Not measured: the physical robot. The Go2 X carries no Velodyne, and R.M.1 and
-R.M.3 rule out adding one. Both costmaps' `velodyne` source has to be pointed at
-the cloud it does publish, and the 0.20 m band checked against its own floor
-returns, before the numbers above mean anything there.
+Not measured: the physical robot. The Go2 X has no Velodyne, so both costmaps'
+`velodyne` source must be pointed at the cloud it does publish, and the 0.20 m
+band checked against its floor.
 
 ## Settings that navigation depends on, and why
 
-Six values are set the way they are for reasons that are not obvious from the
+Seven values are set the way they are for reasons that are not obvious from the
 value alone. Changing any of them back will break navigation in a way that does
 not point at the setting.
 
@@ -497,33 +452,46 @@ of an empty room.
 **Velocity limits below the gait ceiling.** MPPI and the velocity smoother allow
 0.25 m/s forward, 0.04 m/s sideways and 0.45 rad/s of turn, against the 0.3,
 0.25 and 0.5 that `gait.yaml` allows, with accelerations halved. They were 0.2
-and 0.35 until 22 October 2026. The raise was measured over 24 obstacle trials
-each: no falls either way, the 99th-percentile body tilt went from 6.0 to 6.8
-degrees, and an obstacle-free leg got 10% quicker, mostly from turning faster,
-since MPPI rarely uses the forward ceiling. Driving at the ceiling, especially
+and 0.35 until 22 October 2026; over 24 obstacle trials each, the raise caused
+no falls, took the 99th-percentile tilt from 6.0 to 6.8 degrees, and made an
+obstacle-free leg 10% quicker. Driving at the ceiling, especially
 with strafe and yaw applied together, puts the robot on its back. That is worth knowing not because
 falling is dramatic but because of what it does to the diagnosis: a robot on its
 back points the Velodyne at the sky, so `/scan` goes to nonsense and every
 downstream symptom points somewhere other than the cause.
 
-**`inflation_radius: 1.0` in both costmaps.** MPPI steers away from an obstacle
-by the slope of the cost around it, and at the old 0.55 m that slope was 0.20 m
-wide: past the robot's 0.35 m radius, the cost fell from about 138 to nothing.
-A box dropped 1 m ahead gave no signal until a sampled trajectory was nearly on
-it, and the robot stood still for up to 1.7 s before turning. The two costmaps
-have to match. With the global one left at 0.55, the replanned path skirted the
-obstacle at 0.55 m while MPPI pushed further out, and the robot passed as close
-as 0.44 m.
+**`inflation_radius: 1.0` in both costmaps.** MPPI steers by the cost slope
+around an obstacle. At 0.55 m that slope was 0.20 m wide, so a box 1 m ahead
+gave no signal and the robot stood still up to 1.7 s before turning. Both
+costmaps must match: with the global one at 0.55, the path hugged the box while
+MPPI pushed out, and the robot passed 0.44 m away.
 
-**The cloud, from 0.20 m, in a flat obstacle layer.** The scan's band starts at
-0.30 m, so a lower box is invisible to it; the robot walked into a 0.25 m one,
-held off only by the collision monitor. Both costmaps therefore also read the
-cloud, from 0.20 m like the collision monitor. Two things break it. In a voxel
-layer, floor that the trotting body tilts into the band is marked and never
-cleared, because floor returns lie below the band and clear nothing, so the
-local costmap fills with phantom obstacles. And in the local costmap alone, the
-global path still runs straight through the low box and MPPI stalls against it
-for seconds. Its reach is 3 m in the local costmap but 1.5 m in the global
-one. The global costmap keeps every mark until a later ray crosses it, and at
-3 m it filled up, over a long exploration, with leaked floor and with the other
-robot's old positions, until neither robot could reach its frontiers.
+**The cloud, from 0.20 m, in a flat obstacle layer.** The scan starts at
+0.30 m, and the robot walked into a 0.25 m box, so both costmaps also read the
+cloud. A voxel layer never clears the floor the trotting body tilts into the
+band, and fills with phantoms. With the cloud only in the local costmap, the
+path still runs through the box and MPPI stalls. The range is 3 m locally but
+1.5 m globally: the global costmap keeps marks until a ray crosses them, and at
+3 m it filled with false ones over a long exploration.
+
+**The collision monitor's zone points where the robot is going.** In
+`approach` mode the monitor slows the robot before its zone reaches an
+obstacle. Once an obstacle is inside the zone, though, it blocks every command,
+turning and reversing too, and recoveries time out while the logs keep
+scrolling. The costmaps keep the robot's centre only 0.35 m from walls, so any
+part of the zone reaching further can trap it, as in the 1.05 m dead ends of
+random worlds. The zone is now the Go2 plus 0.10 m ahead when driving forward,
+behind when reversing, and a 0.30 m circle when turning on the spot: a wall
+ahead stops forward motion, never turning or backing away. Seed 829588262,
+23 October 2026:
+
+| Safety zone | Two robots exploring 15 min | One robot in and out of a dead end |
+|---|---|---|
+| 0.90 by 0.52 m rectangle | both frozen for the last 7 and 10 min | stuck; 2 of 2 spins timed out |
+| Rectangle, 0.40 m circle when turning | both stuck for 8 and 11 min, one fell | out in 58 s |
+| Ahead or behind only, 0.30 m circle when turning | never frozen, no fall; walked 10 and 15 min | out in 51 s, no recovery |
+
+The stops left in that run come from the explorer. It re-sends a frontier that
+Nav2 reports reached at once, because the planner's 0.5 m `tolerance` ends the
+path short of a blocked goal, and it gives up after repeated goals outside the
+walls.

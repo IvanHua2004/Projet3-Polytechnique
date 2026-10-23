@@ -27,8 +27,9 @@ Worth being clear about why a human drives the robot here, when R.F.4 asks for
 autonomous exploration. This is the development path, not the deliverable. You
 need a map to test navigation against before the exploration node exists,
 otherwise return-to-base and obstacle avoidance have nothing to run on. Later it
-becomes the reference: map a world by hand, then check whether an autonomous run
-produces something comparable.
+becomes the reference: map a world by hand or with `map_world`, then score an
+autonomous run against it with `compare_maps`
+([README](../README.md#map_world-vs-frontier-exploration)).
 
 ## How slam_toolbox actually builds it
 
@@ -109,12 +110,15 @@ no starting point the particles are scattered and their mean is meaningless.
 
 ## How
 
-Start the mapping stack, drive around with teleop until the map in RViz looks
-complete, then save it from another shell:
+Start the mapping stack on the arena, drive around with teleop until the map in
+RViz looks complete, then save it from another shell:
 
 ```bash
-ros2 launch go2_bringup slam.launch.py
+ros2 launch go2_bringup slam.launch.py world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
 ```
+
+Name the arena: without `world:=` the world is random, while `nav.launch.py`
+always runs the arena.
 
 ```bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard

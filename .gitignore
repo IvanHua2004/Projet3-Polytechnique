@@ -2,6 +2,7 @@
 build/
 install/
 log/
+trials/
 
 # --- VS Code ---
 .vscode/

@@ -5,11 +5,22 @@
 //
 //   ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
 //     --robots go2_1 go2_2 --every 40 --count 6
+//   ros2 run go2_nav obstacle_drop --world W --robots go2_1 go2_2 --lead 1.0 2.0 \
+//     --offset -0.3 0.3 --shape box cylinder --size 0.3 0.7 --seed 7
+//
+// --lead, --offset and --size take a range: every drop draws between the
+// smallest and largest value given, and picks among the --shape values. The
+// seed is printed, and --seed repeats the sequence of draws; which of them
+// land still depends on where the robots are walking.
+//
+// One row per drop goes to /home/ws/trials/csv/obstacle_drop_<time>.csv, or
+// to --csv: a relative path lands in that same git-ignored folder.
 //
 // Unlike obstacle_trial, this sends no goals: whatever is driving the robots
 // carries on, and the obstacles land in its way. Every --every seconds it picks
 // the next robot that is walking steadily, drops a box --lead metres ahead of
-// it, and watches that robot for --watch seconds: how close it came, how long
+// it where the random world generator itself could have put an obstacle, and
+// watches that robot for --watch seconds: how close it came, how long
 // it stood still, whether the collision monitor stopped it, whether it fell.
 // The obstacles stay, as one added from the dashboard would, unless --remove
 // is given. Simulation only: it spawns through Gazebo and reads ground truth.
@@ -27,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +51,7 @@
 #include "go2_nav/command_line.hpp"
 #include "go2_nav/navigator.hpp"
 #include "go2_nav/spawner.hpp"
+#include "go2_nav/trial_files.hpp"
 #include "go2_nav/world_geometry.hpp"
 
 namespace go2_nav
@@ -49,9 +62,6 @@ using namespace std::chrono_literals;
 using avoidance::Sample;
 using avoidance::Transition;
 
-// Keep this far from every robot's centre and every earlier obstacle, so a drop
-// never lands on a robot and never walls off a corridor with its neighbours.
-constexpr double KEEP_AWAY = 1.2;
 // A robot has to have covered this much ground in the last second to count as
 // walking: one turning on the spot has no direction to drop in front of.
 constexpr double MIN_TRAVEL = 0.1;
@@ -59,8 +69,8 @@ constexpr double MIN_TRAVEL = 0.1;
 constexpr double HISTORY = 3.0;
 
 const char HEADER[] =
-  "drop,robot,t,robot_x,robot_y,heading,obstacle_x,obstacle_y,closest,longest_stop,"
-  "monitor_stop,monitor_approach,got_past,fell\n";
+  "drop,seed,robot,t,robot_x,robot_y,heading,lead,offset,shape,size,obstacle_x,obstacle_y,"
+  "closest,longest_stop,monitor_stop,monitor_approach,got_past,fell\n";
 
 // Everything known about one robot.
 struct Robot
@@ -77,6 +87,9 @@ struct Watch
 {
   int number;
   std::string robot;
+  double lead;
+  double offset;
+  double size;
   avoidance::Drop drop;
   std::vector<Sample> samples;
   bool fell{false};
@@ -86,8 +99,9 @@ struct Watch
 class ObstacleDrop : public rclcpp::Node
 {
 public:
-  ObstacleDrop(const CommandLine & cli, World world)
-  : Node("obstacle_drop", sim_time()), cli_(cli), world_(std::move(world)), spawner_(world_.name)
+  ObstacleDrop(const CommandLine & cli, World world, std::string csv, unsigned int seed)
+  : Node("obstacle_drop", sim_time()), cli_(cli), csv_(std::move(csv)), world_(std::move(world)),
+    spawner_(world_.name), seed_(seed), generator_(seed)
   {
     std::vector<std::string> names = cli_.texts("robots");
     if (names.empty()) {
@@ -122,12 +136,11 @@ public:
         std::endl;
       return 1;
     }
-    if (cli_.has("csv")) {
-      std::error_code error;
-      if (!std::filesystem::exists(cli_.text("csv"), error)) {
-        std::ofstream(cli_.text("csv")) << HEADER;
-      }
+    std::error_code error;
+    if (!std::filesystem::exists(csv_, error)) {
+      std::ofstream(csv_) << HEADER;
     }
+    std::cout << "obstacle_drop: seed " << seed_ << ", one row per drop in " << csv_ << std::endl;
     const int count = cli_.integer("count");
     // Robots that stop walking, finished or stuck, would leave it waiting for
     // a chance to drop forever; past the deadline it only finishes its watches.
@@ -158,6 +171,12 @@ public:
         falls += fell;
         if (cli_.on("remove")) {
           spawner_.remove(it->drop.shape.name);
+          const std::string gone = it->drop.shape.name;
+          dropped_shapes_.erase(
+            std::remove_if(
+              dropped_shapes_.begin(), dropped_shapes_.end(),
+              [&](const Shape & shape) {return shape.name == gone;}),
+            dropped_shapes_.end());
         }
         it = watches_.erase(it);
       }
@@ -240,34 +259,38 @@ private:
         continue;
       }
       const Sample here = robot.recent.back();
-      const double size = cli_.number("size");
-      const auto [x, y] = avoidance::drop_point(
-        here.x, here.y, *heading, cli_.number("lead"), 0.0, size);
-      std::vector<Point> others;
-      for (const Point & p : positions) {
-        if (std::hypot(p.first - here.x, p.second - here.y) > 1e-6) {
-          others.push_back(p);
-        }
-      }
-      const std::string blocker = avoidance::drop_blocker(
-        x, y, size, world_, others, dropped_shapes_, KEEP_AWAY);
-      if (!blocker.empty()) {
-        continue;
-      }
+      // A fresh draw for every attempt, from the ranges given.
+      const double lead = avoidance::draw_between(cli_.numbers("lead"), generator_);
+      const double offset = avoidance::draw_between(cli_.numbers("offset"), generator_);
+      const double size = avoidance::draw_between(cli_.numbers("size"), generator_);
+      const auto shapes = cli_.texts("shape");
+      const std::string kind =
+        shapes[std::uniform_int_distribution<std::size_t>(0, shapes.size() - 1)(generator_)];
+      const auto [x, y] = avoidance::drop_point(here.x, here.y, *heading, lead, offset, size);
       const std::string shape_name =
         "dropped_obstacle_" + std::to_string(::getpid()) + "_" + std::to_string(dropped_ + 1);
-      const Shape shape = cli_.text("shape") == "cylinder" ?
+      const Shape shape = kind == "cylinder" ?
         Shape::cylinder(shape_name, x, y, size / 2) :
         Shape::box(shape_name, x, y, size, size, *heading);
+      // Every robot, this one included: the drop must clear them all, and
+      // leave each of them all the floor it could reach before.
+      if (!avoidance::drop_blocker(
+          shape, world_, positions, dropped_shapes_, avoidance::KEEP_AWAY).empty())
+      {
+        continue;
+      }
       if (!spawner_.spawn(shape, cli_.number("height"))) {
         std::cerr << "obstacle_drop: Gazebo refused " << shape_name << std::endl;
         continue;
       }
       ++dropped_;
       dropped_shapes_.push_back(shape);
-      watches_.push_back({dropped_, name, {now_seconds(), here.x, here.y, *heading, shape}, {}});
-      std::cout << "drop " << dropped_ << ": in front of " << label(name) << " at (" <<
-        fixed(x, 2) << ", " << fixed(y, 2) << ")" << std::endl;
+      watches_.push_back(
+        {dropped_, name, lead, offset, size, {now_seconds(), here.x, here.y, *heading, shape}, {}});
+      std::cout << "drop " << dropped_ << ": " << kind << " " << fixed(size, 2) << " m, " <<
+        fixed(lead, 2) << " m in front of " << label(name) << ", offset " <<
+        (offset < 0 ? "" : "+") << fixed(offset, 2) << " m, at (" << fixed(x, 2) << ", " <<
+        fixed(y, 2) << ")" << std::endl;
       return true;
     }
     return false;
@@ -292,11 +315,14 @@ private:
       " s, collision monitor stop " << fixed(stop, 1) << " s, approach " << fixed(approach, 1) <<
       " s, " << (past ? "went past it" : "turned elsewhere") << (watch.fell ? ", FELL" : "") <<
       std::endl;
-    if (cli_.has("csv")) {
-      std::ofstream(cli_.text("csv"), std::ios::app) <<
-        watch.number << "," << label(watch.robot) << "," << fixed(drop.t, 3) << "," <<
-        fixed(drop.x, 3) << "," << fixed(drop.y, 3) << "," << fixed(drop.heading, 3) << "," <<
-        fixed(drop.shape.x, 3) << "," << fixed(drop.shape.y, 3) << "," <<
+    {
+      std::ofstream(csv_, std::ios::app) <<
+        watch.number << "," << seed_ << "," << label(watch.robot) << "," << fixed(drop.t, 3) <<
+        "," << fixed(drop.x, 3) << "," << fixed(drop.y, 3) << "," << fixed(drop.heading, 3) <<
+        "," << fixed(watch.lead, 3) << "," << fixed(watch.offset, 3) << "," <<
+        (drop.shape.kind == Shape::Kind::CYLINDER ? "cylinder" : "box") << "," <<
+        fixed(watch.size, 3) << "," << fixed(drop.shape.x, 3) << "," << fixed(drop.shape.y,
+          3) << "," <<
         (nearest ? fixed(*nearest, 3) : std::string("")) << "," << fixed(halt, 3) << "," <<
         fixed(stop, 3) << "," << fixed(approach, 3) << "," << (past ? "true" : "false") << "," <<
         (watch.fell ? "true" : "false") << "\n";
@@ -310,6 +336,7 @@ private:
   }
 
   const CommandLine & cli_;
+  std::string csv_;
   World world_;
   Spawner spawner_;
   rclcpp::executors::SingleThreadedExecutor executor_;
@@ -320,6 +347,8 @@ private:
   int dropped_{0};
   std::vector<Shape> dropped_shapes_;
   std::vector<Watch> watches_;
+  unsigned int seed_;
+  std::mt19937 generator_;
 };
 }  // namespace go2_nav
 
@@ -338,7 +367,9 @@ int main(int argc, char ** argv)
     "Drop obstacles in front of robots that are already on their way, and report each one.");
   cli.add(
     "world", CommandLine::Kind::TEXT,
-    "the .sdf running in Gazebo, for its name and to keep obstacles off its walls. Required.");
+    "the .sdf running in Gazebo. Gives the world name, and drops only where the random world "
+    "generator could have put an obstacle: off walls, 1.2 m from other obstacles, 0.9 m from "
+    "every robot, sealing no passage. Required.");
   cli.add(
     "robots", CommandLine::Kind::TEXT,
     "namespaces of the robots to drop in front of, as in go2_1 go2_2. None: one robot, "
@@ -349,9 +380,21 @@ int main(int argc, char ** argv)
     "start-after", CommandLine::Kind::NUMBER, "seconds to wait before the first drop", {"20"});
   cli.add(
     "lead", CommandLine::Kind::NUMBER,
-    "metres from the robot's centre to the obstacle's near face", {"1.5"});
-  cli.add("shape", CommandLine::Kind::TEXT, "box or cylinder", {"box"});
-  cli.add("size", CommandLine::Kind::NUMBER, "box side or cylinder diameter", {"0.5"});
+    "metres from the robot's centre to the obstacle's near face, at least 0.9. Two or more "
+    "values: each drop draws between the smallest and largest", {"1.5"}, true);
+  cli.add(
+    "offset", CommandLine::Kind::NUMBER,
+    "sideways shift, positive to the robot's left; a range is drawn from like --lead", {"0.0"},
+    true);
+  cli.add(
+    "shape", CommandLine::Kind::TEXT, "box or cylinder; with both, each drop picks one", {"box"},
+    true);
+  cli.add(
+    "size", CommandLine::Kind::NUMBER,
+    "box side or cylinder diameter; a range is drawn from like --lead", {"0.5"}, true);
+  cli.add(
+    "seed", CommandLine::Kind::INTEGER,
+    "seed for the draws, to repeat their sequence; printed at the start when not given");
   cli.add("height", CommandLine::Kind::NUMBER, "obstacle height", {"1.0"});
   cli.add(
     "watch", CommandLine::Kind::NUMBER, "seconds to follow the robot after each drop", {"20"});
@@ -361,30 +404,56 @@ int main(int argc, char ** argv)
   cli.add(
     "remove", CommandLine::Kind::SWITCH,
     "remove each obstacle once its watch ends, instead of leaving it in the world");
-  cli.add("csv", CommandLine::Kind::TEXT, "append one row per drop here");
+  cli.add(
+    "csv", CommandLine::Kind::TEXT,
+    "append one row per drop to this file; a relative path is inside " +
+    std::string(go2_nav::CSV_DIR) + ", which git ignores. Default: obstacle_drop_<time>.csv "
+    "there");
 
   int code = 2;
   const bool parsed = cli.parse({args.begin() + 1, args.end()});
+  auto smallest = [&](const std::string & name) {
+      const auto values = cli.numbers(name);
+      return *std::min_element(values.begin(), values.end());
+    };
+  const auto shapes = parsed ? cli.texts("shape") : std::vector<std::string>{};
   const bool sensible = parsed && cli.integer("count") >= 1 && cli.number("every") > 0 &&
-    cli.number("watch") > 0 && cli.number("duration") > 0 && cli.number("size") > 0 &&
-    cli.number("height") > 0 &&
-    (cli.text("shape") == "box" || cli.text("shape") == "cylinder");
+    cli.number("watch") > 0 && cli.number("duration") > 0 && smallest("size") > 0 &&
+    cli.number("height") > 0 && smallest("lead") >= go2_nav::avoidance::KEEP_AWAY &&
+    std::all_of(
+    shapes.begin(), shapes.end(),
+    [](const std::string & shape) {return shape == "box" || shape == "cylinder";});
   if (!parsed) {
     code = cli.exit_code();
   } else if (!cli.has("world")) {
     std::cerr << "obstacle_drop: error: --world is required" << std::endl;
   } else if (!sensible) {
     std::cerr << "obstacle_drop: error: --count, --every, --watch, --duration, --size and "
-      "--height must be "
-      "positive, and --shape box or cylinder" << std::endl;
+      "--height must be positive, --lead at least " <<
+      go2_nav::fixed(go2_nav::avoidance::KEEP_AWAY, 1) << " m, and --shape box or cylinder" <<
+      std::endl;
   } else {
+    std::optional<go2_nav::World> world;
+    std::string csv;
     try {
-      go2_nav::World world = go2_nav::read_world(cli.text("world"));
-      code = std::make_shared<go2_nav::ObstacleDrop>(cli, std::move(world))->run();
+      world = go2_nav::read_world(cli.text("world"));
     } catch (const std::exception & error) {
       std::cerr << "obstacle_drop: cannot read the world " << cli.text("world") << ": " <<
         error.what() << std::endl;
       code = 1;
+    }
+    try {
+      csv = go2_nav::trial_file(
+        cli.has("csv") ? cli.text("csv") : go2_nav::default_trial_name("obstacle_drop"));
+    } catch (const std::filesystem::filesystem_error & error) {
+      std::cerr << "obstacle_drop: cannot create the folder for the CSV: " << error.what() <<
+        std::endl;
+      code = 1;
+    }
+    if (world && !csv.empty()) {
+      const unsigned int seed = cli.has("seed") ?
+        static_cast<unsigned int>(cli.integer("seed")) : std::random_device{}();
+      code = std::make_shared<go2_nav::ObstacleDrop>(cli, std::move(*world), csv, seed)->run();
     }
   }
   rclcpp::shutdown();

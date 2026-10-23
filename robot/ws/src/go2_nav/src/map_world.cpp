@@ -2,7 +2,12 @@
 //
 // Tour a world with Nav2 goals and save the map that comes out.
 //
+//   ros2 run go2_nav map_world --world W
 //   ros2 run go2_nav map_world --world W --output /home/ws/src/go2_nav/maps/name
+//
+// The map goes to /home/ws/trials/maps/<world>_<time>.pgm and .yaml, or to
+// --output: a relative name lands in that same git-ignored folder. It is the
+// reference compare_maps checks an exploration's maps against.
 //
 // The waypoints come from the world file, so this only works in simulation. The
 // saved map yaml records which world it was toured on, and nav.launch.py
@@ -26,6 +31,7 @@
 
 #include "go2_nav/command_line.hpp"
 #include "go2_nav/navigator.hpp"
+#include "go2_nav/trial_files.hpp"
 #include "go2_nav/world_geometry.hpp"
 
 extern char ** environ;
@@ -76,7 +82,16 @@ std::string line(std::size_t index, std::size_t count, double x, double y, const
 int run(const CommandLine & cli)
 {
   const std::string world = cli.text("world");
-  const std::string output = cli.text("output");
+  std::string output;
+  try {
+    output = go2_nav::trial_file(
+      cli.has("output") ? cli.text("output") :
+      go2_nav::default_trial_name(std::filesystem::path(world).stem().string(), ""),
+      go2_nav::MAPS_DIR);
+  } catch (const std::filesystem::filesystem_error & error) {
+    std::cerr << "map_world: cannot create the folder for the map: " << error.what() << std::endl;
+    return 1;
+  }
   std::vector<go2_nav::Point> points;
   try {
     points = go2_nav::Floor(world).waypoints();
@@ -140,15 +155,18 @@ int main(int argc, char ** argv)
   }
   CommandLine cli("map_world", "Tour a world with Nav2 goals and save the map that comes out.");
   cli.add("world", CommandLine::Kind::TEXT, "the .sdf currently running in Gazebo");
-  cli.add("output", CommandLine::Kind::TEXT, "map basename, without .pgm or .yaml");
+  cli.add(
+    "output", CommandLine::Kind::TEXT,
+    "map path without .pgm or .yaml; a relative one is inside " +
+    std::string(go2_nav::MAPS_DIR) + ". Default: <world>_<time> there");
   cli.add(
     "goal-timeout", CommandLine::Kind::NUMBER, "seconds to allow per waypoint", {"120"});
 
   int code = 0;
   if (!cli.parse({args.begin() + 1, args.end()})) {
     code = cli.exit_code();
-  } else if (!cli.has("world") || !cli.has("output")) {
-    std::cerr << "map_world: error: --world and --output are both required" << std::endl;
+  } else if (!cli.has("world")) {
+    std::cerr << "map_world: error: --world is required" << std::endl;
     code = 2;
   } else {
     code = run(cli);

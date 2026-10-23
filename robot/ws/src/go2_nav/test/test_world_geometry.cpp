@@ -181,3 +181,30 @@ TEST(ReadWorld, the_arena_keeps_its_name_and_shapes)
   EXPECT_NEAR(world.half_x, 6.3, 1e-9);
   EXPECT_NEAR(world.half_y, 5.3, 1e-9);
 }
+
+// overlaps samples the first shape against the second, padded, exactly as
+// _overlaps in generate_world.py does.
+TEST(Overlaps, within_the_pad_and_no_further)
+{
+  const go2_nav::Shape pillar = go2_nav::Shape::cylinder("pillar", 0.0, 0.0, 0.5);
+  const go2_nav::Shape crate = go2_nav::Shape::box("crate", 2.0, 0.0, 1.0, 1.0, 0.0);
+  // 1.0 m from the pillar's rim to the crate's west face.
+  EXPECT_FALSE(go2_nav::overlaps(crate, pillar, 0.9));
+  EXPECT_TRUE(go2_nav::overlaps(crate, pillar, 1.1));
+  EXPECT_FALSE(go2_nav::overlaps(pillar, crate, 0.9));
+  EXPECT_TRUE(go2_nav::overlaps(pillar, crate, 1.1));
+  EXPECT_TRUE(go2_nav::overlaps(crate, go2_nav::Shape::box("on_top", 2.2, 0.1, 0.5, 0.5, 0.7)));
+}
+
+TEST(IsWall, walls_by_name_whatever_their_shape)
+{
+  const go2_nav::World world = go2_nav::read_world(ARENA_SDF);
+  int walls = 0;
+  for (const go2_nav::Shape & shape : world.shapes) {
+    walls += go2_nav::is_wall(shape);
+    if (shape.name.rfind("pillar", 0) == 0 || shape.name.rfind("crate", 0) == 0) {
+      EXPECT_FALSE(go2_nav::is_wall(shape)) << shape.name;
+    }
+  }
+  EXPECT_EQ(walls, 7);
+}

@@ -253,7 +253,7 @@ All four take these:
 |---|---|---|
 | `rviz` | `false` on `sim`, `true` on the others | Open RViz |
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
-| `world` | `go2_sim_world/worlds/arena.sdf`; on `exploration`, a fresh random world | Path to the Gazebo world. Exploration generates a new one each launch unless you name one |
+| `world` | random on `slam` and `exploration`, `arena.sdf` on `sim` and `nav` | Path to the Gazebo world |
 
 `sim.launch.py` takes more, and `slam.launch.py` passes `randomize` and `seed`
 through to it:
@@ -272,13 +272,11 @@ through to it:
 
 Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
 unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
-takes the physics server down with it. Where the X display cannot be reached at
-all, add `headless_rendering:=true` to `world.launch.py` or
-`exploration.launch.py`, so the lidar renders through EGL instead; without it
-the Velodyne publishes nothing.
+takes the physics server down with it. With no X display at all, also pass
+`headless_rendering:=true`, or the Velodyne publishes nothing.
 
-The default world is `go2_sim_world/worlds/arena.sdf`, a bounded 12 m by 10 m
-room with three interior walls and four free-standing obstacles. The vendored
+`arena.sdf` (in `go2_sim_world/worlds/`) is a bounded 12 m by 10 m room with
+three interior walls and four free-standing obstacles. The vendored
 `default.sdf` is an open 100 by 100 m ground plane with five obstacles and no
 walls; SLAM has nothing to match scans against there, AMCL cannot localise in
 the resulting map, and frontier exploration would never terminate because the
@@ -323,6 +321,136 @@ ros2 topic echo /odom/ground_truth --once   # has it fallen? z ~0.24 up, 0.10 do
 
 A `z` near 0.10 means the robot is lying on the ground, where it still twitches
 its legs and drifts slowly, which reads as nothing moving.
+
+## Test tools
+
+Simulation only. Run them in a second terminal while a launch is up;
+`--help` lists the flags. A "list" flag takes several values.
+
+Their files go to `robot/ws/trials/` (`/home/ws/trials` in the container),
+which git ignores: `csv/`, `maps/` and `images/`. A relative name lands in
+the matching folder, an absolute path is used as given.
+
+### `map_world` vs frontier exploration
+
+| | `map_world` | Frontier exploration |
+|---|---|---|
+| Purpose | test tool | the mission (R.F.4) |
+| Knows the world | yes, reads the `.sdf` | no, follows frontiers in its own map |
+| Robots | one, simulation only | one or more, simulation or real |
+| Output | a saved reference map | a live map per robot |
+
+`compare_maps` scores an exploration against the `map_world` reference. With
+one robot, the same seed gives the same world:
+
+```bash
+ros2 launch go2_bringup slam.launch.py rviz:=false
+grep -m1 seed /home/ws/worlds_generated/generated.sdf     # say 206788418
+ros2 run go2_nav map_world --world /home/ws/worlds_generated/generated.sdf --output reference
+# stop it, then
+ros2 launch go2_bringup exploration.launch.py num_robots:=1 seed:=206788418
+ros2 service call /go2_1/exploration/start go2_msgs/srv/StartExploration "{robot_id: go2_1}"
+ros2 topic echo /go2_1/exploration_status --field status  # 2 = done
+ros2 run go2_nav compare_maps --reference reference.yaml --robots go2_1 --image explored.ppm
+```
+
+With two robots, the second spawn changes the layout, so generate one file and
+give it to both launches:
+
+```bash
+W=/home/ws/trials/worlds/world.sdf
+ros2 run go2_sim_world generate_world.py --spawn 0,0 --spawn 2.5,0 --output $W
+# slam.launch.py world:=$W and map_world as above, then exploration.launch.py world:=$W
+ros2 run go2_nav compare_maps --reference reference.yaml --robots go2_1 go2_2
+```
+
+It prints the share of the reference's floor explored, of its walls found, and
+of the mapped walls it confirms (phantoms lower that one), for all robots and
+each alone. In the image, orange is missed floor, red missed walls, blue walls
+only the exploration has. Saved maps work too: `--map go2_1.yaml go2_2.yaml
+--offset 0,0 2.5,0`.
+
+### Flags
+
+**`go_to`**: send one Nav2 goal.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--x`, `--y` | | goal, map frame |
+| `--world` | | running `.sdf`; refuses unreachable goals. Omit on the real robot |
+| `--suggest` | | print reachable points and exit |
+| `--from X,Y` | `0,0` | where `--suggest` starts from |
+| `--timeout` | `120` | seconds before cancelling |
+
+**`map_world`**: tour a world and save its map.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--world` | | running `.sdf`, required |
+| `--output` | `<world>_<time>` | map path, no extension |
+| `--goal-timeout` | `120` | seconds per waypoint |
+
+**`compare_maps`**: score maps against a reference.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--reference` | | reference `.yaml`, required |
+| `--robots` | | list of robots whose live maps to read; none reads `/map` |
+| `--map` | | list of saved `.yaml` maps, instead of live ones |
+| `--offset X,Y` | `0,0` | list: spawn of each `--map`, or one for all |
+| `--tolerance` | `0.10` | metres a wall may be off and still match |
+| `--wait` | `10` | seconds to wait for live maps |
+| `--csv` | `compare_maps_<time>.csv` | results file |
+| `--image` | | also write a `.ppm` of the differences |
+
+**`obstacle_trial`**: drive one robot, drop an obstacle in its path, score the
+dodge. Runs every combination of the lists, unless `--random`.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--start X,Y` | `0,0` | list of starts; each start and goal pair is a route |
+| `--goal X,Y` | `5,0` | list of goals |
+| `--random-goal` | | random goal per trial, 3 m or more from its start |
+| `--random-route` | | random start and goal per trial |
+| `--lead` | `1.5` | list: metres to the obstacle when it appears, 0.9 minimum |
+| `--offset` | `0.0` | list: sideways shift, positive to the left |
+| `--trigger` | `1.0` | list: metres walked before it appears |
+| `--at X,Y` | | list: drop at these points instead |
+| `--shape` | `box` | list: `box`, `cylinder` |
+| `--size` | `0.5` | list: side or diameter |
+| `--height` | `1.0` | below 0.30 m the scan misses it |
+| `--repeat` | `1` | runs per combination; with `--random`, trial count |
+| `--random` | | draw numbers in each list's range, pick the rest |
+| `--seed` | | replay a random run |
+| `--world` | | running `.sdf`; checks routes and drop spots |
+| `--world-name` | `arena` | Gazebo world name, when `--world` is omitted |
+| `--timeout` | `180` | seconds per leg |
+| `--csv` | `obstacle_trial_<time>.csv` | results file |
+| `--trajectory-csv` | | also save every pose |
+
+**`obstacle_drop`**: drop obstacles in front of robots driven by something
+else, the explorer for instance.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--world` | | running `.sdf`, required |
+| `--robots` | | list of namespaces; none for one robot |
+| `--every` | `40` | seconds between drops |
+| `--count` | `4` | drops in all |
+| `--start-after` | `20` | seconds before the first |
+| `--lead`, `--offset`, `--size` | `1.5`, `0.0`, `0.5` | as above; a range is drawn from per drop |
+| `--shape` | `box` | list; one picked per drop |
+| `--height` | `1.0` | obstacle height |
+| `--seed` | | repeat the draws |
+| `--watch` | `20` | seconds to follow the robot after a drop |
+| `--duration` | `600` | stop dropping after this |
+| `--remove` | | remove each obstacle after its watch |
+| `--csv` | `obstacle_drop_<time>.csv` | results file |
+
+Both drop only where the world generator could place an obstacle: against a
+wall at most, 1.2 m from other obstacles, 0.9 m from robots, never sealing a
+passage. Results: [navigation.md](docs/navigation.md#obstacles-that-appear-during-a-mission).
+`robot_scan_filter` is not run by hand; `slam.launch.py` starts it.
 
 ## How the pieces fit together
 

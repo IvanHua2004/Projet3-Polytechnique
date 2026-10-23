@@ -193,6 +193,15 @@ std::vector<std::string> CommandLine::texts(const std::string & name) const
   return values(name);
 }
 
+std::vector<Point> CommandLine::points(const std::string & name) const
+{
+  std::vector<Point> result;
+  for (const std::string & value : values(name)) {
+    result.push_back(*parse_point(value));
+  }
+  return result;
+}
+
 std::string CommandLine::help() const
 {
   std::string text = "usage: " + program_ + " [flags]\n\n" + summary_ + "\n\nflags:\n";

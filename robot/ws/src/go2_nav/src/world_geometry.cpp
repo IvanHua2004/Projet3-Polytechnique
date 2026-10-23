@@ -90,6 +90,36 @@ bool Shape::hits(double px, double py, double pad) const
   return std::abs(along) <= size_x / 2 + pad && std::abs(across) <= size_y / 2 + pad;
 }
 
+bool overlaps(const Shape & shape, const Shape & other, double pad)
+{
+  std::vector<Point> points{{shape.x, shape.y}};
+  if (shape.kind == Shape::Kind::CYLINDER) {
+    for (int i = 0; i < 16; ++i) {
+      const double angle = i * M_PI / 8;
+      points.emplace_back(
+        shape.x + shape.radius * std::cos(angle), shape.y + shape.radius * std::sin(angle));
+    }
+  } else {
+    for (double sx : {-0.5, 0.0, 0.5}) {
+      for (double sy : {-0.5, 0.0, 0.5}) {
+        const double lx = sx * shape.size_x;
+        const double ly = sy * shape.size_y;
+        points.emplace_back(
+          shape.x + lx * std::cos(shape.yaw) - ly * std::sin(shape.yaw),
+          shape.y + lx * std::sin(shape.yaw) + ly * std::cos(shape.yaw));
+      }
+    }
+  }
+  return std::any_of(
+    points.begin(), points.end(),
+    [&](const Point & p) {return other.hits(p.first, p.second, pad);});
+}
+
+bool is_wall(const Shape & shape)
+{
+  return shape.name.rfind("wall", 0) == 0;
+}
+
 World read_world(const std::string & path)
 {
   tinyxml2::XMLDocument document;

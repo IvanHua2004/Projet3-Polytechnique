@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -91,6 +92,12 @@ double extent(const Shape & shape);
 std::pair<double, double> drop_point(
   double x, double y, double heading, double lead, double offset, double depth);
 
+// Where path is once it has run distance metres on from its point nearest
+// (x, y), or its end when it is shorter than that; empty for an empty path.
+// The obstacle belongs there, in the robot's way, however the path bends.
+std::optional<Point> ahead_on_path(
+  const std::vector<Point> & path, double x, double y, double distance);
+
 // The direction the robot moved in over the last window seconds. Empty when it
 // moved less than min_distance, since a standing robot's drift has no
 // meaningful direction. Body yaw is not used: a trotting Go2 swings it by
@@ -139,12 +146,31 @@ Metrics score(
 // Why a scored leg falls short of the bar; empty when it passes.
 std::vector<std::string> failures(const Metrics & metrics);
 
-// Why an obstacle size across cannot be dropped at (x, y), or empty when it
-// can: outside the world's walls, against one of its shapes, within keep_away
-// of a robot's centre, or within keep_away of an obstacle already dropped.
+// A number drawn uniformly between the smallest and largest of values, or
+// that value when there is only one: how a flag given a range varies per drop.
+double draw_between(const std::vector<double> & values, std::mt19937 & generator);
+
+// Every robot's centre stays at least this far from a dropped obstacle's
+// surface, the one it is dropped in front of included, so --lead cannot be
+// shorter.
+constexpr double KEEP_AWAY = 0.9;
+
+// Why candidate cannot be dropped into world, or empty when it can. The rules
+// are the random generator's own (_draw and evaluate in generate_world.py), so
+// a drop never leaves a world the generator itself would reject: inside the
+// outer walls; touching a wall at most; at least MIN_CORRIDOR from every
+// free-standing obstacle and earlier drop; clear of every robot by keep_away;
+// and every robot still able to reach all the floor it could before.
 std::string drop_blocker(
-  double x, double y, double size, const World & world,
-  const std::vector<Point> & robots, const std::vector<Shape> & dropped, double keep_away);
+  const Shape & candidate, const World & world, const std::vector<Point> & robots,
+  const std::vector<Shape> & dropped, double keep_away);
+
+// Whether dropping candidate would cut a robot at robot off from part of the
+// floor it can reach now: it loses more floor than the candidate's own
+// footprint, padded by the robot's radius the way the planner pads it. A box
+// in the middle of a 1.2 m corridor does; one on open floor does not.
+bool seals_passage(
+  const World & world, const std::vector<Shape> & dropped, const Shape & candidate, Point robot);
 
 // The SDF of a static obstacle with shape's footprint, height tall. The model's
 // origin is its centre, so spawn it at z = height / 2. It carries a visual as

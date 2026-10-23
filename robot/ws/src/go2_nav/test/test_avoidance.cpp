@@ -1,8 +1,14 @@
 // Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
+#include <unistd.h>
+
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <functional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -300,18 +306,164 @@ go2_nav::World room()
 }
 }  // namespace
 
+Shape drop(double x, double y)
+{
+  return Shape::box("drop", x, y, 0.5, 0.5, 0.0);
+}
+
 TEST(DropBlocker, open_floor_away_from_everyone_is_fine)
 {
-  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, room(), {{-3.0, 0.0}}, {}, 1.2), "");
+  EXPECT_EQ(av::drop_blocker(drop(0.0, 0.0), room(), {{-3.0, 0.0}}, {}, av::KEEP_AWAY), "");
 }
 
 TEST(DropBlocker, says_why_a_spot_is_refused)
 {
   const auto world = room();
-  EXPECT_EQ(av::drop_blocker(9.0, 0.0, 0.5, world, {}, {}, 1.2), "outside the world's walls");
-  EXPECT_EQ(av::drop_blocker(4.6, 0.0, 0.5, world, {}, {}, 1.2), "against wall_east");
-  EXPECT_EQ(av::drop_blocker(2.0, 1.2, 0.5, world, {}, {}, 1.2), "against pillar");
-  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, world, {{0.5, 0.5}}, {}, 1.2), "too close to a robot");
+  const double keep = av::KEEP_AWAY;
+  EXPECT_EQ(av::drop_blocker(drop(9.0, 0.0), world, {}, {}, keep), "outside the world's walls");
+  EXPECT_EQ(av::drop_blocker(drop(4.9, 0.0), world, {}, {}, keep), "against wall_east");
+  EXPECT_EQ(av::drop_blocker(drop(0.0, 0.0), world, {{0.5, 0.5}}, {}, keep),
+    "too close to a robot");
   const std::vector<Shape> earlier{Shape::box("first_drop", 0.8, 0.0, 0.5, 0.5, 0.0)};
-  EXPECT_EQ(av::drop_blocker(0.0, 0.0, 0.5, world, {}, earlier, 1.2), "too close to first_drop");
+  EXPECT_EQ(
+    av::drop_blocker(drop(0.0, 0.0), world, {}, earlier, keep), "within 1.2 m of first_drop");
+}
+
+// The generator lets a crate sit against a wall, but keeps a corridor between
+// free-standing obstacles; drops follow the same two rules.
+TEST(DropBlocker, a_wall_may_be_touched_but_an_obstacle_keeps_a_corridor)
+{
+  const auto world = room();
+  const double keep = av::KEEP_AWAY;
+  EXPECT_EQ(av::drop_blocker(drop(4.74, 0.0), world, {{-3.0, 0.0}}, {}, keep), "");
+  // The pillar's rim is at y = 1.6: 0.65 m from this box, then 1.15 m, then 1.35 m.
+  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.7), world, {}, {}, keep), "within 1.2 m of pillar");
+  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.2), world, {}, {}, keep), "within 1.2 m of pillar");
+  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.0), world, {{-3.0, 0.0}}, {}, keep), "");
+}
+
+namespace
+{
+// room() split in two by a wall down x = 0, with a 1.2 m gap at its north end.
+go2_nav::World split_room()
+{
+  go2_nav::World world = room();
+  world.shapes.pop_back();
+  world.shapes.push_back(Shape::box("wall_inner", 0.0, -0.6, 0.3, 6.8, 0.0));
+  return world;
+}
+}  // namespace
+
+TEST(SealsPassage, a_box_in_the_only_gap_seals_it)
+{
+  EXPECT_TRUE(av::seals_passage(split_room(), {}, drop(0.0, 3.4), {-3.0, 0.0}));
+  EXPECT_EQ(
+    av::drop_blocker(drop(0.0, 3.4), split_room(), {{-3.0, 0.0}}, {}, av::KEEP_AWAY),
+    "sealing a passage");
+}
+
+TEST(SealsPassage, a_box_on_open_floor_does_not)
+{
+  EXPECT_FALSE(av::seals_passage(split_room(), {}, drop(-2.5, -1.0), {-3.0, 2.0}));
+  EXPECT_FALSE(av::seals_passage(room(), {}, drop(0.0, 0.0), {-3.0, 0.0}));
+}
+
+TEST(SealsPassage, every_robot_counts_not_only_the_one_it_is_dropped_for)
+{
+  // Harmless for the robot west of the gap, which still has its half; the one
+  // east of it would lose the way back.
+  const auto world = split_room();
+  EXPECT_EQ(
+    av::drop_blocker(drop(0.0, 3.4), world, {{-3.0, 0.0}, {3.0, 0.0}}, {}, av::KEEP_AWAY),
+    "sealing a passage");
+}
+
+namespace
+{
+// A world from the random generator, as randomize:=true makes it.
+go2_nav::World generated(int seed)
+{
+  const auto path = std::filesystem::temp_directory_path() /
+    ("go2_nav_test_avoidance_" + std::to_string(::getpid()) + "_" + std::to_string(seed) + ".sdf");
+  const std::string command = std::string("python3 ") + GENERATE_WORLD + " --seed " +
+    std::to_string(seed) + " --output " + path.string() + " > /dev/null";
+  EXPECT_EQ(std::system(command.c_str()), 0) << command;
+  go2_nav::World world = go2_nav::read_world(path.string());
+  std::filesystem::remove(path);
+  return world;
+}
+}  // namespace
+
+class GeneratedObstacles : public ::testing::TestWithParam<int> {};
+
+// The rules drop_blocker applies are meant to be the generator's: every crate
+// and pillar it placed, checked against what it had placed before, as _draw
+// checked it, has to pass them too. Robots stand on its spawn point.
+TEST_P(GeneratedObstacles, every_obstacle_the_generator_placed_passes_the_drop_rules)
+{
+  const go2_nav::World full = generated(GetParam());
+  go2_nav::World placed = full;
+  placed.shapes.clear();
+  int checked = 0;
+  for (const Shape & shape : full.shapes) {
+    if (!go2_nav::is_wall(shape)) {
+      EXPECT_EQ(av::drop_blocker(shape, placed, {{0.0, 0.0}}, {}, av::KEEP_AWAY), "") <<
+        shape.name << " at " << shape.x << ", " << shape.y;
+      ++checked;
+    }
+    placed.shapes.push_back(shape);
+  }
+  EXPECT_GE(checked, 2);
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, GeneratedObstacles, ::testing::Values(3, 42, 1234, 592031716));
+
+TEST(DrawBetween, one_value_is_that_value_and_a_range_stays_inside_it)
+{
+  std::mt19937 generator(7);
+  EXPECT_DOUBLE_EQ(av::draw_between({1.5}, generator), 1.5);
+  double lo = 10.0;
+  double hi = -10.0;
+  for (int i = 0; i < 200; ++i) {
+    const double value = av::draw_between({2.0, 1.0, 1.5}, generator);
+    lo = std::min(lo, value);
+    hi = std::max(hi, value);
+  }
+  EXPECT_GE(lo, 1.0);
+  EXPECT_LE(hi, 2.0);
+  EXPECT_LT(lo, 1.2);
+  EXPECT_GT(hi, 1.8);
+}
+
+TEST(DrawBetween, the_same_seed_draws_the_same_numbers)
+{
+  std::mt19937 first(42);
+  std::mt19937 second(42);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_DOUBLE_EQ(
+      av::draw_between({-0.3, 0.3}, first), av::draw_between({-0.3, 0.3}, second));
+  }
+}
+
+// An L: east along y = 0 to (2, 0), then north to (2, 2).
+const std::vector<go2_nav::Point> ELL{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}, {2.0, 2.0}};
+
+TEST(AheadOnPath, follows_the_path_round_its_bend)
+{
+  const auto straight = av::ahead_on_path(ELL, 0.1, 0.05, 1.5);
+  ASSERT_TRUE(straight);
+  EXPECT_NEAR(straight->first, 1.5, 1e-9);
+  EXPECT_NEAR(straight->second, 0.0, 1e-9);
+  const auto round = av::ahead_on_path(ELL, 1.0, 0.0, 1.5);
+  ASSERT_TRUE(round);
+  EXPECT_NEAR(round->first, 2.0, 1e-9);
+  EXPECT_NEAR(round->second, 0.5, 1e-9);
+}
+
+TEST(AheadOnPath, past_the_end_is_the_end_and_no_path_is_nothing)
+{
+  const auto end = av::ahead_on_path(ELL, 2.0, 1.0, 5.0);
+  ASSERT_TRUE(end);
+  EXPECT_EQ(*end, (go2_nav::Point{2.0, 2.0}));
+  EXPECT_FALSE(av::ahead_on_path({}, 0.0, 0.0, 1.0));
 }

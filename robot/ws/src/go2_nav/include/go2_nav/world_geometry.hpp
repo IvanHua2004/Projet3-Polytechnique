@@ -20,6 +20,10 @@ constexpr double GRID_RESOLUTION = 0.05;
 constexpr double ROBOT_RADIUS = 0.35;
 constexpr double WAYPOINT_CLEARANCE = 0.9;
 constexpr double MIN_WAYPOINT_SPACING = 2.5;
+// The narrowest gap the random generator leaves between free-standing
+// obstacles, MIN_CORRIDOR in go2_sim_world/scripts/generate_world.py: two
+// padded footprints plus 0.5 m of floor. Keep the two in step.
+constexpr double MIN_CORRIDOR = 1.2;
 
 using Point = std::pair<double, double>;
 
@@ -44,6 +48,16 @@ struct Shape
   // Whether (px, py) lies within pad metres of the shape.
   bool hits(double px, double py, double pad = 0.0) const;
 };
+
+// Whether two shapes come within pad of each other, by sampling shape: its
+// centre and eight edge points for a box, its centre and sixteen rim points for
+// a cylinder. A port of _overlaps in generate_world.py, so a dropped obstacle
+// is judged exactly as the generator judges the ones it places.
+bool overlaps(const Shape & shape, const Shape & other, double pad = 0.0);
+
+// Whether a world model is a wall: the generator and arena.sdf both name them
+// wall_*, and free-standing obstacles pillar_* or crate_*.
+bool is_wall(const Shape & shape);
 
 // Every model in a world file, and the half extents of the area its walls
 // enclose.

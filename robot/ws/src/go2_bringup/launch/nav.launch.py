@@ -54,6 +54,11 @@ def generate_launch_description():
             description="Open the Gazebo window. Set false to run headless.",
         ),
         DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the lidar through EGL instead of "
+                        "the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
             "world", default_value=default_world,
             description="Path to the Gazebo world file. Should be the same "
                         "world the map was recorded in.",
@@ -69,6 +74,7 @@ def generate_launch_description():
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": "false",
         }.items(),
     )

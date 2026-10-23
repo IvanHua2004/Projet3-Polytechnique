@@ -592,15 +592,59 @@ collision_monitor:
     source_timeout: 1.0
     base_shift_correction: True
     stop_pub_timeout: 2.0
-    # Safety zone: the Go2 (0.70 x 0.31 m) grown by 0.10 m. "approach" slows the
-    # robot so this zone never reaches an obstacle within time_before_collision,
-    # stopping it short; unlike "stop", it can still back away, so two robots
-    # facing each other do not lock up.
+    # Safety zone. "approach" slows the robot so this zone never reaches an
+    # obstacle within time_before_collision, stopping it short.
+    #
+    # But once min_points are already inside the zone, approach holds the robot
+    # still whatever it is told, turning and backing away included
+    # (Polygon::getCollisionTime returns 0 and every velocity is scaled by it),
+    # and Nav2's recoveries time out against it. The costmaps keep the robot's
+    # centre only robot_radius (0.35 m) from a wall, so any part of the zone
+    # reaching further can end up holding a wall, and then the robot is stuck.
+    # It happened in the 1.05 m dead-end corridors random worlds make, which
+    # frontier exploration sends the robots into: a 0.90 x 0.52 m rectangle
+    # round the robot froze both robots for 7 and 10 minutes of a 15-minute run
+    # (seed 829588262), and a 0.40 m circle while turning still froze one.
+    #
+    # So the zone depends on the command and reaches past 0.30 m only in the
+    # direction of travel. Driving forward, it is the team's margin, the Go2
+    # (0.70 x 0.31 m) grown by 0.10 m, ahead only; reversing, the same behind
+    # only. A wall ahead then stops the robot going forward but never stops it
+    # turning or backing away, and a wall behind never stops it leaving.
+    # Turning on the spot (forward speed within 0.03 m/s, as MPPI's turning
+    # commands are), it is a 0.30 m circle, which a wall the costmap allows
+    # cannot reach and which does not change as the robot turns.
     polygons: ["SafetyZone"]
     SafetyZone:
-      type: "polygon"
+      type: "velocity_polygon"
       action_type: "approach"
-      points: "[[0.45, 0.26], [0.45, -0.26], [-0.45, -0.26], [-0.45, 0.26]]"
+      holonomic: false
+      velocity_polygons: ["turning", "forward", "reverse"]
+      # The first whose range holds the command applies.
+      turning:
+        points: "[[0.3, 0.0], [0.294, 0.059], [0.277, 0.115], [0.249, 0.167], [0.212, 0.212],
+          [0.167, 0.249], [0.115, 0.277], [0.059, 0.294], [0.0, 0.3], [-0.059, 0.294],
+          [-0.115, 0.277], [-0.167, 0.249], [-0.212, 0.212], [-0.249, 0.167], [-0.277, 0.115],
+          [-0.294, 0.059], [-0.3, 0.0], [-0.294, -0.059], [-0.277, -0.115], [-0.249, -0.167],
+          [-0.212, -0.212], [-0.167, -0.249], [-0.115, -0.277], [-0.059, -0.294], [-0.0, -0.3],
+          [0.059, -0.294], [0.115, -0.277], [0.167, -0.249], [0.212, -0.212], [0.249, -0.167],
+          [0.277, -0.115], [0.294, -0.059]]"
+        linear_min: -0.03
+        linear_max: 0.03
+        theta_min: -1.0
+        theta_max: 1.0
+      forward:
+        points: "[[0.45, 0.26], [0.45, -0.26], [-0.15, -0.26], [-0.15, 0.26]]"
+        linear_min: 0.0
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
+      reverse:
+        points: "[[0.15, 0.26], [0.15, -0.26], [-0.45, -0.26], [-0.45, 0.26]]"
+        linear_min: -1.0
+        linear_max: 0.0
+        theta_min: -1.0
+        theta_max: 1.0
       time_before_collision: 1.2
       simulation_time_step: 0.1
       min_points: 6

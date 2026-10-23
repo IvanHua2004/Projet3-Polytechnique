@@ -54,6 +54,33 @@ std::optional<double> travel_heading(
   return std::atan2(dy, dx);
 }
 
+std::optional<Point> ahead_on_path(
+  const std::vector<Point> & path, double x, double y, double distance)
+{
+  if (path.empty()) {
+    return std::nullopt;
+  }
+  std::size_t nearest = 0;
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    if (std::hypot(path[i].first - x, path[i].second - y) <
+      std::hypot(path[nearest].first - x, path[nearest].second - y))
+    {
+      nearest = i;
+    }
+  }
+  double left = distance;
+  for (std::size_t i = nearest; i + 1 < path.size(); ++i) {
+    const double dx = path[i + 1].first - path[i].first;
+    const double dy = path[i + 1].second - path[i].second;
+    const double step = std::hypot(dx, dy);
+    if (step >= left && step > 0.0) {
+      return Point{path[i].first + dx * left / step, path[i].second + dy * left / step};
+    }
+    left -= step;
+  }
+  return path.back();
+}
+
 double clearance(const Shape & shape, double x, double y)
 {
   if (shape.kind == Shape::Kind::CYLINDER) {
@@ -212,29 +239,74 @@ std::vector<std::string> failures(const Metrics & metrics)
   return reasons;
 }
 
-std::string drop_blocker(
-  double x, double y, double size, const World & world,
-  const std::vector<Point> & robots, const std::vector<Shape> & dropped, double keep_away)
+namespace
 {
-  if (std::abs(x) > world.half_x - size || std::abs(y) > world.half_y - size) {
+std::size_t reachable_cells(World world, const std::vector<Shape> & extra, Point robot)
+{
+  world.shapes.insert(world.shapes.end(), extra.begin(), extra.end());
+  Floor floor(std::move(world));
+  const Floor::Grid & seen = floor.reachable_from(robot);
+  std::size_t count = 0;
+  for (const auto & column : seen) {
+    count += std::count(column.begin(), column.end(), true);
+  }
+  return count;
+}
+}  // namespace
+
+bool seals_passage(
+  const World & world, const std::vector<Shape> & dropped, const Shape & candidate, Point robot)
+{
+  const std::size_t before = reachable_cells(world, dropped, robot);
+  std::vector<Shape> with = dropped;
+  with.push_back(candidate);
+  const std::size_t after = reachable_cells(world, with, robot);
+  // The candidate's own padded footprint, with half as much again for the
+  // rasterisation round its edges: losing more than that means floor beyond it.
+  const double side = extent(candidate) + 2 * ROBOT_RADIUS;
+  const double allowance = 1.5 * side * side / (GRID_RESOLUTION * GRID_RESOLUTION);
+  return before > after && static_cast<double>(before - after) > allowance;
+}
+
+std::string drop_blocker(
+  const Shape & candidate, const World & world, const std::vector<Point> & robots,
+  const std::vector<Shape> & dropped, double keep_away)
+{
+  const double half = extent(candidate) / 2;
+  if (std::abs(candidate.x) > world.half_x - half || std::abs(candidate.y) > world.half_y - half) {
     return "outside the world's walls";
   }
   for (const Shape & shape : world.shapes) {
-    if (shape.hits(x, y, size)) {
-      return "against " + shape.name;
-    }
-  }
-  for (const Point & robot : robots) {
-    if (std::hypot(x - robot.first, y - robot.second) < keep_away) {
-      return "too close to a robot";
+    if (is_wall(shape) ? overlaps(candidate, shape) : overlaps(candidate, shape, MIN_CORRIDOR)) {
+      return (is_wall(shape) ? "against " : "within " + fixed(MIN_CORRIDOR, 1) + " m of ") +
+             shape.name;
     }
   }
   for (const Shape & shape : dropped) {
-    if (std::hypot(x - shape.x, y - shape.y) < keep_away) {
-      return "too close to " + shape.name;
+    if (overlaps(candidate, shape, MIN_CORRIDOR)) {
+      return "within " + fixed(MIN_CORRIDOR, 1) + " m of " + shape.name;
+    }
+  }
+  for (const Point & robot : robots) {
+    if (candidate.hits(robot.first, robot.second, keep_away)) {
+      return "too close to a robot";
+    }
+  }
+  for (const Point & robot : robots) {
+    if (seals_passage(world, dropped, candidate, robot)) {
+      return "sealing a passage";
     }
   }
   return "";
+}
+
+double draw_between(const std::vector<double> & values, std::mt19937 & generator)
+{
+  const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+  if (*lo == *hi) {
+    return *lo;
+  }
+  return std::uniform_real_distribution<double>(*lo, *hi)(generator);
 }
 
 std::string obstacle_sdf(const Shape & shape, double height)

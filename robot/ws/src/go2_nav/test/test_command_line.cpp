@@ -96,3 +96,14 @@ TEST(CommandLine, a_text_list_keeps_every_word)
   ASSERT_TRUE(empty.parse({}));
   EXPECT_TRUE(empty.texts("robots").empty());
 }
+
+TEST(CommandLine, a_point_list_keeps_every_point_negatives_included)
+{
+  CommandLine cli("tool", "A tool.");
+  cli.add("at", CommandLine::Kind::POINT, "drop points", {}, true);
+  ASSERT_TRUE(cli.parse({"--at", "1,2", "-3.5,0.25"}));
+  EXPECT_EQ(cli.points("at"), (std::vector<go2_nav::Point>{{1.0, 2.0}, {-3.5, 0.25}}));
+  CommandLine bad("tool", "A tool.");
+  bad.add("at", CommandLine::Kind::POINT, "drop points", {}, true);
+  EXPECT_FALSE(bad.parse({"--at", "1,2", "3"}));
+}
