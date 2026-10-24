@@ -16,7 +16,8 @@ Navigator::Navigator(const std::string & name, const rclcpp::NodeOptions & optio
 {
   client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
-    "/odom/ground_truth", 10,
+    // Relative, so --ros-args -r __ns:=/go2_1 points the tool at that robot.
+    "odom/ground_truth", 10,
     [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
       odom_ = *msg;
       on_odom(*msg);

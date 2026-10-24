@@ -338,7 +338,9 @@ its legs and drifts slowly, which reads as nothing moving.
 ## Test tools
 
 Simulation only. Run them in a second terminal while a launch is up;
-`--help` lists the flags. A "list" flag takes several values.
+`--help` lists the flags. A "list" flag takes several values. To send `go_to`
+to one robot of several, add `--ros-args -r __ns:=/go2_1`; the goal is then in
+that robot's map frame, which starts at its spawn.
 
 Their files go to `robot/ws/trials/` (`/home/ws/trials` in the container),
 which git ignores: `csv/`, `maps/` and `images/`. A relative name lands in

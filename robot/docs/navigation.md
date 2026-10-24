@@ -153,6 +153,11 @@ ros2 topic echo /go2_2/robot_state
 ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission
 ```
 
+`start_mission` and `stop_mission` come from `node_controller`, which starts
+with the web bridge (`web_bridge:=true`, the default). Without it, call the
+mission manager directly: `/go2_1/mission_manager/start` with
+`"{robot_id: go2_1}"`.
+
 Each SLAM instance publishes its map under its namespace (`/go2_1/map`,
 `/go2_2/map`), in its own frame (`go2_1/map`, `go2_2/map`). That frame is
 placed in the shared `map` frame at the robot's spawn pose, so RViz shows the
@@ -377,6 +382,7 @@ offset above twice, 0.5 m by 1 m box:
 | Final, first run | 12 of 12 valid | 0.70 m | 0.88 m | 1.0 s | 47.7 s |
 | Final, second run | 9 of 11 valid | 0.53 m | 0.90 m | 1.5 s | 45.5 s |
 | Final, at 0.25 m/s and 0.45 rad/s | 11 of 12 | 0.49 m | 0.89 m | 1.3 s | 41.4 s |
+| Same, with the safety zone that points where the robot goes | 11 of 12 | 0.52 m | 0.88 m | 1.1 s | 42.7 s |
 
 "Final" adds the cloud to both costmaps. The last row is the speed now set. The
 control leg is the median time back with no obstacle. Failures since the
@@ -394,11 +400,12 @@ A 0.25 m box, below the scan, three trials at a 1.5 m lead:
 | Cloud in the local costmap only | 1 of 3 | the path still ran through the box; MPPI stalled up to 3 s |
 | Cloud in both, out to 3 m | 3 of 3 | passed 0.90 to 0.95 m out |
 | Final: 3 m locally, 1.5 m globally | 2 of 3 | passed 0.56 to 0.91 m out; the third stopped 1.5 s first |
+| Same, with the new safety zone | 2 of 3 | passed 0.81 to 0.98 m out; the third stopped 1.7 s first |
 
 Other results with the final configuration:
 
 - **A pole** 0.5 m across: 4 of 6 passed, both failures at the bar (0.447 m
-  clearance, a stop just over 1 s).
+  clearance, a stop just over 1 s); 4 of 4 with the new safety zone.
 - **Return legs**: no lethal cell within 0.6 m of a removed box.
 - **`slam.launch.py`**: 1 of 3 passed; the others stopped 1.3 and 1.4 s but
   passed 0.94 and 1.03 m out.
@@ -500,3 +507,20 @@ With the explorer now aiming only at reachable spots and setting reached goals
 aside, the same 15 minutes ended with `go2_1` done ("no reachable frontier
 remains", 12 of 15 goals reached) and `go2_2` still exploring (13 of 16), with
 no freeze and no fall.
+
+More 15-minute runs with everything in place, 24 October 2026:
+
+| World (seed) | `go2_1` | `go2_2` |
+|---|---|---|
+| 829588262 again | 15 of 16 goals, walking throughout | fell on its first goal, sent 4.5 s after its legs came up |
+| 650592895 | 14 of 19, walking throughout | 8 of 26; gave up after goals it could not plan to from a dead end |
+| 271100858 | done after 10 min, 9 of 15 | 13 of 16, walking throughout |
+
+No robot froze. On seed 650592895, `compare_maps` against `map_world`'s
+reference gave 99.0% of the floor for `go2_1` and 93.8% for `go2_2`, with 99.9%
+of the walls found.
+
+Start a mission only once that robot's `joint_group_effort_controller` has been
+active for about 15 s: a robot spawns upright, so standing proves nothing, and
+one sent off sooner can fall. Under load, a robot's Nav2 can also fail to come
+up at all ("Aborting bringup" after a SLAM state change times out); relaunch.

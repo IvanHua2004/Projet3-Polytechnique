@@ -49,7 +49,8 @@ namespace
 struct Layers
 {
   std::vector<Cell> reference;
-  std::vector<Cell> mapped;
+  std::vector<Cell> mapped;      // a wall if any map has one there
+  std::vector<bool> seen_free;   // floor if any map has floor there
 };
 
 Layers layers(const Grid & reference, const std::vector<Placed> & maps)
@@ -58,6 +59,7 @@ Layers layers(const Grid & reference, const std::vector<Placed> & maps)
   const std::size_t cells = static_cast<std::size_t>(reference.width) * reference.height;
   result.reference.resize(cells);
   result.mapped.resize(cells, Cell::UNKNOWN);
+  result.seen_free.resize(cells, false);
   for (int j = 0; j < reference.height; ++j) {
     for (int i = 0; i < reference.width; ++i) {
       const std::size_t index = static_cast<std::size_t>(j) * reference.width + i;
@@ -74,8 +76,11 @@ Layers layers(const Grid & reference, const std::vector<Placed> & maps)
           -dx * std::sin(map.pose.yaw) + dy * std::cos(map.pose.yaw));
         if (cell == Cell::OCCUPIED) {
           result.mapped[index] = Cell::OCCUPIED;
-        } else if (cell == Cell::FREE && result.mapped[index] == Cell::UNKNOWN) {
-          result.mapped[index] = Cell::FREE;
+        } else if (cell == Cell::FREE) {
+          result.seen_free[index] = true;
+          if (result.mapped[index] == Cell::UNKNOWN) {
+            result.mapped[index] = Cell::FREE;
+          }
         }
       }
     }
@@ -121,8 +126,9 @@ Comparison compare(const Grid & reference, const std::vector<Placed> & maps, dou
       const Cell ours = both.reference[index];
       const Cell theirs = both.mapped[index];
       if (ours == Cell::FREE) {
+        // Floor any robot mapped counts, even where another drew a wall.
         ++result.reference_free;
-        result.floor_explored += theirs == Cell::FREE;
+        result.floor_explored += both.seen_free[index];
         result.floor_missed += theirs == Cell::UNKNOWN;
       } else if (ours == Cell::OCCUPIED) {
         ++result.reference_walls;

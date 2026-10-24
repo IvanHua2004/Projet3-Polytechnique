@@ -126,3 +126,14 @@ TEST(Picture, is_a_ppm_of_the_reference_size_with_missed_floor_in_orange)
   const std::size_t west = header.size() + (5 * 20 + 5) * 3;
   EXPECT_EQ(static_cast<unsigned char>(image[west + 1]), 0xff);
 }
+
+// One robot's stray mark over floor the other mapped must not lower the
+// floor score, though it still counts against walls confirmed.
+TEST(Compare, floor_either_robot_mapped_counts_despite_the_others_stray_mark)
+{
+  maps::Grid stray = room();
+  stray.data[5 * 20 + 10] = 100;
+  const auto result = maps::compare(room(), {{room(), {}}, {stray, {}}}, 0.1);
+  EXPECT_EQ(result.floor_explored, result.reference_free);
+  EXPECT_EQ(result.walls_confirmed + 1, result.mapped_walls);
+}

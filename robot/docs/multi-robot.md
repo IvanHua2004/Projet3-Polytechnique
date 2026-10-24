@@ -79,6 +79,9 @@ stops short of it. Measured on 5 October 2026 with a 0.15 m margin, `go2_1`
 driven straight at a standing `go2_2` stopped 1.07 m from it, centre to centre.
 Both costmaps read the cloud too, so Nav2 plans round the other robot's body:
 `go2_1`, sent through `go2_2`'s spot, passed 1.42 m away (22 October 2026).
+Sent head-on at each other three times, they passed 1.26 to 2.12 m apart with
+no stop or fall (24 October). Once, `go2_1` then could not plan its last 0.9 m,
+apparently because `go2_2`'s body was left in its SLAM map.
 
 `exploration.launch.py` passes each robot the others' namespaces through
 `slam.launch.py`'s `other_robots`; with one robot the filter does not run.
@@ -133,6 +136,11 @@ ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{}"
 ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission "{}"
 ```
+
+`start_mission` and `stop_mission` come from `node_controller`, which starts
+with the web bridge (`web_bridge:=true`, the default). Without it, call the
+mission manager directly: `/go2_1/mission_manager/start` with
+`"{robot_id: go2_1}"`.
 
 Each mission service controls only the robot named in its path. Wait until that
 robot's Nav2 lifecycle nodes and `joint_group_effort_controller` are active

@@ -68,8 +68,9 @@ struct Comparison
   }
 };
 
-// Every reference cell against the maps merged: a cell is a wall if any map
-// says so, free if any says free and none a wall, unknown otherwise. Walls
+// Every reference cell against the maps merged. Floor counts as explored when
+// any map has it as floor, so one robot's stray mark does not hide what
+// another saw; a cell is a mapped wall when any map has one there. Walls
 // match within tolerance metres, since two SLAM runs never draw one in the
 // same cells.
 Comparison compare(const Grid & reference, const std::vector<Placed> & maps, double tolerance);
