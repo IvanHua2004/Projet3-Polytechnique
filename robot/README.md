@@ -253,14 +253,27 @@ All four take these:
 |---|---|---|
 | `rviz` | `false` on `sim`, `true` on the others | Open RViz |
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
+| `headless_rendering` | `false` | With `gui:=false` and no X display, render the lidar through EGL |
 | `world` | random on `slam` and `exploration`, `arena.sdf` on `sim` and `nav` | Path to the Gazebo world |
 
-`sim.launch.py` takes more, and `slam.launch.py` passes `randomize` and `seed`
-through to it:
+Random worlds ([random-worlds.md](docs/random-worlds.md)):
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `randomize`, `seed` | `false`, *empty* | Generate a random world instead. See [random-worlds.md](docs/random-worlds.md) |
+| `seed` | new each launch | Rebuild a world; its seed is in `/home/ws/worlds_generated/generated.sdf` |
+| `randomize` | `false` | On `sim`, generate a world instead of the arena |
+
+`exploration.launch.py` also takes:
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
+| `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
+
+`sim.launch.py` also takes:
+
+| Argument | Default | Meaning |
+|---|---|---|
 | `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
@@ -344,13 +357,15 @@ the matching folder, an absolute path is used as given.
 one robot, the same seed gives the same world:
 
 ```bash
+# 1. Reference map of a new random world
 ros2 launch go2_bringup slam.launch.py rviz:=false
 grep -m1 seed /home/ws/worlds_generated/generated.sdf     # say 206788418
 ros2 run go2_nav map_world --world /home/ws/worlds_generated/generated.sdf --output reference
-# stop it, then
+# 2. Stop it, then explore the same world: one robot, same seed
 ros2 launch go2_bringup exploration.launch.py num_robots:=1 seed:=206788418
 ros2 service call /go2_1/exploration/start go2_msgs/srv/StartExploration "{robot_id: go2_1}"
-ros2 topic echo /go2_1/exploration_status --field status  # 2 = done
+ros2 topic echo /go2_1/exploration_status --field status  # 1 running, 2 done, 3 failed
+# 3. Compare, during or after
 ros2 run go2_nav compare_maps --reference reference.yaml --robots go2_1 --image explored.ppm
 ```
 
@@ -371,6 +386,17 @@ only the exploration has. Saved maps work too: `--map go2_1.yaml go2_2.yaml
 --offset 0,0 2.5,0`.
 
 ### Flags
+
+**`generate_world.py`** (`ros2 run go2_sim_world generate_world.py`): write a
+random world.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--seed` | new | rebuild a previous world |
+| `--spawn X,Y` | `0,0` | point to keep clear; repeat once per robot |
+| `--output` | `/home/ws/worlds_generated/generated.sdf` | file to write |
+| `--interior-walls` | 3 to 5 | fix the wall count |
+| `--obstacles` | 2 to 4 | fix the obstacle count |
 
 **`go_to`**: send one Nav2 goal.
 

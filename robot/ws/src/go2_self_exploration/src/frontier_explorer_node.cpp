@@ -289,6 +289,12 @@ void FrontierExplorerNode::resultCallback(
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
       consecutive_goal_failures_ = 0;
+      // A frontier still there once its goal is reached cannot be seen from
+      // there. Nav2 can even report success without moving, when the planner's
+      // tolerance ends the path short of a blocked goal. Set the goal aside
+      // like a failed one, but without counting a failure, or it is sent
+      // again forever; a frontier that did get explored has gone anyway.
+      banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
       break;
 
     case rclcpp_action::ResultCode::ABORTED:

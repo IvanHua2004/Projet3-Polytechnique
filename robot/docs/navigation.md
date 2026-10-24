@@ -81,7 +81,10 @@ mission](#obstacles-that-appear-during-a-mission) says why.
 
 `go2_self_exploration` explores on its own: it looks for frontiers, the free
 cells next to unknown ones in that robot's map, and sends the most useful one to
-its Nav2 stack as a goal, again every second, until none is left. Each robot
+its Nav2 stack as a goal, again every second, until none is left. It only
+aims at frontiers the robot can reach through known free space, at a spot
+0.35 m or more from obstacles, and sets each goal aside for 30 s once Nav2
+reports it reached or failed. Each robot
 gets its own SLAM map, Nav2 stack, frontier explorer, and mission controller;
 the maps are not merged. The world, Gazebo clock bridge, and rosbridge are
 shared. The default launch starts two robots, and `num_robots` controls the
@@ -491,7 +494,9 @@ ahead stops forward motion, never turning or backing away. Seed 829588262,
 | Rectangle, 0.40 m circle when turning | both stuck for 8 and 11 min, one fell | out in 58 s |
 | Ahead or behind only, 0.30 m circle when turning | never frozen, no fall; walked 10 and 15 min | out in 51 s, no recovery |
 
-The stops left in that run come from the explorer. It re-sends a frontier that
-Nav2 reports reached at once, because the planner's 0.5 m `tolerance` ends the
-path short of a blocked goal, and it gives up after repeated goals outside the
-walls.
+The stops left in that run came from the explorer: it re-sent a frontier Nav2
+reported reached at once, 307 times, and gave up after goals outside the walls.
+With the explorer now aiming only at reachable spots and setting reached goals
+aside, the same 15 minutes ended with `go2_1` done ("no reachable frontier
+remains", 12 of 15 goals reached) and `go2_2` still exploring (13 of 16), with
+no freeze and no fall.
