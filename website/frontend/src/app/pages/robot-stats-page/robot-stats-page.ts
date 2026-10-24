@@ -103,7 +103,7 @@ export class RobotStatsPage {
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
-    const robotIds = this.missionRobotIds();
+    const robotIds = this.targetRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Stopped),
       error: () => {
@@ -111,6 +111,28 @@ export class RobotStatsPage {
         this.actionStatus.set(MissionActionStatus.Error);
       },
     });
+  }
+
+  protected returnToHome(): void {
+    this.actionStatus.set(MissionActionStatus.Returning);
+    const robotIds = this.targetRobotIds();
+    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
+      next: () => this.actionStatus.set(MissionActionStatus.Returning),
+      error: () => {
+        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+        this.actionStatus.set(MissionActionStatus.Error);
+      },
+    });
+  }
+
+  private targetRobotIds(): string[] {
+    const recorded = this.missionRobotIds();
+    if (recorded.length > 0) {
+      return recorded;
+    }
+    return this.robots()
+      .filter((robot) => robot.status === RobotStatus.Mission)
+      .map((robot) => robot.id);
   }
 
   private refusalReason(error: HttpErrorResponse): string {
@@ -132,6 +154,15 @@ export class RobotStatsPage {
     this.robotData.setStatus(robot.id, RobotStatus.Identifying);
     this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
       error: () => this.robotData.setStatus(robot.id, previousStatus),
+    });
+  }
+
+  protected returnRobotToHome(event: Event, robot: RobotStat): void {
+    event.stopPropagation();
+    this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
+      error: () => {
+        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+      },
     });
   }
 }

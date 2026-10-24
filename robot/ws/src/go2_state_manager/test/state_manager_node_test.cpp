@@ -320,6 +320,142 @@ TEST_F(StateManagerTest, DirectIdentifyServiceExposedForRobotId)
   EXPECT_STREQ(manager->identify_service_->get_service_name(), "/go2/identify");
 }
 
+TEST_F(StateManagerTest, DirectReturnHomeServiceExposedForRobotId)
+{
+  ASSERT_NE(manager->direct_return_home_service_, nullptr);
+  EXPECT_STREQ(manager->direct_return_home_service_->get_service_name(), "/go2/return_home");
+}
+
+TEST_F(StateManagerTest, ReturnHomeStoresInitialPoseAndPreservesIt)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 2.5;
+  odom->pose.pose.position.y = -1.5;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->has_initial_pose_);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+
+  // Subsequent odom updates do not overwrite initial pose
+  odom->pose.pose.position.x = 10.0;
+  odom->pose.pose.position.y = 8.0;
+  manager->odom_callback(odom);
+
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+}
+
+TEST_F(StateManagerTest, ReturnHomeRejectedWithoutInitialPose)
+{
+  EXPECT_FALSE(manager->has_initial_pose_);
+  EXPECT_FALSE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, ReturnHomeCancelsActiveExploration)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_EQ(manager->active_algorithm_, "frontier_exploration");
+
+  EXPECT_TRUE(manager->return_home());
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_TRUE(manager->active_algorithm_.empty());
+}
+
+TEST_F(StateManagerTest, ReturnHomeCompletesWhenReturningWithinOneMeter)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 1.0;
+  odom->pose.pose.position.y = 1.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Move within 1m tolerance and stop (dist ~0.58m <= 1.0m)
+  odom->pose.pose.position.x = 1.5;
+  odom->pose.pose.position.y = 1.3;
+  odom->twist.twist.linear.x = 0.0;
+  odom->twist.twist.linear.y = 0.0;
+  odom->twist.twist.angular.z = 0.0;
+  manager->odom_callback(odom);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, ReturnHomeCompletesOnNavStatusSucceeded)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus goal_status;
+  goal_status.goal_info.goal_id.uuid[0] = 42;
+  goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
+  status->status_list.push_back(goal_status);
+  manager->nav_status_callback(status);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, StopMissionWhileReturningHaltsAndImmobilizes)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  EXPECT_TRUE(manager->stop_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, ReturnHomeCallbackValidatesRobotIdAndInitialPose)
+{
+  auto request = std::make_shared<go2_msgs::srv::ReturnHome::Request>();
+  auto response = std::make_shared<go2_msgs::srv::ReturnHome::Response>();
+
+  // Before odom arrives: rejected
+  manager->return_home_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "No initial pose recorded from /odom yet");
+
+  // Record initial odom
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  // Wrong robot id
+  request->robot_id = "wrong_robot";
+  manager->return_home_callback(request, response);
+  EXPECT_FALSE(response->success);
+
+  // Correct robot id
+  request->robot_id = manager->robot_id_;
+  manager->return_home_callback(request, response);
+  EXPECT_TRUE(response->success);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+}
+
 TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
@@ -335,4 +471,45 @@ TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
   manager->publish_state();
 
   EXPECT_LT(manager->battery_percent_, idle_battery);
+}
+
+TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExploration)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  // Above 30%: remains in exploration
+  manager->battery_percent_ = 30.5;
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  // Hits 30% (threshold): automatically abandons exploration and triggers RTH
+  manager->battery_percent_ = 30.0;
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_TRUE(manager->active_algorithm_.empty());
+}
+
+TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenNotExploring)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  manager->battery_percent_ = 25.0;
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, VirtualDischargeCounterIncreases)
+{
+  EXPECT_DOUBLE_EQ(manager->total_discharged_percent_, 0.0);
+  manager->last_update_ = std::chrono::steady_clock::now() - 10s;
+  manager->publish_state();
+  EXPECT_GT(manager->total_discharged_percent_, 0.0);
 }

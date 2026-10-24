@@ -43,15 +43,26 @@
         </div>
 
         <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
-        <button
-          class="identify-button"
-          [disabled]="!isSelectable(robot) || isIdentifying(robot)"
-          (click)="identifyRobot($event, robot)"
-          (keydown.enter)="$event.stopPropagation()"
-          (keydown.space)="$event.stopPropagation()"
-        >
-          Identifier
-        </button>
+        <div class="card-buttons">
+          <button
+            class="identify-button"
+            [disabled]="!isSelectable(robot) || isIdentifying(robot)"
+            (click)="identifyRobot($event, robot)"
+            (keydown.enter)="$event.stopPropagation()"
+            (keydown.space)="$event.stopPropagation()"
+          >
+            Identifier
+          </button>
+          <button
+            class="rth-button"
+            [disabled]="robot.status !== robotStatus.Mission"
+            (click)="returnRobotToHome($event, robot)"
+            (keydown.enter)="$event.stopPropagation()"
+            (keydown.space)="$event.stopPropagation()"
+          >
+            RTH
+          </button>
+        </div>
       </div>
     }
   </div>
@@ -68,6 +79,7 @@
       @switch (actionStatus()) {
         @case (missionActionStatus.Starting) { <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span> }
         @case (missionActionStatus.Moving) { <span class="stop-status stop-ok">— la mission est en cours</span> }
+        @case (missionActionStatus.Returning) { <span class="stop-status stop-ok">— retour à la base en cours…</span> }
         @case (missionActionStatus.Stopping) { <span class="stop-status">— arrêt en cours…</span> }
         @case (missionActionStatus.Stopped) { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
         @case (missionActionStatus.Error) { <span class="stop-status stop-error">— {{ actionError() }}</span> }
@@ -75,6 +87,9 @@
     </span>
     <div class="mission-action-buttons">
       @if (missionRunning()) {
+        <button class="rth-mission-btn" (click)="returnToHome()">
+          Retour à la base
+        </button>
         <button class="stop-mission-btn" (click)="stopMission()">
           Terminer la mission
         </button>

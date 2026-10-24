@@ -9,6 +9,7 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/pose.hpp"
+#include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
@@ -18,8 +19,10 @@
 #include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
+#include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
 
 /*
 Remaining implementation work:
@@ -50,6 +53,8 @@ Remaining implementation work:
 using namespace std::chrono_literals;
 using go2_state_manager::IdentifyGesture;
 using go2_state_manager::identify_pose;
+using NavigateToPose = nav2_msgs::action::NavigateToPose;
+using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 
 struct BehaviorDefinition
 {
@@ -96,17 +101,22 @@ public:
     identify_gesture_.duration = this->declare_parameter<double>("identify_duration", 3.0);
     identify_gesture_.amplitude = this->declare_parameter<double>("identify_amplitude", 0.25);
     identify_gesture_.frequency = this->declare_parameter<double>("identify_frequency", 1.0);
+    home_tolerance_ = this->declare_parameter<double>("home_tolerance", 1.0);
+    home_frame_id_ = this->declare_parameter<std::string>("home_frame_id", "map");
+    low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
 
     // All names are relative on purpose. The launch namespace gives each
     // robot an independent state topic and independent input subscriptions.
     battery_percent_ = std::clamp(initial_battery_, 0.0, 100.0);
     publisher_ = this->create_publisher<go2_msgs::msg::RobotState>("state", 10);
     body_pose_publisher_ = this->create_publisher<geometry_msgs::msg::Pose>("body_pose", 10);
+    cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
       "odom", 10, std::bind(&StateManager::odom_callback, this, std::placeholders::_1));
     nav_status_subscription_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
       "navigate_to_pose/_action/status", 10,
       std::bind(&StateManager::nav_status_callback, this, std::placeholders::_1));
+    nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
     start_mission_service_ = create_service<go2_msgs::srv::StartMission>(
       "mission_manager/start",
       std::bind(&StateManager::start_mission_callback, this,
@@ -123,6 +133,11 @@ public:
     self_identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
       "mission_manager/self_identify",
       std::bind(&StateManager::self_identify_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    const std::string rth_service_name = "/" + robot_id_ + "/return_home";
+    direct_return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
+      rth_service_name,
+      std::bind(&StateManager::return_home_callback, this,
         std::placeholders::_1, std::placeholders::_2));
     return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
       "mission_manager/return_home",
@@ -249,6 +264,7 @@ private:
           const auto response = future.get();
           navigation_active_ = false;
           active_algorithm_.clear();
+          stop_robot();
           if (response->success) {
             transition_to(go2_msgs::msg::RobotState::IDLE);
           } else {
@@ -258,26 +274,147 @@ private:
         });
       return true;
     }
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    rth_goal_id_.clear();
     navigation_active_ = false;
     active_algorithm_.clear();
+    stop_robot();
     transition_to(go2_msgs::msg::RobotState::IDLE);
     return true;
+  }
+
+  void stop_robot()
+  {
+    geometry_msgs::msg::Twist zero_twist;
+    cmd_vel_publisher_->publish(zero_twist);
+
+    geometry_msgs::msg::Pose neutral;
+    neutral.orientation.w = 1.0;
+    body_pose_publisher_->publish(neutral);
+  }
+
+  void complete_return_home()
+  {
+    if (state_ != go2_msgs::msg::RobotState::RETURNING) {
+      return;
+    }
+    navigation_active_ = false;
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    rth_goal_id_.clear();
+    stop_robot();
+    transition_to(
+      go2_msgs::msg::RobotState::IDLE,
+      "Returned to starting point (within 1m) and immobilized in stable posture");
+  }
+
+  double distance_to_home() const
+  {
+    return std::hypot(
+      pose_.position.x - home_pose_.position.x,
+      pose_.position.y - home_pose_.position.y);
   }
 
   bool return_home()
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
-      (state_ != go2_msgs::msg::RobotState::IDLE &&
-       state_ != go2_msgs::msg::RobotState::EXPLORING))
+      state_ == go2_msgs::msg::RobotState::RETURNING ||
+      !has_initial_pose_)
     {
       return false;
     }
 
-    home_pose_ = pose_;
+    if (state_ != go2_msgs::msg::RobotState::IDLE &&
+      state_ != go2_msgs::msg::RobotState::EXPLORING)
+    {
+      return false;
+    }
+
+    // Cancellation of current exploration goal:
+    if (!active_algorithm_.empty()) {
+      const auto behavior = behavior_clients_.find(active_algorithm_);
+      if (behavior != behavior_clients_.end()) {
+        auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
+        request->robot_id = robot_id_;
+        if (behavior->second.stop->service_is_ready()) {
+          behavior->second.stop->async_send_request(request);
+        }
+      }
+      active_algorithm_.clear();
+    }
+
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    rth_goal_id_.clear();
+
+    send_return_home_goal();
     navigation_active_ = true;
-    // TODO: send a Nav2 goal to home_pose_.
-    transition_to(go2_msgs::msg::RobotState::RETURNING);
+    transition_to(
+      go2_msgs::msg::RobotState::RETURNING,
+      "RTH command received, navigating to starting point");
     return true;
+  }
+
+  void send_return_home_goal()
+  {
+    if (!nav_client_) {
+      return;
+    }
+
+    NavigateToPose::Goal goal;
+    goal.pose.header.stamp = this->get_clock()->now();
+    goal.pose.header.frame_id = home_frame_id_.empty() ? "map" : home_frame_id_;
+    goal.pose.pose = home_pose_;
+
+    rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+    options.goal_response_callback =
+      std::bind(&StateManager::rth_goal_response_callback, this, std::placeholders::_1);
+    options.result_callback =
+      std::bind(&StateManager::rth_result_callback, this, std::placeholders::_1);
+
+    nav_client_->async_send_goal(goal, options);
+  }
+
+  void rth_goal_response_callback(GoalHandleNavigateToPose::SharedPtr goal_handle)
+  {
+    if (!goal_handle) {
+      RCLCPP_WARN(get_logger(), "Nav2 rejected the return-home goal.");
+      return;
+    }
+    RCLCPP_INFO(get_logger(), "Nav2 accepted the return-home goal.");
+    rth_goal_handle_ = goal_handle;
+    const auto & uuid = goal_handle->get_goal_id();
+    rth_goal_id_ = std::string(reinterpret_cast<const char *>(uuid.data()), 16);
+  }
+
+  void rth_result_callback(const GoalHandleNavigateToPose::WrappedResult & result)
+  {
+    rth_goal_handle_.reset();
+    if (state_ != go2_msgs::msg::RobotState::RETURNING) {
+      return;
+    }
+
+    const double dist = distance_to_home();
+    if (result.code == rclcpp_action::ResultCode::SUCCEEDED || dist <= home_tolerance_) {
+      RCLCPP_INFO(
+        get_logger(),
+        "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
+        dist, home_tolerance_);
+      complete_return_home();
+    } else {
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation ended with code %d (dist=%.2f). Immobilizing in stable posture.",
+        static_cast<int>(result.code), dist);
+      complete_return_home();
+    }
   }
 
   bool self_identify()
@@ -373,7 +510,17 @@ private:
     const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
     std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response)
   {
-    response->success = valid_robot(request->robot_id) && return_home();
+    if (!valid_robot(request->robot_id)) {
+      response->success = false;
+      response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+      return;
+    }
+    if (!has_initial_pose_) {
+      response->success = false;
+      response->message = "No initial pose recorded from /odom yet";
+      return;
+    }
+    response->success = return_home();
     response->message = response->success ? "Return-home started" : "Return-home rejected";
   }
 
@@ -384,6 +531,20 @@ private:
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
+
+    // Record the initial pose (/odom) when the state machine starts
+    if (!has_initial_pose_) {
+      home_pose_ = message->pose.pose;
+      if (!message->header.frame_id.empty()) {
+        home_frame_id_ = message->header.frame_id;
+      }
+      has_initial_pose_ = true;
+      RCLCPP_INFO(
+        get_logger(),
+        "Recorded initial pose from /odom: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
+        home_pose_.position.x, home_pose_.position.y, home_pose_.position.z,
+        home_frame_id_.c_str());
+    }
 
     // Fall detection: check roll and pitch tilt from orientation quaternion
     const auto &q = message->pose.pose.orientation;
@@ -397,6 +558,17 @@ private:
     constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
     if (std::abs(roll) > MAX_TILT_RAD || std::abs(pitch) > MAX_TILT_RAD) {
       transition_to(go2_msgs::msg::RobotState::ERROR, "Robot fell over (tilt > 60 deg)");
+      return;
+    }
+
+    // Check if robot has returned to starting point (within 1m) and stopped
+    if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+      const double dist = distance_to_home();
+      const bool stopped = linear_speed_ <= moving_speed_threshold_ &&
+        angular_speed_ <= moving_speed_threshold_;
+      if (dist <= home_tolerance_ && stopped) {
+        complete_return_home();
+      }
     }
   }
 
@@ -433,10 +605,11 @@ private:
       }
       if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
         consecutive_aborts_ = 0;
-        navigation_active_ = false;
         if (state_ == go2_msgs::msg::RobotState::RETURNING)
         {
-          transition_to(go2_msgs::msg::RobotState::IDLE, "Returned home successfully");
+          if (rth_goal_id_.empty() || goal_id == rth_goal_id_) {
+            complete_return_home();
+          }
         }
       }
       goal_statuses_[goal_id] = status.status;
@@ -454,7 +627,21 @@ private:
     // even when the planar linear velocity is near zero.
     const bool moving = linear_speed_ > moving_speed_threshold_ ||
       angular_speed_ > moving_speed_threshold_;
-    battery_percent_ = std::max(0.0, battery_percent_ - (moving ? moving_drain_ : idle_drain_) * elapsed);
+    const double drain_rate = moving ? moving_drain_ : idle_drain_;
+    const double discharged = drain_rate * elapsed;
+    battery_percent_ = std::max(0.0, battery_percent_ - discharged);
+    total_discharged_percent_ += discharged;
+
+    // Automatic triggering of the RTH action when the threshold (30% by default) is crossed
+    if (state_ == go2_msgs::msg::RobotState::EXPLORING &&
+      battery_percent_ <= low_battery_threshold_)
+    {
+      RCLCPP_WARN(
+        get_logger(),
+        "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
+        battery_percent_, low_battery_threshold_);
+      return_home();
+    }
 
     // Publish every timer tick, even when no field changed, so consumers can
     // use the topic frequency itself as a liveness signal.
@@ -469,6 +656,8 @@ private:
   std::string robot_id_;
   double initial_battery_{100.0};
   double battery_percent_{100.0};
+  double low_battery_threshold_{30.0};
+  double total_discharged_percent_{0.0};
   double idle_drain_{0.0138};
   double moving_drain_{0.0277};
   double moving_speed_threshold_{0.02};
@@ -488,6 +677,14 @@ private:
   std::chrono::steady_clock::time_point last_update_;
   std::map<std::string, uint8_t> goal_statuses_;
   geometry_msgs::msg::Pose home_pose_;
+  double home_tolerance_{1.0};
+  std::string home_frame_id_{"map"};
+  bool has_initial_pose_{false};
+  std::string rth_goal_id_;
+  GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
+  rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
+  rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
   uint8_t previous_state_{go2_msgs::msg::RobotState::IDLE};
   IdentifyGesture identify_gesture_;
   std::chrono::steady_clock::time_point identify_started_;
