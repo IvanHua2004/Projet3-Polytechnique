@@ -50,7 +50,7 @@ std::string at(double x, double y)
 {
   return "(" + fixed(x, 2) + ", " + fixed(y, 2) + ")";
 }
-}
+}  // namespace
 
 Shape Shape::box(
   std::string name, double x, double y, double size_x, double size_y, double yaw)

@@ -81,7 +81,7 @@ struct Watch
   std::vector<Sample> samples;
   bool fell{false};
 };
-}
+}  // namespace
 
 class ObstacleDrop : public rclcpp::Node
 {
@@ -329,7 +329,7 @@ private:
   unsigned int seed_;
   std::mt19937 generator_;
 };
-}
+}  // namespace go2_nav
 
 int main(int argc, char ** argv)
 {

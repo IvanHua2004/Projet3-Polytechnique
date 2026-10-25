@@ -260,8 +260,8 @@ int run(const CommandLine & cli)
   }
   return 0;
 }
-}
-}
+}  // namespace
+}  // namespace go2_nav
 
 int main(int argc, char ** argv)
 {

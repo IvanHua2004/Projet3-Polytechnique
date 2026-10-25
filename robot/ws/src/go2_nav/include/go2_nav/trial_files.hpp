@@ -20,4 +20,4 @@ std::string trial_input(const std::string & path, const std::string & base = MAP
 
 
 std::string default_trial_name(const std::string & name, const std::string & extension = ".csv");
-}
+}  // namespace go2_nav

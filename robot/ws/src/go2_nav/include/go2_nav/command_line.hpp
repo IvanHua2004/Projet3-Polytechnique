@@ -64,4 +64,4 @@ private:
   std::map<std::string, std::vector<std::string>> given_;
   int exit_code_{0};
 };
-}
+}  // namespace go2_nav

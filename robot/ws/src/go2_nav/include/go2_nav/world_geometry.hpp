@@ -111,4 +111,4 @@ private:
 };
 
 std::string fixed(double value, int digits);
-}
+}  // namespace go2_nav

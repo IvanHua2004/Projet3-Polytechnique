@@ -58,7 +58,6 @@ def launch_setup(context, *args, **kwargs):
     if startup_stagger < 0 or nav_startup_delay < 0:
         raise ValueError("Startup delays must be non-negative")
 
-
     world_path = LaunchConfiguration("world").perform(context)
     seed = LaunchConfiguration("seed").perform(context)
     randomize = (

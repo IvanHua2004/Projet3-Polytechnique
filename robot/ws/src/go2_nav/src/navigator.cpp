@@ -142,4 +142,4 @@ std::string Navigator::go(double x, double y, double timeout)
   }
   return outcome(result.get());
 }
-}
+}  // namespace go2_nav

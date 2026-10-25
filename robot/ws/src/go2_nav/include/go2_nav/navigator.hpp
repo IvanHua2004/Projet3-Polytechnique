@@ -58,7 +58,6 @@ public:
   static std::string outcome(const GoalHandle::WrappedResult & result);
 
 protected:
-
   virtual void on_odom(const nav_msgs::msg::Odometry & msg);
 
   rclcpp_action::Client<NavigateToPose>::SharedPtr client_;
@@ -71,4 +70,4 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   std::optional<nav_msgs::msg::Odometry> odom_;
 };
-}
+}  // namespace go2_nav

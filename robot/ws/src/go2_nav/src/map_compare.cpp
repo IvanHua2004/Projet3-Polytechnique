@@ -110,7 +110,7 @@ int radius_cells(const Grid & grid, double tolerance)
 {
   return static_cast<int>(std::ceil(tolerance / grid.resolution - 1e-9));
 }
-}
+}  // namespace
 
 Comparison compare(const Grid & reference, const std::vector<Placed> & maps, double tolerance)
 {
@@ -165,5 +165,5 @@ std::string picture(const Grid & reference, const std::vector<Placed> & maps, do
   }
   return image;
 }
-}
-}
+}  // namespace maps
+}  // namespace go2_nav

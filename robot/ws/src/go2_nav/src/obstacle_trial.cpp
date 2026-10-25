@@ -217,7 +217,7 @@ std::vector<Route> routes(
   }
   return result;
 }
-}
+}  // namespace
 
 class ObstacleTrial : public Navigator
 {
@@ -730,8 +730,8 @@ int run(const CommandLine & cli)
     return 1;
   }
 }
-}
-}
+}  // namespace
+}  // namespace go2_nav
 
 int main(int argc, char ** argv)
 {

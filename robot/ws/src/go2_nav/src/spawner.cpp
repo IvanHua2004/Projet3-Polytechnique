@@ -50,4 +50,4 @@ bool Spawner::remove(const std::string & name)
   return node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result) &&
          result && reply.data();
 }
-}
+}  // namespace go2_nav

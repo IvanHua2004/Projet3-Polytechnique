@@ -25,4 +25,4 @@ private:
   gz::transport::Node node_;
   std::string world_;
 };
-}
+}  // namespace go2_nav

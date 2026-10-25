@@ -122,5 +122,5 @@ bool seals_passage(
 
 std::string obstacle_sdf(const Shape & shape, double height);
 
-}
-}
+}  // namespace avoidance
+}  // namespace go2_nav

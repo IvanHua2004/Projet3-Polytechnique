@@ -66,5 +66,5 @@ struct Comparison
 Comparison compare(const Grid & reference, const std::vector<Placed> & maps, double tolerance);
 
 std::string picture(const Grid & reference, const std::vector<Placed> & maps, double tolerance);
-}
-}
+}  // namespace maps
+}  // namespace go2_nav
