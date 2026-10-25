@@ -11,8 +11,6 @@ def launch_setup(context, *args, **kwargs):
     """Start the simulator, on a random world unless one is named, and SLAM."""
     go2_bringup = get_package_share_directory("go2_bringup")
     go2_nav = get_package_share_directory("go2_nav")
-    # The same rule as exploration.launch.py: a fresh random world (R.C.3)
-    # unless a world is named, and a seed always means that random world.
     world = LaunchConfiguration("world").perform(context)
     seed = LaunchConfiguration("seed").perform(context)
     randomize = (

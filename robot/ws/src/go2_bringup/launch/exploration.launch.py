@@ -58,11 +58,7 @@ def launch_setup(context, *args, **kwargs):
     if startup_stagger < 0 or nav_startup_delay < 0:
         raise ValueError("Startup delays must be non-negative")
 
-    # A random world unless one is named (R.C.3): the robots then meet a new
-    # layout every run instead of learning the arena. A seed asks for random
-    # too, to reproduce a particular world. Every robot's spawn point is handed
-    # to the generator, which keeps each one clear, or a robot at a fixed
-    # offset lands inside an obstacle in about a third of worlds.
+
     world_path = LaunchConfiguration("world").perform(context)
     seed = LaunchConfiguration("seed").perform(context)
     randomize = (

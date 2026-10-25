@@ -80,7 +80,7 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr nav_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription_;
 };
-}  // namespace go2_nav
+}
 
 int main(int argc, char ** argv)
 {

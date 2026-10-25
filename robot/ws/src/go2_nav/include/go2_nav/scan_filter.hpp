@@ -21,14 +21,11 @@
 
 namespace go2_nav
 {
-// ranges with every beam ending within radius of a centre turned into inf.
 std::vector<float> mask_ranges(
   const std::vector<float> & ranges, double angle_min, double angle_increment,
   const std::vector<Point> & centres, double radius);
 
-// ranges with every beam crossing a disc cut where it enters it, and never
-// shorter than range_min, the closest the scan itself can report.
 std::vector<float> paint_ranges(
   const std::vector<float> & ranges, double angle_min, double angle_increment,
   const std::vector<Point> & centres, double radius, double range_min);
-}  // namespace go2_nav
+}

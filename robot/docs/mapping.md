@@ -126,6 +126,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 
 ```bash
 ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map
+ros2 run nav2_map_server map_saver_cli -f /home/ws/trials/maps/go2_1 --ros-args -r map:=/go2_1/map
 ```
 
 That writes `my_map.pgm` and `my_map.yaml`. Commit both, then rebuild `go2_nav`

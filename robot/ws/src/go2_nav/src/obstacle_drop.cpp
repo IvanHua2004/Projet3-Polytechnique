@@ -15,15 +15,6 @@
 //
 // One row per drop goes to /home/ws/trials/csv/obstacle_drop_<time>.csv, or
 // to --csv: a relative path lands in that same git-ignored folder.
-//
-// Unlike obstacle_trial, this sends no goals: whatever is driving the robots
-// carries on, and the obstacles land in its way. Every --every seconds it picks
-// the next robot that is walking steadily, drops a box --lead metres ahead of
-// it where the random world generator itself could have put an obstacle, and
-// watches that robot for --watch seconds: how close it came, how long
-// it stood still, whether the collision monitor stopped it, whether it fell.
-// The obstacles stay, as one added from the dashboard would, unless --remove
-// is given. Simulation only: it spawns through Gazebo and reads ground truth.
 
 #include <unistd.h>
 
@@ -62,17 +53,14 @@ using namespace std::chrono_literals;
 using avoidance::Sample;
 using avoidance::Transition;
 
-// A robot has to have covered this much ground in the last second to count as
-// walking: one turning on the spot has no direction to drop in front of.
 constexpr double MIN_TRAVEL = 0.1;
-// Seconds of history kept per robot, enough for its direction of travel.
+
 constexpr double HISTORY = 3.0;
 
 const char HEADER[] =
   "drop,seed,robot,t,robot_x,robot_y,heading,lead,offset,shape,size,obstacle_x,obstacle_y,"
   "closest,longest_stop,monitor_stop,monitor_approach,got_past,fell\n";
 
-// Everything known about one robot.
 struct Robot
 {
   std::string name;
@@ -82,7 +70,6 @@ struct Robot
   std::vector<Transition> transitions;
 };
 
-// One dropped obstacle, and what its robot did after it appeared.
 struct Watch
 {
   int number;
@@ -94,7 +81,7 @@ struct Watch
   std::vector<Sample> samples;
   bool fell{false};
 };
-}  // namespace
+}
 
 class ObstacleDrop : public rclcpp::Node
 {
@@ -105,7 +92,7 @@ public:
   {
     std::vector<std::string> names = cli_.texts("robots");
     if (names.empty()) {
-      names.push_back("");   // one robot, not namespaced
+      names.push_back("");
     }
     for (const std::string & name : names) {
       robots_[name].name = name;
@@ -142,8 +129,6 @@ public:
     }
     std::cout << "obstacle_drop: seed " << seed_ << ", one row per drop in " << csv_ << std::endl;
     const int count = cli_.integer("count");
-    // Robots that stop walking, finished or stuck, would leave it waiting for
-    // a chance to drop forever; past the deadline it only finishes its watches.
     const double deadline = now_seconds() + cli_.number("duration");
     double next = now_seconds() + cli_.number("start-after");
     int falls = 0;
@@ -156,7 +141,6 @@ public:
         break;
       }
       if (dropping && now >= next) {
-        // Try again shortly when nobody is walking or every spot is blocked.
         next = try_drop() ? now + cli_.number("every") : now + 2.0;
       }
       for (auto it = watches_.begin(); it != watches_.end(); ) {
@@ -240,8 +224,6 @@ private:
     return false;
   }
 
-  // Drop an obstacle in front of the next robot that is walking; report whether
-  // one went down.
   bool try_drop()
   {
     std::vector<Point> positions;
@@ -259,7 +241,6 @@ private:
         continue;
       }
       const Sample here = robot.recent.back();
-      // A fresh draw for every attempt, from the ranges given.
       const double lead = avoidance::draw_between(cli_.numbers("lead"), generator_);
       const double offset = avoidance::draw_between(cli_.numbers("offset"), generator_);
       const double size = avoidance::draw_between(cli_.numbers("size"), generator_);
@@ -272,8 +253,6 @@ private:
       const Shape shape = kind == "cylinder" ?
         Shape::cylinder(shape_name, x, y, size / 2) :
         Shape::box(shape_name, x, y, size, size, *heading);
-      // Every robot, this one included: the drop must clear them all, and
-      // leave each of them all the floor it could reach before.
       if (!avoidance::drop_blocker(
           shape, world_, positions, dropped_shapes_, avoidance::KEEP_AWAY).empty())
       {
@@ -350,7 +329,7 @@ private:
   unsigned int seed_;
   std::mt19937 generator_;
 };
-}  // namespace go2_nav
+}
 
 int main(int argc, char ** argv)
 {

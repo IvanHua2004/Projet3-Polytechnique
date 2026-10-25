@@ -38,4 +38,4 @@ std::string default_trial_name(const std::string & name, const std::string & ext
   std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
   return name + "_" + stamp + extension;
 }
-}  // namespace go2_nav
+}

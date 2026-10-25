@@ -16,7 +16,7 @@ namespace go2_nav
 namespace
 {
 constexpr unsigned int GZ_TIMEOUT_MS = 2000;
-}  // namespace
+}
 
 Spawner::Spawner(std::string world)
 : world_(std::move(world))
@@ -50,4 +50,4 @@ bool Spawner::remove(const std::string & name)
   return node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result) &&
          result && reply.data();
 }
-}  // namespace go2_nav
+}

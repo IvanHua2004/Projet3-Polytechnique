@@ -17,6 +17,7 @@
 // reference must come from the same world file, with map_world's robot
 // spawned at the origin, as slam.launch.py spawns it.
 
+#include <rcutils/error_handling.h>
 #include <rcutils/logging.h>
 #include <tf2/exceptions.h>
 #include <tf2/LinearMath/Matrix3x3.h>
@@ -96,7 +97,6 @@ std::string percent(double ratio)
   return fixed(100.0 * ratio, 1) + " %";
 }
 
-// The robots' live maps, each placed in the shared map frame through TF.
 class LiveMaps : public rclcpp::Node
 {
 public:
@@ -113,7 +113,6 @@ public:
     }
   }
 
-  // One placed map per robot, or the name of the first that never came.
   std::pair<std::vector<std::pair<std::string, Placed>>, std::string> collect(
     const std::vector<std::string> & robots, double wait)
   {
@@ -140,8 +139,6 @@ public:
   }
 
 private:
-  // Where frame sits in the shared map frame; the identity for that frame
-  // itself, which is all a single robot has.
   std::optional<Pose> where(const std::string & frame)
   {
     if (frame.empty() || frame == "map") {
@@ -170,7 +167,6 @@ int run(const CommandLine & cli)
     return 1;
   }
 
-  // Name and placement of every map to compare.
   std::vector<std::pair<std::string, Placed>> placed;
   if (cli.has("map")) {
     const auto files = cli.texts("map");
@@ -264,8 +260,8 @@ int run(const CommandLine & cli)
   }
   return 0;
 }
-}  // namespace
-}  // namespace go2_nav
+}
+}
 
 int main(int argc, char ** argv)
 {
@@ -277,8 +273,11 @@ int main(int argc, char ** argv)
     std::cerr << "compare_maps: error: " << error.what() << std::endl;
     return 2;
   }
-  // map_io logs every line of every map file it loads.
-  rcutils_logging_set_logger_level("map_io", RCUTILS_LOG_SEVERITY_WARN);
+  // map_io logs every line of every map file it loads. Failing to quiet it
+  // only leaves those lines in.
+  if (rcutils_logging_set_logger_level("map_io", RCUTILS_LOG_SEVERITY_WARN) != RCUTILS_RET_OK) {
+    rcutils_reset_error();
+  }
   CommandLine cli(
     "compare_maps",
     "Compare maps made by exploring with the reference map_world made of the same world.");

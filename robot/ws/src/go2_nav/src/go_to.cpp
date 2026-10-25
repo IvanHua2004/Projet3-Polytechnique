@@ -29,7 +29,6 @@ namespace
 using go2_nav::CommandLine;
 using go2_nav::fixed;
 
-// Print reachable points, ready to paste back as arguments.
 int suggest(go2_nav::Floor & floor, go2_nav::Point origin)
 {
   const auto points = floor.waypoints(origin);

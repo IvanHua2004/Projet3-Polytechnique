@@ -45,12 +45,12 @@ void Grid::centre(int i, int j, double & x, double & y) const
 
 namespace
 {
-// The reference and the merged maps, cell for cell on the reference grid.
+
 struct Layers
 {
   std::vector<Cell> reference;
-  std::vector<Cell> mapped;      // a wall if any map has one there
-  std::vector<bool> seen_free;   // floor if any map has floor there
+  std::vector<Cell> mapped;
+  std::vector<bool> seen_free;
 };
 
 Layers layers(const Grid & reference, const std::vector<Placed> & maps)
@@ -68,7 +68,6 @@ Layers layers(const Grid & reference, const std::vector<Placed> & maps)
       double y = 0.0;
       reference.centre(i, j, x, y);
       for (const Placed & map : maps) {
-        // Into the map's own frame.
         const double dx = x - map.pose.x;
         const double dy = y - map.pose.y;
         const Cell cell = map.grid.at(
@@ -88,7 +87,6 @@ Layers layers(const Grid & reference, const std::vector<Placed> & maps)
   return result;
 }
 
-// Whether layer has a wall within radius cells of (i, j).
 bool wall_near(const std::vector<Cell> & layer, const Grid & grid, int i, int j, int radius)
 {
   for (int dj = -radius; dj <= radius; ++dj) {
@@ -112,7 +110,7 @@ int radius_cells(const Grid & grid, double tolerance)
 {
   return static_cast<int>(std::ceil(tolerance / grid.resolution - 1e-9));
 }
-}  // namespace
+}
 
 Comparison compare(const Grid & reference, const std::vector<Placed> & maps, double tolerance)
 {
@@ -126,7 +124,6 @@ Comparison compare(const Grid & reference, const std::vector<Placed> & maps, dou
       const Cell ours = both.reference[index];
       const Cell theirs = both.mapped[index];
       if (ours == Cell::FREE) {
-        // Floor any robot mapped counts, even where another drew a wall.
         ++result.reference_free;
         result.floor_explored += both.seen_free[index];
         result.floor_missed += theirs == Cell::UNKNOWN;
@@ -149,22 +146,18 @@ std::string picture(const Grid & reference, const std::vector<Placed> & maps, do
   const int radius = radius_cells(reference, tolerance);
   std::string image = "P6\n" + std::to_string(reference.width) + " " +
     std::to_string(reference.height) + "\n255\n";
-  // Image rows run top down, grid rows bottom up.
   for (int j = reference.height - 1; j >= 0; --j) {
     for (int i = 0; i < reference.width; ++i) {
       const std::size_t index = static_cast<std::size_t>(j) * reference.width + i;
       const Cell ours = both.reference[index];
       const Cell theirs = both.mapped[index];
-      // Grey: unknown to the reference.
       std::string rgb = "\xcd\xcd\xcd";
       if (theirs == Cell::OCCUPIED && !wall_near(both.reference, reference, i, j, radius)) {
-        rgb = "\x28\x5a\xe6";   // blue: a wall only the maps have
+        rgb = "\x28\x5a\xe6";
       } else if (ours == Cell::OCCUPIED) {
-        // black: a wall both have; red: one the maps missed
         rgb = wall_near(both.mapped, reference, i, j, radius) ? std::string(3, '\0') :
           std::string("\xc8\0\0", 3);
       } else if (ours == Cell::FREE) {
-        // white: floor both have; orange: floor the maps missed
         rgb = theirs == Cell::UNKNOWN ? "\xff\xa0\x28" : "\xff\xff\xff";
       }
       image += rgb;
@@ -172,5 +165,5 @@ std::string picture(const Grid & reference, const std::vector<Placed> & maps, do
   }
   return image;
 }
-}  // namespace maps
-}  // namespace go2_nav
+}
+}

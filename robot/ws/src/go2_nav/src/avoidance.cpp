@@ -14,7 +14,6 @@ namespace avoidance
 {
 double wrap(double angle)
 {
-  // A floor modulo: std::fmod truncates, so a negative remainder is folded back.
   double folded = std::fmod(angle + M_PI, 2 * M_PI);
   if (folded < 0) {
     folded += 2 * M_PI;

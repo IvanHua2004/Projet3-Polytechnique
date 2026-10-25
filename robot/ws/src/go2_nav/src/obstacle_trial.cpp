@@ -9,23 +9,7 @@
 //   ros2 run go2_nav obstacle_trial --world W --random-route --repeat 8 --lead 1.0 2.0
 //
 // Simulation only: the obstacle is spawned through Gazebo and the dodge is
-// scored against ground truth. Every trial is two legs. Outbound, the robot
-// drives from a start to a goal, and the obstacle appears in front of it, on
-// the path Nav2 planned, once it has covered the trigger distance. Back, the
-// obstacle is gone and the robot returns to the start. That return is the
-// no-obstacle control, and it also shows the costmaps clearing where the
-// obstacle stood.
-//
-// Every trial can differ. By default the trials are every combination of the
-// --start and --goal routes and the --lead, --offset, --trigger, --size and
-// --shape values, --repeat times each. --random-goal draws each trial's goal
-// from the world's reachable floor, and --random-route its start too, so every
-// trial walks a different route; the robot first walks to a start it is not
-// at. With --random, each trial draws instead: lead, offset, trigger and size
-// uniformly between the smallest and largest value given, route and shape from
-// the lists. The obstacle goes in front of the robot unless --at names points,
-// where it is dropped once the robot is --lead from them. The pass bar is in
-// go2_nav/avoidance.hpp; results go to /home/ws/trials/csv.
+// scored against ground truth.
 
 #include <unistd.h>
 
@@ -69,22 +53,16 @@ using avoidance::Drop;
 using avoidance::Sample;
 using avoidance::Transition;
 
-// The obstacle goes where the planned path will be, lead metres on, so the
-// robot has to be walking towards that point: one still swinging round from
-// its last leg, or rounding a bend, would get it off to one side instead.
 constexpr double MAX_HEADING_ERROR = 15.0 * M_PI / 180.0;
-// How much further than the trigger the robot may drive while lining up. The
-// turn at the start of every leg after the first is still settling at 1 m.
+
 constexpr double ALIGN_ALLOWANCE = 1.0;
 const char NOT_LINED_UP[] = "never lined up with its path";
 constexpr auto SPIN_PERIOD = 20ms;
-// --random-goal and --random-route pick among the world's reachable
-// spread-out points this far apart, so every leg is long enough to drop
-// something into.
+
 constexpr double MIN_GOAL_DISTANCE = 3.0;
-// A route given by hand must at least be a route.
+
 constexpr double MIN_ROUTE_LENGTH = 1.0;
-// Within this of a trial's start, the robot need not walk there first.
+
 constexpr double AT_START = 0.5;
 
 const std::vector<std::string> METRIC_FIELDS = {
@@ -97,7 +75,6 @@ const std::vector<std::string> METRIC_FIELDS = {
 const std::vector<std::string> TRAJECTORY_FIELDS = {
   "trial", "leg", "t", "x", "y", "yaw", "speed", "cmd_vx", "cmd_vy", "cmd_wz", "monitor"};
 
-// One ground-truth sample with the command and monitor state at the time.
 struct Row
 {
   Sample sample;
@@ -105,7 +82,6 @@ struct Row
   int monitor;
 };
 
-// Everything that can differ from one trial to the next.
 struct Setup
 {
   double lead;
@@ -115,10 +91,9 @@ struct Setup
   Point goal;
   Shape::Kind kind;
   double size;
-  std::optional<Point> at;   // drop here instead of in front of the robot
+  std::optional<Point> at;
 };
 
-// What to drop, and where.
 struct Plan
 {
   std::string name;
@@ -127,7 +102,6 @@ struct Plan
   double height;
 };
 
-// How one leg went, and everything recorded while it ran.
 struct Leg
 {
   std::string outcome;
@@ -141,7 +115,6 @@ struct Leg
   int recoveries{0};
 };
 
-// One CSV row: (column, cell) pairs, written in the order of a field list.
 using Cells = std::vector<std::pair<std::string, std::string>>;
 
 std::string lookup(const Cells & cells, const std::string & key)
@@ -174,7 +147,6 @@ std::string shape_name(Shape::Kind kind)
   return kind == Shape::Kind::CYLINDER ? "cylinder" : "box";
 }
 
-// Quote a CSV cell only when it must be, as Python's csv module does.
 std::string csv_cell(const std::string & value)
 {
   if (value.find_first_of(",\"\n") == std::string::npos) {
@@ -225,7 +197,6 @@ std::vector<Cells> trajectory(std::size_t index, const std::string & name, const
   return rows;
 }
 
-// Whether anything about the trials is drawn, so the seed matters.
 bool uses_randomness(const CommandLine & cli)
 {
   return cli.on("random") || cli.on("random-goal") || cli.on("random-route");
@@ -233,7 +204,6 @@ bool uses_randomness(const CommandLine & cli)
 
 using Route = std::pair<Point, Point>;
 
-// Every start paired with every goal at least min_length from it.
 std::vector<Route> routes(
   const std::vector<Point> & starts, const std::vector<Point> & goals, double min_length)
 {
@@ -247,9 +217,8 @@ std::vector<Route> routes(
   }
   return result;
 }
-}  // namespace
+}
 
-// A Navigator that also records what the robot and its safety layer did.
 class ObstacleTrial : public Navigator
 {
 public:
@@ -284,7 +253,6 @@ public:
       });
   }
 
-  // Run every planned trial; return the process exit code.
   int run()
   {
     if (!wait_until_settled()) {
@@ -339,7 +307,6 @@ protected:
   }
 
 private:
-  // Stamp everything with simulated time, the clock Nav2 itself runs on.
   static rclcpp::NodeOptions sim_time()
   {
     rclcpp::NodeOptions options;
@@ -360,8 +327,6 @@ private:
     return std::hypot(samples_.back().x - origin.first, samples_.back().y - origin.second);
   }
 
-  // Whether this is the moment to drop: far enough along the leg, or, for a
-  // fixed point, near enough to it.
   bool drop_due(const Plan & plan, Point origin) const
   {
     if (samples_.empty()) {
@@ -375,7 +340,6 @@ private:
     return covered(origin) >= plan.setup.trigger;
   }
 
-  // Drive to goal and return how it went; with a plan, drop its obstacle.
   Leg leg(Point goal, const Plan * plan)
   {
     samples_.clear();
@@ -384,7 +348,6 @@ private:
     recoveries_ = 0;
     Leg leg;
     leg.start = now_seconds();
-    // The monitor only reports changes, so carry its state into the leg.
     transitions_.push_back({leg.start, monitor_});
     const Point origin = position().value_or(Point{0.0, 0.0});
     const GoalHandle::SharedPtr handle = send(
@@ -413,8 +376,6 @@ private:
         leg.outcome = "timeout";
       } else if (due) {
         std::tie(leg.drop, leg.note) = drop_obstacle(*plan, goal);
-        // Still swinging round from the last leg: wait for it to line up, but
-        // only for so long, or the drop would land near the goal.
         if (leg.note.rfind(NOT_LINED_UP, 0) == 0 &&
           covered(origin) < plan->setup.trigger + ALIGN_ALLOWANCE)
         {
@@ -444,8 +405,6 @@ private:
     double x = 0.0;
     double y = 0.0;
     if (plan.setup.at) {
-      // A chosen point: the robot need not be heading at it, but the line it
-      // was driving along still defines what counts as dodging.
       std::tie(x, y) = *plan.setup.at;
       if (!heading) {
         heading = std::atan2(y - here.y, x - here.x);
@@ -454,7 +413,6 @@ private:
       if (!heading) {
         return {std::nullopt, std::string(NOT_LINED_UP) + ": not moving"};
       }
-      // Towards the path lead metres on, or the goal before Nav2 has planned.
       const Point target = avoidance::ahead_on_path(
         plan_, here.x, here.y, plan.setup.lead + plan.size / 2).value_or(goal);
       const double bearing = std::atan2(target.second - here.y, target.first - here.x);
@@ -482,7 +440,6 @@ private:
     return {Drop{now_seconds(), here.x, here.y, *heading, shape}, ""};
   }
 
-  // Run one outbound leg with an obstacle and the return; return its CSV row.
   Cells trial(std::size_t index, const Setup & setup, Leg & out, std::optional<Leg> & back)
   {
     const Plan plan{
@@ -551,7 +508,6 @@ private:
     return row;
   }
 
-  // The one line printed for a finished trial.
   std::string summary(const Cells & row) const
   {
     const std::size_t index = std::stoul(lookup(row, "trial"));
@@ -610,7 +566,6 @@ std::vector<Shape::Kind> kinds(const CommandLine & cli)
   return result;
 }
 
-// Every combination of the routes and lists given, --repeat times each.
 std::vector<Setup> every_combination(const CommandLine & cli, const std::vector<Route> & given)
 {
   std::vector<std::optional<Point>> points;
@@ -620,8 +575,7 @@ std::vector<Setup> every_combination(const CommandLine & cli, const std::vector<
   if (points.empty()) {
     points.emplace_back(std::nullopt);
   }
-  // A fixed point makes the offset and trigger meaningless; do not repeat
-  // trials over them.
+
   const std::vector<double> offsets = cli.has("at") ? std::vector<double>{0.0} :
   cli.numbers("offset");
   const std::vector<double> triggers = cli.has("at") ? std::vector<double>{0.0} :
@@ -647,7 +601,6 @@ std::vector<Setup> every_combination(const CommandLine & cli, const std::vector<
   return setups;
 }
 
-// --repeat trials, each drawn at random from what was given.
 std::vector<Setup> random_draws(
   const CommandLine & cli, const std::vector<Route> & given, std::mt19937 & generator)
 {
@@ -672,7 +625,6 @@ std::vector<Setup> random_draws(
   return setups;
 }
 
-// Check what the flags cannot express on their own; print the first problem.
 bool sensible(const CommandLine & cli)
 {
   const auto sizes = cli.numbers("size");
@@ -729,7 +681,6 @@ int run(const CommandLine & cli)
   double min_length = MIN_ROUTE_LENGTH;
   if (world) {
     Floor floor(*world);
-    // Reachability is measured from the first start, the spawn by default.
     const Point from = starts.front();
     if (cli.on("random-goal") || cli.on("random-route")) {
       const auto spread = floor.waypoints(from);
@@ -739,7 +690,6 @@ int run(const CommandLine & cli)
       goals = spread;
       min_length = MIN_GOAL_DISTANCE;
     }
-    // A random world can put a default point inside a wall; say so up front.
     std::vector<Point> points = starts;
     points.insert(points.end(), goals.begin(), goals.end());
     for (const Point & point : points) {
@@ -761,8 +711,6 @@ int run(const CommandLine & cli)
   const unsigned int seed = cli.has("seed") ? static_cast<unsigned int>(cli.integer("seed")) :
     std::random_device{}();
   std::mt19937 generator(seed);
-  // Drawn goals or routes: every trial gets its own, whichever mode built it,
-  // so the combinations are of everything else.
   const bool drawn_routes = cli.on("random-goal") || cli.on("random-route");
   std::vector<Setup> setups = cli.on("random") ? random_draws(cli, given, generator) :
     every_combination(cli, drawn_routes ? std::vector<Route>{given.front()} : given);
@@ -782,8 +730,8 @@ int run(const CommandLine & cli)
     return 1;
   }
 }
-}  // namespace
-}  // namespace go2_nav
+}
+}
 
 int main(int argc, char ** argv)
 {

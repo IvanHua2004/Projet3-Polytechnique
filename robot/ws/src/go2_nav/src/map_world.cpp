@@ -40,7 +40,6 @@ namespace
 {
 using go2_nav::CommandLine;
 
-// Run a command without a shell, so no path needs quoting; return its status.
 int run_command(const std::vector<std::string> & command)
 {
   std::vector<char *> argv;
@@ -142,7 +141,7 @@ int run(const CommandLine & cli)
     ".yaml" << std::endl;
   return 0;
 }
-}  // namespace
+}
 
 int main(int argc, char ** argv)
 {

@@ -41,14 +41,12 @@ std::vector<float> paint_ranges(
     const double cos = std::cos(angle);
     const double sin = std::sin(angle);
     for (const auto & [cx, cy] : centres) {
-      const double along = cx * cos + cy * sin;   // closest approach to the centre
+      const double along = cx * cos + cy * sin;
       const double gap_squared = cx * cx + cy * cy - along * along;
       if (along <= 0 || gap_squared > radius * radius) {
         continue;
       }
       const double entry = along - std::sqrt(radius * radius - gap_squared);
-      // std::min keeps its first argument when the other compares false, so a
-      // NaN range stays NaN, as it does in a Python min().
       painted[index] = std::min(painted[index], static_cast<float>(std::max(entry, range_min)));
     }
   }

@@ -18,8 +18,7 @@ namespace go2_nav
 {
 namespace
 {
-// The first element called name below parent, depth first, as ElementTree's
-// ".//name" finds it.
+
 const tinyxml2::XMLElement * find_descendant(
   const tinyxml2::XMLElement * parent, const char * name)
 {
@@ -51,7 +50,7 @@ std::string at(double x, double y)
 {
   return "(" + fixed(x, 2) + ", " + fixed(y, 2) + ")";
 }
-}  // namespace
+}
 
 Shape Shape::box(
   std::string name, double x, double y, double size_x, double size_y, double yaw)

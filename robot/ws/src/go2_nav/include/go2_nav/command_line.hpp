@@ -24,18 +24,13 @@ public:
 
   CommandLine(std::string program, std::string summary);
 
-  // Declare --name. A switch takes no value; many lets it take several, as
-  // in --lead 1.0 1.5. fallback is the value when the flag is not given.
   void add(
     const std::string & name, Kind kind, const std::string & help,
     std::vector<std::string> fallback = {}, bool many = false);
 
-  // Parse the program's arguments, without argv[0]. Returns false after
-  // printing either the help (exit_code 0) or what was wrong (exit_code 2).
   bool parse(const std::vector<std::string> & args);
   int exit_code() const {return exit_code_;}
 
-  // Whether the flag was given, or has a fallback.
   bool has(const std::string & name) const;
   bool on(const std::string & name) const;
   std::string text(const std::string & name) const;
@@ -48,7 +43,6 @@ public:
 
   std::string help() const;
 
-  // An "X,Y" pair, or nothing when text is not two numbers.
   static std::optional<Point> parse_point(const std::string & text);
 
 private:
@@ -70,4 +64,4 @@ private:
   std::map<std::string, std::vector<std::string>> given_;
   int exit_code_{0};
 };
-}  // namespace go2_nav
+}

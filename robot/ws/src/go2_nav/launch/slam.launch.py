@@ -38,20 +38,12 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
             elif key in ("map_frame", "map_frame_id", "global_frame_id"):
                 mapping[key] = f"{robot_id}/map"
             elif key in ("global_frame", "local_frame") and value in ("map", "odom"):
-                # local_frame is behavior_server's. Left bare, no "odom" frame
-                # exists under a namespace, and every spin and backup recovery
-                # fails at once with "robot pose is not available".
                 mapping[key] = f"{robot_id}/{value}"
             elif key == "odom_topic":
                 mapping[key] = "odom"
             elif key == "scan_topic" or (key == "topic" and value in ("/scan", "scan")):
-                # Absolute: a costmap would resolve a relative topic under its
-                # own namespace, /<robot>/local_costmap/, where nothing publishes.
                 mapping[key] = f"/{robot_id}/{scan}"
             elif key == "topic" and value.lstrip("/") == "velodyne_points/points":
-                # Absolute for the same reason: both costmaps read the cloud as
-                # well as the collision monitor. Never scan_nav's split: the
-                # cloud is the robot's own sensor, other robots included.
                 mapping[key] = f"/{robot_id}/velodyne_points/points"
             elif key == "footprint_topic" and value.startswith("/"):
                 mapping[key] = value.lstrip("/")
@@ -61,9 +53,6 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
         yaml.safe_dump(parameters, destination, sort_keys=False)
 
 
-# Run an included launch under the namespace while keeping TF shared: Nav2
-# remaps /tf to the relative tf, which would otherwise move its TF listener
-# under /<namespace>/tf, away from the one tree every robot publishes into.
 def _in_namespace(action, namespace):
     return GroupAction(
         actions=[
@@ -85,8 +74,6 @@ def launch_setup(context, *args, **kwargs):
         go2_nav, "config", "pointcloud_to_laserscan.yaml"
     )
     other_robots = LaunchConfiguration("other_robots").perform(context)
-    # With other robots, SLAM maps without them, so they leave no obstacle
-    # where they once stood, and Nav2 sees each as a safety disc to keep out of.
     split_scan = bool(namespace and other_robots)
     actions = []
 
@@ -147,9 +134,6 @@ def launch_setup(context, *args, **kwargs):
     if namespace:
         slam = _in_namespace(slam, namespace)
         navigation = _in_namespace(navigation, namespace)
-        # Each SLAM instance starts its own map at its robot's start pose. Put
-        # that map where the robot was spawned in the shared map frame, or
-        # every robot would be drawn at the origin.
         actions.append(
             Node(
                 package="tf2_ros",
