@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include "go2_nav/avoidance.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/avoidance.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace av = go2_nav::avoidance;
+namespace av = go2_sim_tools::avoidance;
 using av::Drop;
 using av::Sample;
 using av::Shape;
@@ -290,9 +290,9 @@ TEST(ObstacleSdf, a_cylinder_keeps_its_radius_and_height)
 namespace
 {
 // A 10 x 8 m room with one pillar, for placing drops in.
-go2_nav::World room()
+go2_sim_tools::World room()
 {
-  go2_nav::World world;
+  go2_sim_tools::World world;
   world.name = "room";
   world.shapes = {
     Shape::box("wall_north", 0.0, 4.15, 10.6, 0.3, 0.0),
@@ -345,9 +345,9 @@ TEST(DropBlocker, a_wall_may_be_touched_but_an_obstacle_keeps_a_corridor)
 namespace
 {
 // room() split in two by a wall down x = 0, with a 1.2 m gap at its north end.
-go2_nav::World split_room()
+go2_sim_tools::World split_room()
 {
-  go2_nav::World world = room();
+  go2_sim_tools::World world = room();
   world.shapes.pop_back();
   world.shapes.push_back(Shape::box("wall_inner", 0.0, -0.6, 0.3, 6.8, 0.0));
   return world;
@@ -381,14 +381,15 @@ TEST(SealsPassage, every_robot_counts_not_only_the_one_it_is_dropped_for)
 namespace
 {
 // A world from the random generator, as randomize:=true makes it.
-go2_nav::World generated(int seed)
+go2_sim_tools::World generated(int seed)
 {
   const auto path = std::filesystem::temp_directory_path() /
-    ("go2_nav_test_avoidance_" + std::to_string(::getpid()) + "_" + std::to_string(seed) + ".sdf");
+    ("go2_sim_tools_test_avoidance_" + std::to_string(::getpid()) + "_" + std::to_string(seed) +
+    ".sdf");
   const std::string command = std::string("python3 ") + GENERATE_WORLD + " --seed " +
     std::to_string(seed) + " --output " + path.string() + " > /dev/null";
   EXPECT_EQ(std::system(command.c_str()), 0) << command;
-  go2_nav::World world = go2_nav::read_world(path.string());
+  go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
   std::filesystem::remove(path);
   return world;
 }
@@ -401,12 +402,12 @@ class GeneratedObstacles : public ::testing::TestWithParam<int> {};
 // checked it, has to pass them too. Robots stand on its spawn point.
 TEST_P(GeneratedObstacles, every_obstacle_the_generator_placed_passes_the_drop_rules)
 {
-  const go2_nav::World full = generated(GetParam());
-  go2_nav::World placed = full;
+  const go2_sim_tools::World full = generated(GetParam());
+  go2_sim_tools::World placed = full;
   placed.shapes.clear();
   int checked = 0;
   for (const Shape & shape : full.shapes) {
-    if (!go2_nav::is_wall(shape)) {
+    if (!go2_sim_tools::is_wall(shape)) {
       EXPECT_EQ(av::drop_blocker(shape, placed, {{0.0, 0.0}}, {}, av::KEEP_AWAY), "") <<
         shape.name << " at " << shape.x << ", " << shape.y;
       ++checked;
@@ -446,7 +447,8 @@ TEST(DrawBetween, the_same_seed_draws_the_same_numbers)
 }
 
 // An L: east along y = 0 to (2, 0), then north to (2, 2).
-const std::vector<go2_nav::Point> ELL{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}, {2.0, 2.0}};
+const std::vector<go2_sim_tools::Point> ELL{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0},
+  {2.0, 2.0}};
 
 TEST(AheadOnPath, follows_the_path_round_its_bend)
 {
@@ -464,6 +466,6 @@ TEST(AheadOnPath, past_the_end_is_the_end_and_no_path_is_nothing)
 {
   const auto end = av::ahead_on_path(ELL, 2.0, 1.0, 5.0);
   ASSERT_TRUE(end);
-  EXPECT_EQ(*end, (go2_nav::Point{2.0, 2.0}));
+  EXPECT_EQ(*end, (go2_sim_tools::Point{2.0, 2.0}));
   EXPECT_FALSE(av::ahead_on_path({}, 0.0, 0.0, 1.0));
 }

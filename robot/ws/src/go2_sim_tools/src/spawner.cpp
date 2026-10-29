@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/spawner.hpp"
+#include "go2_sim_tools/spawner.hpp"
 
 #include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/entity.pb.h>
@@ -9,9 +9,9 @@
 #include <string>
 #include <utility>
 
-#include "go2_nav/avoidance.hpp"
+#include "go2_sim_tools/avoidance.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -50,4 +50,4 @@ bool Spawner::remove(const std::string & name)
   return node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result) &&
          result && reply.data();
 }
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

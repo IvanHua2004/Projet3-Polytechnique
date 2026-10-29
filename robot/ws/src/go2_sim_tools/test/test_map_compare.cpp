@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-#include "go2_nav/map_compare.hpp"
+#include "go2_sim_tools/map_compare.hpp"
 
-namespace maps = go2_nav::maps;
+namespace maps = go2_sim_tools::maps;
 
 namespace
 {

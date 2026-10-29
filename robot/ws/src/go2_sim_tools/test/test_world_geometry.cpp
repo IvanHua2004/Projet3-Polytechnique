@@ -6,17 +6,17 @@
 #include <fstream>
 #include <string>
 
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-using go2_nav::Floor;
-using go2_nav::Shape;
+using go2_sim_tools::Floor;
+using go2_sim_tools::Shape;
 
 namespace
 {
 std::filesystem::path scratch(const std::string & name)
 {
   const auto directory = std::filesystem::temp_directory_path() /
-    ("go2_nav_test_world_geometry_" +
+    ("go2_sim_tools_test_world_geometry_" +
     std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
   std::filesystem::create_directories(directory);
   return directory / name;
@@ -59,7 +59,7 @@ TEST_P(GeneratedWorld, suggested_points_are_reachable_and_clear)
   for (const auto & [x, y] : points) {
     const auto [ok, reason] = floor.status(x, y);
     EXPECT_TRUE(ok) << reason;
-    EXPECT_EQ(floor.obstructed(x, y, go2_nav::WAYPOINT_CLEARANCE), nullptr);
+    EXPECT_EQ(floor.obstructed(x, y, go2_sim_tools::WAYPOINT_CLEARANCE), nullptr);
   }
 }
 
@@ -72,7 +72,7 @@ TEST(Arena, parses_and_is_fully_connected)
 {
   Floor floor = arena();
   EXPECT_EQ(floor.shapes().size(), 11u);
-  EXPECT_EQ(floor.obstructed(0.0, 0.0, go2_nav::ROBOT_RADIUS), nullptr);
+  EXPECT_EQ(floor.obstructed(0.0, 0.0, go2_sim_tools::ROBOT_RADIUS), nullptr);
 
   const auto & seen = floor.reachable_from({0.0, 0.0});
   int free = 0;
@@ -132,7 +132,7 @@ TEST(Sealed, a_walled_off_point_says_so)
     "</world></sdf>";
   Floor floor(path.string());
 
-  EXPECT_EQ(floor.obstructed(-4.0, 0.0, go2_nav::ROBOT_RADIUS), nullptr);
+  EXPECT_EQ(floor.obstructed(-4.0, 0.0, go2_sim_tools::ROBOT_RADIUS), nullptr);
   const auto [ok, reason] = floor.status(-4.0, 0.0, {0.0, 0.0});
   EXPECT_FALSE(ok);
   EXPECT_NE(reason.find("walled off"), std::string::npos) << reason;
@@ -145,9 +145,10 @@ TEST(Sealed, a_walled_off_point_says_so)
 TEST(Arena, standing_close_to_a_wall_still_floods)
 {
   Floor floor = arena();
-  const go2_nav::Point near_wall{0.0, 4.8};
+  const go2_sim_tools::Point near_wall{0.0, 4.8};
   EXPECT_EQ(floor.obstructed(near_wall.first, near_wall.second), nullptr);
-  EXPECT_NE(floor.obstructed(near_wall.first, near_wall.second, go2_nav::ROBOT_RADIUS), nullptr);
+  EXPECT_NE(floor.obstructed(near_wall.first, near_wall.second, go2_sim_tools::ROBOT_RADIUS),
+    nullptr);
   const auto [ok, reason] = floor.status(0.0, 0.0, near_wall);
   EXPECT_TRUE(ok) << reason;
 }
@@ -164,12 +165,12 @@ TEST(Arena, the_same_floor_is_not_reflooded)
 
 TEST(ReadWorld, a_missing_file_is_reported_not_crashed_on)
 {
-  EXPECT_THROW(go2_nav::read_world("/nonexistent/world.sdf"), std::runtime_error);
+  EXPECT_THROW(go2_sim_tools::read_world("/nonexistent/world.sdf"), std::runtime_error);
 }
 
 TEST(ReadWorld, the_arena_keeps_its_name_and_shapes)
 {
-  const go2_nav::World world = go2_nav::read_world(ARENA_SDF);
+  const go2_sim_tools::World world = go2_sim_tools::read_world(ARENA_SDF);
   EXPECT_EQ(world.name, "arena");
   const Shape * pillar = nullptr;
   for (const Shape & shape : world.shapes) {
@@ -186,24 +187,25 @@ TEST(ReadWorld, the_arena_keeps_its_name_and_shapes)
 // _overlaps in generate_world.py does.
 TEST(Overlaps, within_the_pad_and_no_further)
 {
-  const go2_nav::Shape pillar = go2_nav::Shape::cylinder("pillar", 0.0, 0.0, 0.5);
-  const go2_nav::Shape crate = go2_nav::Shape::box("crate", 2.0, 0.0, 1.0, 1.0, 0.0);
+  const go2_sim_tools::Shape pillar = go2_sim_tools::Shape::cylinder("pillar", 0.0, 0.0, 0.5);
+  const go2_sim_tools::Shape crate = go2_sim_tools::Shape::box("crate", 2.0, 0.0, 1.0, 1.0, 0.0);
   // 1.0 m from the pillar's rim to the crate's west face.
-  EXPECT_FALSE(go2_nav::overlaps(crate, pillar, 0.9));
-  EXPECT_TRUE(go2_nav::overlaps(crate, pillar, 1.1));
-  EXPECT_FALSE(go2_nav::overlaps(pillar, crate, 0.9));
-  EXPECT_TRUE(go2_nav::overlaps(pillar, crate, 1.1));
-  EXPECT_TRUE(go2_nav::overlaps(crate, go2_nav::Shape::box("on_top", 2.2, 0.1, 0.5, 0.5, 0.7)));
+  EXPECT_FALSE(go2_sim_tools::overlaps(crate, pillar, 0.9));
+  EXPECT_TRUE(go2_sim_tools::overlaps(crate, pillar, 1.1));
+  EXPECT_FALSE(go2_sim_tools::overlaps(pillar, crate, 0.9));
+  EXPECT_TRUE(go2_sim_tools::overlaps(pillar, crate, 1.1));
+  EXPECT_TRUE(go2_sim_tools::overlaps(crate,
+    go2_sim_tools::Shape::box("on_top", 2.2, 0.1, 0.5, 0.5, 0.7)));
 }
 
 TEST(IsWall, walls_by_name_whatever_their_shape)
 {
-  const go2_nav::World world = go2_nav::read_world(ARENA_SDF);
+  const go2_sim_tools::World world = go2_sim_tools::read_world(ARENA_SDF);
   int walls = 0;
-  for (const go2_nav::Shape & shape : world.shapes) {
-    walls += go2_nav::is_wall(shape);
+  for (const go2_sim_tools::Shape & shape : world.shapes) {
+    walls += go2_sim_tools::is_wall(shape);
     if (shape.name.rfind("pillar", 0) == 0 || shape.name.rfind("crate", 0) == 0) {
-      EXPECT_FALSE(go2_nav::is_wall(shape)) << shape.name;
+      EXPECT_FALSE(go2_sim_tools::is_wall(shape)) << shape.name;
     }
   }
   EXPECT_EQ(walls, 7);

@@ -1,0 +1,251 @@
+// Copyright 2026 INF3995-102
+//
+// The "Ajout d'obstacles" node of the architecture (R.F.18): ROS services
+// that add and remove obstacles in the running Gazebo world, through Gazebo's
+// /world/<name>/create and /remove, without restarting anything.
+//
+//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{}"
+//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{robot_id: go2_2}"
+//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle \
+//     "{at_position: true, x: 2.0, y: 1.0, shape: cylinder}"
+//   ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle "{name: obstacle_1}"
+//   ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle "{}"
+//
+// world.launch.py starts one per simulated world. It follows every robot's
+// ground truth, so "in front of" means where that robot is walking, and the
+// robots learn of an obstacle only through their own sensors.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <deque>
+#include <exception>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <go2_msgs/srv/remove_obstacle.hpp>
+#include <go2_msgs/srv/spawn_obstacle.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <rclcpp/rclcpp.hpp>
+
+#include "go2_sim_tools/obstacle_request.hpp"
+#include "go2_sim_tools/spawner.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
+
+namespace go2_sim_tools
+{
+namespace
+{
+using namespace std::chrono_literals;
+using go2_msgs::srv::RemoveObstacle;
+using go2_msgs::srv::SpawnObstacle;
+
+constexpr char GROUND_TRUTH[] = "odom/ground_truth";
+// Seconds of ground truth kept per robot: enough for its direction of travel.
+constexpr double HISTORY = 3.0;
+// Names tried before giving up, should Gazebo already hold obstacle_N.
+constexpr int SPAWN_ATTEMPTS = 3;
+}  // namespace
+
+class ObstacleBridge : public rclcpp::Node
+{
+public:
+  // Throws when the world_file parameter is missing or unreadable: the file
+  // names the Gazebo world, and gives the walls the placement rules use.
+  ObstacleBridge()
+  : Node("obstacle_bridge")
+  {
+    const std::string world_file = declare_parameter<std::string>("world_file", std::string());
+    if (world_file.empty()) {
+      throw std::runtime_error("the world_file parameter is required");
+    }
+    world_ = read_world(world_file);
+    spawner_ = std::make_unique<Spawner>(world_.name);
+    discover();
+    discovery_ = create_wall_timer(2s, [this]() {discover();});
+    spawn_service_ = create_service<SpawnObstacle>(
+      "/spawn_obstacle",
+      [this](
+        const std::shared_ptr<SpawnObstacle::Request> request,
+        std::shared_ptr<SpawnObstacle::Response> response) {spawn(*request, *response);});
+    remove_service_ = create_service<RemoveObstacle>(
+      "/remove_obstacle",
+      [this](
+        const std::shared_ptr<RemoveObstacle::Request> request,
+        std::shared_ptr<RemoveObstacle::Response> response) {remove(*request, *response);});
+    RCLCPP_INFO(
+      get_logger(), "adding obstacles to world %s through /spawn_obstacle and /remove_obstacle",
+      world_.name.c_str());
+  }
+
+private:
+  // Follow every robot that has appeared since: one with no namespace
+  // publishes /odom/ground_truth, go2_1 /go2_1/odom/ground_truth.
+  void discover()
+  {
+    const std::string suffix = std::string("/") + GROUND_TRUTH;
+    for (const auto & [topic, types] : get_topic_names_and_types()) {
+      if (topic.size() < suffix.size() ||
+        topic.compare(topic.size() - suffix.size(), suffix.size(), suffix) != 0 ||
+        robots_.count(topic))
+      {
+        continue;
+      }
+      std::string id = topic.substr(0, topic.size() - suffix.size());
+      if (!id.empty() && id.front() == '/') {
+        id.erase(0, 1);
+      }
+      robots_[topic].id = id;
+      robots_[topic].subscription = create_subscription<nav_msgs::msg::Odometry>(
+        topic, 10, [this, topic](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
+          on_odom(topic, *msg);
+        });
+      RCLCPP_INFO(get_logger(), "following %s", topic.c_str());
+    }
+  }
+
+  void on_odom(const std::string & topic, const nav_msgs::msg::Odometry & msg)
+  {
+    const auto & p = msg.pose.pose.position;
+    const auto & q = msg.pose.pose.orientation;
+    const double now = get_clock()->now().seconds();
+    auto & samples = robots_[topic].samples;
+    samples.push_back(
+      {now, p.x, p.y, std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)),
+        std::hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)});
+    while (!samples.empty() && samples.front().t < now - HISTORY) {
+      samples.pop_front();
+    }
+  }
+
+  void spawn(const SpawnObstacle::Request & in, SpawnObstacle::Response & out)
+  {
+    bridge::Request request;
+    request.robot_id = in.robot_id;
+    request.at_position = in.at_position;
+    request.x = in.x;
+    request.y = in.y;
+    request.shape = in.shape;
+    request.size = in.size;
+    request.height = in.height;
+    request.lead = in.lead;
+    request.offset = in.offset;
+    request.force = in.force;
+
+    std::vector<std::string> known;
+    std::vector<Point> positions;
+    for (const auto & [topic, robot] : robots_) {
+      known.push_back(robot.id);
+      if (!robot.samples.empty()) {
+        positions.emplace_back(robot.samples.back().x, robot.samples.back().y);
+      }
+    }
+    std::vector<avoidance::Sample> samples;
+    if (!request.at_position) {
+      const auto [chosen, why] = bridge::choose_robot(request.robot_id, known);
+      if (!chosen) {
+        refuse(out, why);
+        return;
+      }
+      for (const auto & [topic, robot] : robots_) {
+        if (robot.id == *chosen) {
+          samples.assign(robot.samples.begin(), robot.samples.end());
+        }
+      }
+    }
+
+    // Each name is tried in turn: Gazebo refuses one it already holds, as
+    // after a restart of this node, and the next free number is used. Asking
+    // Gazebo for its scene first, to find the taken names, knocked a walking
+    // Go2 over in 4 of 5 spawns; without it, 1 in 6.
+    bridge::Placement placement;
+    std::string name;
+    bool spawned = false;
+    for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {
+      name = registry_.next_name([](const std::string &) {return false;});
+      placement = bridge::place(request, samples, world_, positions, registry_.shapes(), name);
+      if (!placement.shape) {
+        refuse(out, placement.reason);
+        return;
+      }
+      spawned = spawner_->spawn(*placement.shape, placement.height);
+    }
+    if (!spawned) {
+      refuse(out, "Gazebo refused the obstacle in world " + world_.name);
+      return;
+    }
+    registry_.add(*placement.shape);
+    out.success = true;
+    out.name = name;
+    out.x = placement.shape->x;
+    out.y = placement.shape->y;
+    out.message = "spawned " + name + " at (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
+    RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
+  }
+
+  void remove(const RemoveObstacle::Request & in, RemoveObstacle::Response & out)
+  {
+    const auto [names, why] = registry_.to_remove(in.name);
+    if (!why.empty()) {
+      out.success = false;
+      out.message = why;
+      return;
+    }
+    std::vector<std::string> failed;
+    for (const std::string & name : names) {
+      if (spawner_->remove(name)) {
+        registry_.forget(name);
+      } else {
+        failed.push_back(name);
+      }
+    }
+    out.success = failed.empty();
+    out.message = "removed " + std::to_string(names.size() - failed.size()) + " obstacle" +
+      (names.size() - failed.size() == 1 ? "" : "s");
+    for (const std::string & name : failed) {
+      out.message += "; Gazebo refused to remove " + name;
+    }
+    RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
+  }
+
+  void refuse(SpawnObstacle::Response & out, const std::string & why)
+  {
+    out.success = false;
+    out.message = why;
+    RCLCPP_WARN(get_logger(), "spawn refused: %s", why.c_str());
+  }
+
+  struct Robot
+  {
+    std::string id;
+    std::deque<avoidance::Sample> samples;
+    rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr subscription;
+  };
+
+  World world_;
+  std::unique_ptr<Spawner> spawner_;
+  bridge::Registry registry_;
+  std::map<std::string, Robot> robots_;
+  rclcpp::TimerBase::SharedPtr discovery_;
+  rclcpp::Service<SpawnObstacle>::SharedPtr spawn_service_;
+  rclcpp::Service<RemoveObstacle>::SharedPtr remove_service_;
+};
+}  // namespace go2_sim_tools
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  int code = 0;
+  try {
+    rclcpp::spin(std::make_shared<go2_sim_tools::ObstacleBridge>());
+  } catch (const std::exception & error) {
+    std::cerr << "obstacle_bridge: " << error.what() << std::endl;
+    code = 1;
+  }
+  rclcpp::shutdown();
+  return code;
+}

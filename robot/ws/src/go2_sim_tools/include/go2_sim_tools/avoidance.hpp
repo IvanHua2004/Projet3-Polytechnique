@@ -17,9 +17,9 @@
 #include <utility>
 #include <vector>
 
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace avoidance
 {
@@ -34,7 +34,7 @@ constexpr int DO_NOTHING = 0;
 constexpr int STOP = 1;
 constexpr int APPROACH = 3;
 
-using Shape = go2_nav::Shape;
+using Shape = go2_sim_tools::Shape;
 
 struct Sample
 {
@@ -123,4 +123,4 @@ bool seals_passage(
 std::string obstacle_sdf(const Shape & shape, double height);
 
 }  // namespace avoidance
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

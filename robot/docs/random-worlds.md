@@ -35,8 +35,8 @@ and refuses a bad point instead of letting Nav2 answer `208` with no reason:
 
 ```bash
 W=/home/ws/worlds_generated/generated.sdf
-ros2 run go2_nav go_to --world $W --suggest      # reachable points
-ros2 run go2_nav go_to --world $W --x -3.1 --y 0.5
+ros2 run go2_sim_tools go_to --world $W --suggest      # reachable points
+ros2 run go2_sim_tools go_to --world $W --x -3.1 --y 0.5
 ```
 
 ```
@@ -63,7 +63,7 @@ The same works on `arena.sdf`, and RViz's *2D Goal Pose* button and a raw
 `nav.launch.py` pins `randomize` off. It loads `arena.yaml`, a map of
 `arena.sdf`, so a random world would leave AMCL matching against somewhere else
 with nothing in the logs to say so. To navigate a random world with a saved map,
-tour it with `ros2 run go2_nav map_world` first; to navigate one right now, use
+tour it with `ros2 run go2_sim_tools map_world` first; to navigate one right now, use
 `slam.launch.py` as above.
 
 **Several robots.** `exploration.launch.py` passes every spawn point to the

@@ -4,9 +4,9 @@
 #include <string>
 #include <vector>
 
-#include "go2_nav/command_line.hpp"
+#include "go2_sim_tools/command_line.hpp"
 
-using go2_nav::CommandLine;
+using go2_sim_tools::CommandLine;
 
 namespace
 {
@@ -30,7 +30,7 @@ TEST(CommandLine, fallbacks_hold_until_a_flag_is_given)
   EXPECT_FALSE(cli.has("x"));
   EXPECT_FALSE(cli.has("world"));
   EXPECT_FALSE(cli.on("suggest"));
-  EXPECT_EQ(cli.point("from"), (go2_nav::Point{0.0, 0.0}));
+  EXPECT_EQ(cli.point("from"), (go2_sim_tools::Point{0.0, 0.0}));
   EXPECT_EQ(cli.numbers("lead"), std::vector<double>{1.5});
   EXPECT_EQ(cli.integer("repeat"), 1);
 }
@@ -40,7 +40,7 @@ TEST(CommandLine, a_negative_number_is_a_value_not_a_flag)
   CommandLine cli = tool();
   ASSERT_TRUE(cli.parse({"--x", "-3.1", "--from", "-1,2.5"}));
   EXPECT_DOUBLE_EQ(cli.number("x"), -3.1);
-  EXPECT_EQ(cli.point("from"), (go2_nav::Point{-1.0, 2.5}));
+  EXPECT_EQ(cli.point("from"), (go2_sim_tools::Point{-1.0, 2.5}));
 }
 
 TEST(CommandLine, a_list_runs_until_the_next_flag)
@@ -82,7 +82,7 @@ TEST(CommandLine, a_point_needs_two_numbers)
   EXPECT_FALSE(CommandLine::parse_point("1").has_value());
   EXPECT_FALSE(CommandLine::parse_point("1,").has_value());
   EXPECT_FALSE(CommandLine::parse_point("a,b").has_value());
-  EXPECT_EQ(*CommandLine::parse_point("1,-2"), (go2_nav::Point{1.0, -2.0}));
+  EXPECT_EQ(*CommandLine::parse_point("1,-2"), (go2_sim_tools::Point{1.0, -2.0}));
 }
 
 TEST(CommandLine, a_text_list_keeps_every_word)
@@ -102,7 +102,7 @@ TEST(CommandLine, a_point_list_keeps_every_point_negatives_included)
   CommandLine cli("tool", "A tool.");
   cli.add("at", CommandLine::Kind::POINT, "drop points", {}, true);
   ASSERT_TRUE(cli.parse({"--at", "1,2", "-3.5,0.25"}));
-  EXPECT_EQ(cli.points("at"), (std::vector<go2_nav::Point>{{1.0, 2.0}, {-3.5, 0.25}}));
+  EXPECT_EQ(cli.points("at"), (std::vector<go2_sim_tools::Point>{{1.0, 2.0}, {-3.5, 0.25}}));
   CommandLine bad("tool", "A tool.");
   bad.add("at", CommandLine::Kind::POINT, "drop points", {}, true);
   EXPECT_FALSE(bad.parse({"--at", "1,2", "3"}));

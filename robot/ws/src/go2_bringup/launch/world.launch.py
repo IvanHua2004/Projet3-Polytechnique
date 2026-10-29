@@ -66,7 +66,17 @@ def launch_setup(context, *args, **kwargs):
         arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
     )
 
-    return [gz_sim, clock_bridge]
+    # /spawn_obstacle and /remove_obstacle for this world (R.F.18). The world
+    # file gives its Gazebo name and the walls the placement rules keep off.
+    obstacle_bridge = Node(
+        package="go2_sim_tools",
+        executable="obstacle_bridge",
+        name="obstacle_bridge",
+        output="screen",
+        parameters=[{"world_file": world, "use_sim_time": True}],
+    )
+
+    return [gz_sim, clock_bridge, obstacle_bridge]
 
 
 def generate_launch_description():

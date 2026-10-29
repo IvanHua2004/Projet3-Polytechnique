@@ -2,7 +2,7 @@
 //
 // A Nav2 action client that gives up when the robot goes down.
 //
-// Shared by go2_nav's hand-run tools. It spins itself, one step at a time, so a
+// Shared by go2_sim_tools' hand-run tools. It spins itself, one step at a time, so a
 // tool can be written as a plain sequence of goals with every callback running
 // on the same thread as that sequence, and nothing needing a lock.
 #pragma once
@@ -17,9 +17,9 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 class Navigator : public rclcpp::Node
 {
@@ -70,4 +70,4 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   std::optional<nav_msgs::msg::Odometry> odom_;
 };
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

@@ -19,6 +19,7 @@ robot/
     │   ├── go2_bringup/         top level launch files: world, robot, sim,
     │   │                        slam, nav, exploration
     │   ├── go2_nav/             Nav2 and slam_toolbox configuration, maps
+    │   ├── go2_sim_tools/       simulation-only test tools, obstacle bridge
     │   ├── go2_msgs/            robot state message and mission services
     │   ├── go2_controller/      starts and stops algorithms for the website
     │   ├── go2_self_exploration/ frontier exploration, a mission algorithm
@@ -41,7 +42,8 @@ services and actions, never by including each other's headers.
 |---|---|---|
 | `unitree_go2_ros2` | robot description, CHAMP gait controller, Gazebo bringup | vendored, read only |
 | `go2_bringup` | top level launch files, the single entry point | launch files |
-| `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps, the scan filter, test tools | YAML, C++ |
+| `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps, the scan filter | YAML, C++ |
+| `go2_sim_tools` | simulation-only test tools, and the `/spawn_obstacle` bridge | C++ |
 | `go2_msgs` | `RobotState` message and mission control services | interfaces |
 | `go2_controller` | starts and stops algorithms for the website, over rosbridge | C++ |
 | `go2_self_exploration` | frontier exploration, launched by `go2_controller` | C++ |
@@ -76,12 +78,14 @@ ros2 pkg list | grep go2
 Always `ament_cmake`, never `ament_python`. We are a C++ project. Launch files
 are still Python, which is normal and does not make the package a Python one.
 
-Mission code is C++, and so are the test tools in `go2_nav` (`go_to`,
-`map_world`, `compare_maps`, `obstacle_trial`, `obstacle_drop`; see the
-[README](../README.md#test-tools)). They share `Navigator` (the Nav2 action
-client), `Floor` (the world file) and `CommandLine` (the flags). They read a
-world file, so none runs on the physical robot. `robot_scan_filter` is mission
-code, started by `slam.launch.py` in multi-robot runs.
+Mission code is C++, and so are the simulation tools in `go2_sim_tools`
+(`go_to`, `map_world`, `compare_maps`, `obstacle_trial`, `obstacle_drop`,
+`obstacle_bridge`; see the [README](../README.md#test-tools)). They share
+`Navigator` (the Nav2 action client), `Floor` (the world file) and
+`CommandLine` (the flags). They need Gazebo or a world file, so none runs on
+the physical robot, and `go2_nav` stays free of Gazebo dependencies.
+`robot_scan_filter`, in `go2_nav`, is mission code, started by
+`slam.launch.py` in multi-robot runs.
 
 Python is only for what never talks to ROS, like `generate_world.py`, and for
 launch files.
@@ -312,6 +316,7 @@ What each package actually wires up today:
 | `go2_bringup` | yes | yes | no C++ | none |
 | `go2_msgs` | yes | yes | no C++ | none |
 | `go2_nav` | yes | yes | yes | gtest, and pytest for `slam.launch.py` |
+| `go2_sim_tools` | no Python | yes | yes | gtest |
 | `go2_sim_world` | yes | yes | no C++ | pytest |
 | `go2_self_exploration` | **no**, despite its launch file | yes | yes | gtest |
 | `go2_controller` | no Python | yes | **no**, despite being C++ | none |
@@ -348,12 +353,13 @@ Nothing else is suppressed. When the linter fails, it has found something.
 | Package | Test | Covers |
 |---|---|---|
 | `go2_self_exploration` | `test/test_frontier_explorer.cpp`, gtest | the `FrontierExplorer` class |
-| `go2_nav` | `test/test_world_geometry.cpp`, gtest | `Floor`, the SDF reading and reachability behind `go_to` and `map_world` |
-| `go2_nav` | `test/test_avoidance.cpp`, gtest | obstacle placement and dodge scoring; the generator's obstacles pass the same placement rules |
-| `go2_nav` | `test/test_map_compare.cpp`, gtest | `compare_maps`' map placement and scores |
-| `go2_nav` | `test/test_trial_files.cpp`, gtest | where the tools write their files |
+| `go2_sim_tools` | `test/test_world_geometry.cpp`, gtest | `Floor`, the SDF reading and reachability behind `go_to` and `map_world` |
+| `go2_sim_tools` | `test/test_avoidance.cpp`, gtest | obstacle placement and dodge scoring; the generator's obstacles pass the same placement rules |
+| `go2_sim_tools` | `test/test_map_compare.cpp`, gtest | `compare_maps`' map placement and scores |
+| `go2_sim_tools` | `test/test_trial_files.cpp`, gtest | where the tools write their files |
+| `go2_sim_tools` | `test/test_obstacle_request.cpp`, gtest | where `/spawn_obstacle` puts an obstacle, its refusals, names and removal |
 | `go2_nav` | `test/test_scan_filter.cpp`, gtest | the scan split around other robots in `robot_scan_filter` |
-| `go2_nav` | `test/test_command_line.cpp`, gtest | the tools' flags |
+| `go2_sim_tools` | `test/test_command_line.cpp`, gtest | the tools' flags |
 | `go2_nav` | `test/test_slam_parameter_rewrite.py`, pytest | every sensor topic `slam.launch.py` hands a namespaced Nav2 resolves under that robot |
 | `go2_sim_world` | `test/test_generate_world.py`, pytest | the random world generator's guarantees |
 

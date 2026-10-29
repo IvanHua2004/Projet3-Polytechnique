@@ -196,7 +196,7 @@ from the dashboard, and reports for each one the closest pass, the longest
 stop, collision-monitor time and falls. Start it once the missions run:
 
 ```bash
-ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
+ros2 run go2_sim_tools obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
   --robots go2_1 go2_2 --every 40 --count 6
 ```
 
@@ -310,8 +310,10 @@ the same cell, in RViz or from a script:
 
 ## Obstacles that appear during a mission
 
-R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. The
-mission layer is not told; the robot sees them through its lidar:
+R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
+simulation, `/spawn_obstacle` adds them
+([README](../README.md#adding-obstacles-during-a-mission)). The mission layer
+is not told; the robot sees them through its lidar:
 
 ```
 /scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:
@@ -324,7 +326,7 @@ The mission stays `EXPLORING`. If the obstacle blocks the goal, Nav2 fails it
 and the explorer sets that frontier aside.
 
 Three settings in `nav2_params.yaml` make the robot swing round an obstacle
-instead of stopping and then turning ([why](#settings-that-navigation-depends-on-and-why)):
+instead of stopping and then turning; their comments there say why:
 
 - **`inflation_radius: 1.0`** in both costmaps, was 0.55: MPPI gets a cost
   slope to steer by from about 1 m out.
@@ -347,10 +349,10 @@ in its map.
 ```bash
 ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml rviz:=false
 A=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
-ros2 run go2_nav obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
-ros2 run go2_nav obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
+ros2 run go2_sim_tools obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
+ros2 run go2_sim_tools obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
   --offset -0.3 0.3 --shape box cylinder
-ros2 run go2_nav obstacle_trial --world $A --random-route --repeat 4
+ros2 run go2_sim_tools obstacle_trial --world $A --random-route --repeat 4
 ```
 
 Lists run as every combination; `--random` draws within their ranges, and

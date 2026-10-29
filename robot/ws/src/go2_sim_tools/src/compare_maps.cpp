@@ -3,7 +3,7 @@
 // Compare the maps frontier exploration built with the reference map_world
 // made of the same world.
 //
-//   ros2 run go2_nav compare_maps --reference world_20261023_101500.yaml \
+//   ros2 run go2_sim_tools compare_maps --reference world_20261023_101500.yaml \
 //     --robots go2_1 go2_2 --image explored.ppm
 //
 // A bare map name is looked up in /home/ws/trials/maps, where map_world saves.
@@ -43,12 +43,12 @@
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-#include "go2_nav/command_line.hpp"
-#include "go2_nav/map_compare.hpp"
-#include "go2_nav/trial_files.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/command_line.hpp"
+#include "go2_sim_tools/map_compare.hpp"
+#include "go2_sim_tools/trial_files.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -261,11 +261,11 @@ int run(const CommandLine & cli)
   return 0;
 }
 }  // namespace
-}  // namespace go2_nav
+}  // namespace go2_sim_tools
 
 int main(int argc, char ** argv)
 {
-  using go2_nav::CommandLine;
+  using go2_sim_tools::CommandLine;
   std::vector<std::string> args;
   try {
     args = rclcpp::init_and_remove_ros_arguments(argc, argv);
@@ -284,7 +284,7 @@ int main(int argc, char ** argv)
   cli.add(
     "reference", CommandLine::Kind::TEXT,
     "the .yaml map_world saved for this world; a bare name is looked up in " +
-    std::string(go2_nav::MAPS_DIR) + ". Required.");
+    std::string(go2_sim_tools::MAPS_DIR) + ". Required.");
   cli.add(
     "robots", CommandLine::Kind::TEXT,
     "namespaces of the exploring robots whose live maps to read, as in go2_1 go2_2. None: "
@@ -305,11 +305,11 @@ int main(int argc, char ** argv)
   cli.add(
     "csv", CommandLine::Kind::TEXT,
     "append the results to this file; a relative path is inside " +
-    std::string(go2_nav::CSV_DIR) + ". Default: compare_maps_<time>.csv there");
+    std::string(go2_sim_tools::CSV_DIR) + ". Default: compare_maps_<time>.csv there");
   cli.add(
     "image", CommandLine::Kind::TEXT,
     "also draw the differences into this .ppm picture; a relative path is inside " +
-    std::string(go2_nav::IMAGES_DIR));
+    std::string(go2_sim_tools::IMAGES_DIR));
 
   int code = 2;
   if (!cli.parse({args.begin() + 1, args.end()})) {
@@ -320,7 +320,7 @@ int main(int argc, char ** argv)
     std::cerr << "compare_maps: error: --tolerance cannot be negative, and --wait must be "
       "positive" << std::endl;
   } else {
-    code = go2_nav::run(cli);
+    code = go2_sim_tools::run(cli);
   }
   rclcpp::shutdown();
   return code;

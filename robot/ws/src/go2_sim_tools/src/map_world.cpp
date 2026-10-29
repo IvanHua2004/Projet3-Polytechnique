@@ -2,8 +2,8 @@
 //
 // Tour a world with Nav2 goals and save the map that comes out.
 //
-//   ros2 run go2_nav map_world --world W
-//   ros2 run go2_nav map_world --world W --output /home/ws/src/go2_nav/maps/name
+//   ros2 run go2_sim_tools map_world --world W
+//   ros2 run go2_sim_tools map_world --world W --output /home/ws/src/go2_nav/maps/name
 //
 // The map goes to /home/ws/trials/maps/<world>_<time>.pgm and .yaml, or to
 // --output: a relative name lands in that same git-ignored folder. It is the
@@ -29,16 +29,16 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-#include "go2_nav/command_line.hpp"
-#include "go2_nav/navigator.hpp"
-#include "go2_nav/trial_files.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/command_line.hpp"
+#include "go2_sim_tools/navigator.hpp"
+#include "go2_sim_tools/trial_files.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
 extern char ** environ;
 
 namespace
 {
-using go2_nav::CommandLine;
+using go2_sim_tools::CommandLine;
 
 int run_command(const std::vector<std::string> & command)
 {
@@ -65,7 +65,7 @@ void stamp(const std::string & map_yaml, const std::string & world)
   body << std::ifstream(map_yaml).rdbuf();
   std::ofstream out(map_yaml, std::ios::trunc);
   out << "# world: " << std::filesystem::absolute(world).string() << "\n" <<
-    "# Written by ros2 run go2_nav map_world. nav.launch.py\n" <<
+    "# Written by ros2 run go2_sim_tools map_world. nav.launch.py\n" <<
     "# refuses to start if the world it is given disagrees.\n" <<
     body.str();
 }
@@ -83,17 +83,17 @@ int run(const CommandLine & cli)
   const std::string world = cli.text("world");
   std::string output;
   try {
-    output = go2_nav::trial_file(
+    output = go2_sim_tools::trial_file(
       cli.has("output") ? cli.text("output") :
-      go2_nav::default_trial_name(std::filesystem::path(world).stem().string(), ""),
-      go2_nav::MAPS_DIR);
+      go2_sim_tools::default_trial_name(std::filesystem::path(world).stem().string(), ""),
+      go2_sim_tools::MAPS_DIR);
   } catch (const std::filesystem::filesystem_error & error) {
     std::cerr << "map_world: cannot create the folder for the map: " << error.what() << std::endl;
     return 1;
   }
-  std::vector<go2_nav::Point> points;
+  std::vector<go2_sim_tools::Point> points;
   try {
-    points = go2_nav::Floor(world).waypoints();
+    points = go2_sim_tools::Floor(world).waypoints();
   } catch (const std::exception & error) {
     std::cerr << "map_world: cannot read the world " << world << ": " << error.what() << std::endl;
     return 1;
@@ -107,7 +107,7 @@ int run(const CommandLine & cli)
 
   std::size_t reached = 0;
   {
-    auto node = std::make_shared<go2_nav::Navigator>("map_world");
+    auto node = std::make_shared<go2_sim_tools::Navigator>("map_world");
     if (!node->wait_until_settled()) {
       std::cerr << "map_world: the robot never settled; is the simulation running?" << std::endl;
       return 1;
@@ -157,7 +157,7 @@ int main(int argc, char ** argv)
   cli.add(
     "output", CommandLine::Kind::TEXT,
     "map path without .pgm or .yaml; a relative one is inside " +
-    std::string(go2_nav::MAPS_DIR) + ". Default: <world>_<time> there");
+    std::string(go2_sim_tools::MAPS_DIR) + ". Default: <world>_<time> there");
   cli.add(
     "goal-timeout", CommandLine::Kind::NUMBER, "seconds to allow per waypoint", {"120"});
 

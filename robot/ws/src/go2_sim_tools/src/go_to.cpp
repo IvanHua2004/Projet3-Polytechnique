@@ -2,9 +2,9 @@
 //
 // Send the robot to one point, checking first that it can get there.
 //
-//   ros2 run go2_nav go_to --world W --suggest       reachable points in W
-//   ros2 run go2_nav go_to --world W --x -3.1 --y 0.5
-//   ros2 run go2_nav go_to --x 2.0 --y 1.0           unchecked, as on the robot
+//   ros2 run go2_sim_tools go_to --world W --suggest       reachable points in W
+//   ros2 run go2_sim_tools go_to --world W --x -3.1 --y 0.5
+//   ros2 run go2_sim_tools go_to --x 2.0 --y 1.0           unchecked, as on the robot
 //
 // With --world it refuses a goal inside an obstacle, or walled off from the
 // robot, and says why, instead of letting Nav2 answer 208 with no reason. It
@@ -20,16 +20,16 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-#include "go2_nav/command_line.hpp"
-#include "go2_nav/navigator.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/command_line.hpp"
+#include "go2_sim_tools/navigator.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
 namespace
 {
-using go2_nav::CommandLine;
-using go2_nav::fixed;
+using go2_sim_tools::CommandLine;
+using go2_sim_tools::fixed;
 
-int suggest(go2_nav::Floor & floor, go2_nav::Point origin)
+int suggest(go2_sim_tools::Floor & floor, go2_sim_tools::Point origin)
 {
   const auto points = floor.waypoints(origin);
   if (points.empty()) {
@@ -46,7 +46,7 @@ int suggest(go2_nav::Floor & floor, go2_nav::Point origin)
 
 int run(const CommandLine & cli)
 {
-  std::optional<go2_nav::Floor> floor;
+  std::optional<go2_sim_tools::Floor> floor;
   if (cli.has("world")) {
     try {
       floor.emplace(cli.text("world"));
@@ -72,7 +72,7 @@ int run(const CommandLine & cli)
   const double x = cli.number("x");
   const double y = cli.number("y");
 
-  auto node = std::make_shared<go2_nav::Navigator>("go_to");
+  auto node = std::make_shared<go2_sim_tools::Navigator>("go_to");
   if (!node->wait_until_settled()) {
     std::cerr << "go_to: the robot never settled; is the simulation running?" << std::endl;
     return 1;

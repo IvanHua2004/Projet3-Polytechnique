@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/avoidance.hpp"
+#include "go2_sim_tools/avoidance.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace avoidance
 {
@@ -329,4 +329,4 @@ std::string obstacle_sdf(const Shape & shape, double height)
 }
 
 }  // namespace avoidance
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

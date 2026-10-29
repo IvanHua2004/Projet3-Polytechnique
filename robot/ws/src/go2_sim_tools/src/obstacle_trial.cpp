@@ -2,11 +2,11 @@
 //
 // Drive at a goal, drop an obstacle in the robot's path, and score the dodge.
 //
-//   ros2 run go2_nav obstacle_trial --world W --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
-//   ros2 run go2_nav obstacle_trial --world W --random --repeat 10 --lead 1.0 2.0 \
+//   ros2 run go2_sim_tools obstacle_trial --world W --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
+//   ros2 run go2_sim_tools obstacle_trial --world W --random --repeat 10 --lead 1.0 2.0 \
 //     --offset -0.3 0.3 --trigger 0.5 2.0 --shape box cylinder --random-goal
-//   ros2 run go2_nav obstacle_trial --world W --at 2.5,0.2 3.0,-0.4 --lead 1.2
-//   ros2 run go2_nav obstacle_trial --world W --random-route --repeat 8 --lead 1.0 2.0
+//   ros2 run go2_sim_tools obstacle_trial --world W --at 2.5,0.2 3.0,-0.4 --lead 1.2
+//   ros2 run go2_sim_tools obstacle_trial --world W --random-route --repeat 8 --lead 1.0 2.0
 //
 // Simulation only: the obstacle is spawned through Gazebo and the dodge is
 // scored against ground truth.
@@ -37,14 +37,14 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-#include "go2_nav/avoidance.hpp"
-#include "go2_nav/command_line.hpp"
-#include "go2_nav/navigator.hpp"
-#include "go2_nav/spawner.hpp"
-#include "go2_nav/trial_files.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/avoidance.hpp"
+#include "go2_sim_tools/command_line.hpp"
+#include "go2_sim_tools/navigator.hpp"
+#include "go2_sim_tools/spawner.hpp"
+#include "go2_sim_tools/trial_files.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -731,11 +731,11 @@ int run(const CommandLine & cli)
   }
 }
 }  // namespace
-}  // namespace go2_nav
+}  // namespace go2_sim_tools
 
 int main(int argc, char ** argv)
 {
-  using go2_nav::CommandLine;
+  using go2_sim_tools::CommandLine;
   std::vector<std::string> args;
   try {
     args = rclcpp::init_and_remove_ros_arguments(argc, argv);
@@ -804,15 +804,15 @@ int main(int argc, char ** argv)
   cli.add("timeout", CommandLine::Kind::NUMBER, "seconds allowed per leg", {"180"});
   cli.add(
     "csv", CommandLine::Kind::TEXT,
-    "results file; a relative one goes in " + std::string(go2_nav::CSV_DIR) +
+    "results file; a relative one goes in " + std::string(go2_sim_tools::CSV_DIR) +
     ". Default: obstacle_trial_<time>.csv there");
   cli.add(
     "trajectory-csv", CommandLine::Kind::TEXT,
     "also keep every ground-truth sample, in this file, relative ones in " +
-    std::string(go2_nav::CSV_DIR));
+    std::string(go2_sim_tools::CSV_DIR));
 
   const int code = cli.parse({args.begin() + 1, args.end()}) ?
-    go2_nav::run(cli) : cli.exit_code();
+    go2_sim_tools::run(cli) : cli.exit_code();
   rclcpp::shutdown();
   return code;
 }

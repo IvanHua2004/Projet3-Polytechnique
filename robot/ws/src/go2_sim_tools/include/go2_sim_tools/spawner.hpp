@@ -8,9 +8,9 @@
 
 #include <gz/transport/Node.hh>
 
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 class Spawner
 {
@@ -25,4 +25,4 @@ private:
   gz::transport::Node node_;
   std::string world_;
 };
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

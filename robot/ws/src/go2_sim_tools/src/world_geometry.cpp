@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
 #include <tinyxml2.h>
 
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -351,4 +351,4 @@ std::string fixed(double value, int digits)
   out << std::fixed << std::setprecision(digits) << value;
   return out.str();
 }
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

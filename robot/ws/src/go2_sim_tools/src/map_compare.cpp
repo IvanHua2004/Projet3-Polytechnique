@@ -1,12 +1,12 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/map_compare.hpp"
+#include "go2_sim_tools/map_compare.hpp"
 
 #include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace maps
 {
@@ -166,4 +166,4 @@ std::string picture(const Grid & reference, const std::vector<Placed> & maps, do
   return image;
 }
 }  // namespace maps
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

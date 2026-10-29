@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 constexpr double GRID_RESOLUTION = 0.05;
 constexpr double ROBOT_RADIUS = 0.35;
@@ -111,4 +111,4 @@ private:
 };
 
 std::string fixed(double value, int digits);
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

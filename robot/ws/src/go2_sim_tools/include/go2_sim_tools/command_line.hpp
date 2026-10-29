@@ -1,6 +1,6 @@
 // Copyright 2026 INF3995-102
 //
-// The flags of go2_nav's hand-run tools: go_to, map_world and obstacle_trial.
+// The flags of go2_sim_tools' hand-run tools: go_to, map_world and obstacle_trial.
 //
 // They are run from a terminal, so they take --name value flags the way their
 // Python predecessors did, rather than ROS parameters. ROS's own arguments
@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 class CommandLine
 {
@@ -64,4 +64,4 @@ private:
   std::map<std::string, std::vector<std::string>> given_;
   int exit_code_{0};
 };
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

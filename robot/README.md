@@ -337,14 +337,43 @@ its legs and drifts slowly, which reads as nothing moving.
 
 ## Test tools
 
-Simulation only. Run them in a second terminal while a launch is up;
-`--help` lists the flags. A "list" flag takes several values. To send `go_to`
+Simulation only, in `go2_sim_tools`. Run them in a second terminal while a
+launch is up; `--help` lists the flags. A "list" flag takes several values. To send `go_to`
 to one robot of several, add `--ros-args -r __ns:=/go2_1`; the goal is then in
 that robot's map frame, which starts at its spawn.
 
 Their files go to `robot/ws/trials/` (`/home/ws/trials` in the container),
 which git ignores: `csv/`, `maps/` and `images/`. A relative name lands in
 the matching folder, an absolute path is used as given.
+
+### Adding obstacles during a mission
+
+Every simulation launch starts `obstacle_bridge`, which adds obstacles to the
+running world (R.F.18), from a terminal or, through rosbridge, the station:
+
+```bash
+S="ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle"
+$S "{}"                                    # box 1.75 m ahead of the only robot
+$S "{robot_id: go2_2, shape: cylinder}"    # in front of go2_2
+$S "{at_position: true, x: 2.0, y: 1.0}"   # at a world point
+R="ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle"
+$R "{name: obstacle_1}"                    # one obstacle
+$R "{}"                                    # every obstacle the bridge added
+```
+
+| `SpawnObstacle` field | Default | Meaning |
+|---|---|---|
+| `robot_id` | the only robot | drop in front of this robot |
+| `at_position`, `x`, `y` | `false` | drop at this world point instead |
+| `shape` | `box` | `box` or `cylinder` |
+| `size` | `0.5` | side or diameter |
+| `height` | `1.0` | below 0.30 m the scan misses it |
+| `lead` | `1.5` | metres to the obstacle's near face, 0.9 minimum |
+| `offset` | `0.0` | sideways shift, positive to the left |
+| `force` | `false` | skip the placement rules below |
+
+The reply gives `success`, a `message` with the reason when refused, the
+`name`, and the `x`, `y` where it went.
 
 ### `map_world` vs frontier exploration
 
@@ -362,13 +391,13 @@ one robot, the same seed gives the same world:
 # 1. Reference map of a new random world
 ros2 launch go2_bringup slam.launch.py rviz:=false
 grep -m1 seed /home/ws/worlds_generated/generated.sdf     # say 206788418
-ros2 run go2_nav map_world --world /home/ws/worlds_generated/generated.sdf --output reference
+ros2 run go2_sim_tools map_world --world /home/ws/worlds_generated/generated.sdf --output reference
 # 2. Stop it, then explore the same world: one robot, same seed
 ros2 launch go2_bringup exploration.launch.py num_robots:=1 seed:=206788418
 ros2 service call /go2_1/exploration/start go2_msgs/srv/StartExploration "{robot_id: go2_1}"
 ros2 topic echo /go2_1/exploration_status --field status  # 1 running, 2 done, 3 failed
 # 3. Compare, during or after
-ros2 run go2_nav compare_maps --reference reference.yaml --robots go2_1 --image explored.ppm
+ros2 run go2_sim_tools compare_maps --reference reference.yaml --robots go2_1 --image explored.ppm
 ```
 
 With two robots, the second spawn changes the layout, so generate one file and
@@ -378,7 +407,7 @@ give it to both launches:
 W=/home/ws/trials/worlds/world.sdf
 ros2 run go2_sim_world generate_world.py --spawn 0,0 --spawn 2.5,0 --output $W
 # slam.launch.py world:=$W and map_world as above, then exploration.launch.py world:=$W
-ros2 run go2_nav compare_maps --reference reference.yaml --robots go2_1 go2_2
+ros2 run go2_sim_tools compare_maps --reference reference.yaml --robots go2_1 go2_2
 ```
 
 It prints the share of the reference's floor explored, of its walls found, and
@@ -475,10 +504,12 @@ else, the explorer for instance.
 | `--remove` | | remove each obstacle after its watch |
 | `--csv` | `obstacle_drop_<time>.csv` | results file |
 
-Both drop only where the world generator could place an obstacle: against a
-wall at most, 1.2 m from other obstacles, 0.9 m from robots, never sealing a
-passage. Results: [navigation.md](docs/navigation.md#obstacles-that-appear-during-a-mission).
-`robot_scan_filter` is not run by hand; `slam.launch.py` starts it.
+The bridge and both tools drop only where the world generator could place
+an obstacle: against a wall at most, 1.2 m from other obstacles, 0.9 m from
+robots, never sealing a passage. Results:
+[navigation.md](docs/navigation.md#obstacles-that-appear-during-a-mission).
+`robot_scan_filter`, in `go2_nav`, is not run by hand; `slam.launch.py` starts
+it.
 
 ## How the pieces fit together
 

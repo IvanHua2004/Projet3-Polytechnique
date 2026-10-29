@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace maps
 {
@@ -67,4 +67,4 @@ Comparison compare(const Grid & reference, const std::vector<Placed> & maps, dou
 
 std::string picture(const Grid & reference, const std::vector<Placed> & maps, double tolerance);
 }  // namespace maps
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

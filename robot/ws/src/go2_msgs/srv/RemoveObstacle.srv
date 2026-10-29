@@ -1,0 +1,6 @@
+# RemoveObstacle.srv: take out an obstacle SpawnObstacle added.
+# The name SpawnObstacle returned. Empty removes every obstacle it added.
+string name
+---
+bool success
+string message

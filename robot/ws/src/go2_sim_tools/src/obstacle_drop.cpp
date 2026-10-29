@@ -3,9 +3,9 @@
 // Drop obstacles in front of robots that are already on their way somewhere,
 // exploring for instance, and report how each one was handled.
 //
-//   ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
+//   ros2 run go2_sim_tools obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
 //     --robots go2_1 go2_2 --every 40 --count 6
-//   ros2 run go2_nav obstacle_drop --world W --robots go2_1 go2_2 --lead 1.0 2.0 \
+//   ros2 run go2_sim_tools obstacle_drop --world W --robots go2_1 go2_2 --lead 1.0 2.0 \
 //     --offset -0.3 0.3 --shape box cylinder --size 0.3 0.7 --seed 7
 //
 // --lead, --offset and --size take a range: every drop draws between the
@@ -38,14 +38,14 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 
-#include "go2_nav/avoidance.hpp"
-#include "go2_nav/command_line.hpp"
-#include "go2_nav/navigator.hpp"
-#include "go2_nav/spawner.hpp"
-#include "go2_nav/trial_files.hpp"
-#include "go2_nav/world_geometry.hpp"
+#include "go2_sim_tools/avoidance.hpp"
+#include "go2_sim_tools/command_line.hpp"
+#include "go2_sim_tools/navigator.hpp"
+#include "go2_sim_tools/spawner.hpp"
+#include "go2_sim_tools/trial_files.hpp"
+#include "go2_sim_tools/world_geometry.hpp"
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -329,11 +329,11 @@ private:
   unsigned int seed_;
   std::mt19937 generator_;
 };
-}  // namespace go2_nav
+}  // namespace go2_sim_tools
 
 int main(int argc, char ** argv)
 {
-  using go2_nav::CommandLine;
+  using go2_sim_tools::CommandLine;
   std::vector<std::string> args;
   try {
     args = rclcpp::init_and_remove_ros_arguments(argc, argv);
@@ -386,7 +386,7 @@ int main(int argc, char ** argv)
   cli.add(
     "csv", CommandLine::Kind::TEXT,
     "append one row per drop to this file; a relative path is inside " +
-    std::string(go2_nav::CSV_DIR) + ", which git ignores. Default: obstacle_drop_<time>.csv "
+    std::string(go2_sim_tools::CSV_DIR) + ", which git ignores. Default: obstacle_drop_<time>.csv "
     "there");
 
   int code = 2;
@@ -398,7 +398,7 @@ int main(int argc, char ** argv)
   const auto shapes = parsed ? cli.texts("shape") : std::vector<std::string>{};
   const bool sensible = parsed && cli.integer("count") >= 1 && cli.number("every") > 0 &&
     cli.number("watch") > 0 && cli.number("duration") > 0 && smallest("size") > 0 &&
-    cli.number("height") > 0 && smallest("lead") >= go2_nav::avoidance::KEEP_AWAY &&
+    cli.number("height") > 0 && smallest("lead") >= go2_sim_tools::avoidance::KEEP_AWAY &&
     std::all_of(
     shapes.begin(), shapes.end(),
     [](const std::string & shape) {return shape == "box" || shape == "cylinder";});
@@ -409,21 +409,22 @@ int main(int argc, char ** argv)
   } else if (!sensible) {
     std::cerr << "obstacle_drop: error: --count, --every, --watch, --duration, --size and "
       "--height must be positive, --lead at least " <<
-      go2_nav::fixed(go2_nav::avoidance::KEEP_AWAY, 1) << " m, and --shape box or cylinder" <<
+      go2_sim_tools::fixed(go2_sim_tools::avoidance::KEEP_AWAY,
+      1) << " m, and --shape box or cylinder" <<
       std::endl;
   } else {
-    std::optional<go2_nav::World> world;
+    std::optional<go2_sim_tools::World> world;
     std::string csv;
     try {
-      world = go2_nav::read_world(cli.text("world"));
+      world = go2_sim_tools::read_world(cli.text("world"));
     } catch (const std::exception & error) {
       std::cerr << "obstacle_drop: cannot read the world " << cli.text("world") << ": " <<
         error.what() << std::endl;
       code = 1;
     }
     try {
-      csv = go2_nav::trial_file(
-        cli.has("csv") ? cli.text("csv") : go2_nav::default_trial_name("obstacle_drop"));
+      csv = go2_sim_tools::trial_file(
+        cli.has("csv") ? cli.text("csv") : go2_sim_tools::default_trial_name("obstacle_drop"));
     } catch (const std::filesystem::filesystem_error & error) {
       std::cerr << "obstacle_drop: cannot create the folder for the CSV: " << error.what() <<
         std::endl;
@@ -432,7 +433,8 @@ int main(int argc, char ** argv)
     if (world && !csv.empty()) {
       const unsigned int seed = cli.has("seed") ?
         static_cast<unsigned int>(cli.integer("seed")) : std::random_device{}();
-      code = std::make_shared<go2_nav::ObstacleDrop>(cli, std::move(*world), csv, seed)->run();
+      code = std::make_shared<go2_sim_tools::ObstacleDrop>(cli, std::move(*world), csv,
+        seed)->run();
     }
   }
   rclcpp::shutdown();

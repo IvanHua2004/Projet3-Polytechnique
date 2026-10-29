@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/command_line.hpp"
+#include "go2_sim_tools/command_line.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 namespace
 {
@@ -219,4 +219,4 @@ std::string CommandLine::help() const
   }
   return text;
 }
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

@@ -1,11 +1,11 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/trial_files.hpp"
+#include "go2_sim_tools/trial_files.hpp"
 
 #include <ctime>
 #include <filesystem>
 #include <string>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 std::string trial_file(const std::string & path, const std::string & base)
 {
@@ -38,4 +38,4 @@ std::string default_trial_name(const std::string & name, const std::string & ext
   std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
   return name + "_" + stamp + extension;
 }
-}  // namespace go2_nav
+}  // namespace go2_sim_tools

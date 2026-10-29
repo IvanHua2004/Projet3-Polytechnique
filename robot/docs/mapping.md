@@ -142,9 +142,8 @@ have to do any of this to try navigation. Redo it when the world changes.
 
 AMCL is seeded at the spawn pose by `set_initial_pose` in `nav2_params.yaml`, so
 you can send a goal straight away. Use RViz's "2D Pose Estimate" only to correct
-it, not to start it. See ["Settings that navigation depends on, and
-why"](navigation.md#settings-that-navigation-depends-on-and-why) for what
-happens without that parameter.
+it, not to start it. The comment above that parameter in `nav2_params.yaml` says
+what happens without it.
 
 **Two traps when saving.** The `colcon build` above is not optional:
 `--symlink-install` links the files that existed when the package was last

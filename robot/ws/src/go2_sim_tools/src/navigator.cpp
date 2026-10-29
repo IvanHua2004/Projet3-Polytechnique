@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-#include "go2_nav/navigator.hpp"
+#include "go2_sim_tools/navigator.hpp"
 
 #include <chrono>
 #include <memory>
@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace go2_nav
+namespace go2_sim_tools
 {
 using namespace std::chrono_literals;
 
@@ -142,4 +142,4 @@ std::string Navigator::go(double x, double y, double timeout)
   }
   return outcome(result.get());
 }
-}  // namespace go2_nav
+}  // namespace go2_sim_tools
