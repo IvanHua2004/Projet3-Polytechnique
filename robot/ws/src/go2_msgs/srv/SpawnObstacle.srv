@@ -8,6 +8,8 @@ float64 x
 float64 y
 # box (default) or cylinder.
 string shape
+# red, green, blue, yellow, orange (default), purple, white, black, grey, or #rrggbb.
+string color
 # Box side or cylinder diameter, metres. 0 means 0.5.
 float64 size
 # Metres. 0 means 1.0. The scan only sees what reaches above 0.30 m.
@@ -17,7 +19,7 @@ float64 lead
 # Sideways shift, metres, positive to the robot's left.
 float64 offset
 # Skip the placement rules: off walls, 1.2 m from other obstacles, 0.9 m from
-# robots, never sealing a passage.
+# robots, never sealing a passage. It still never lands on a robot.
 bool force
 ---
 bool success

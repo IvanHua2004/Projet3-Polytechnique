@@ -287,6 +287,29 @@ TEST(ObstacleSdf, a_cylinder_keeps_its_radius_and_height)
   EXPECT_NE(sdf.find("<radius>0.25</radius><length>0.4</length>"), std::string::npos);
 }
 
+TEST(ObstacleSdf, is_orange_unless_given_a_color)
+{
+  EXPECT_NE(av::obstacle_sdf(BOX, 1.0).find("<diffuse>0.9 0.4 0.1 1</diffuse>"), std::string::npos);
+  EXPECT_NE(
+    av::obstacle_sdf(BOX, 1.0, {0.0, 0.5, 1.0}).find("<diffuse>0 0.5 1 1</diffuse>"),
+    std::string::npos);
+}
+
+TEST(ParseColor, names_in_any_case_hex_and_empty_for_the_default)
+{
+  EXPECT_DOUBLE_EQ(av::parse_color("")->r, av::DEFAULT_COLOR.r);
+  EXPECT_DOUBLE_EQ(av::parse_color("Blue")->b, 0.9);
+  EXPECT_DOUBLE_EQ(av::parse_color("grey")->g, av::parse_color("gray")->g);
+  const auto hex = av::parse_color("#FF8000");
+  ASSERT_TRUE(hex);
+  EXPECT_DOUBLE_EQ(hex->r, 1.0);
+  EXPECT_NEAR(hex->g, 128.0 / 255.0, 1e-12);
+  EXPECT_DOUBLE_EQ(hex->b, 0.0);
+  EXPECT_FALSE(av::parse_color("mauve"));
+  EXPECT_FALSE(av::parse_color("#12345"));
+  EXPECT_FALSE(av::parse_color("#12345g"));
+}
+
 namespace
 {
 // A 10 x 8 m room with one pillar, for placing drops in.

@@ -8,6 +8,7 @@
 
 #include <gz/transport/Node.hh>
 
+#include "go2_sim_tools/avoidance.hpp"
 #include "go2_sim_tools/world_geometry.hpp"
 
 namespace go2_sim_tools
@@ -17,7 +18,7 @@ class Spawner
 public:
   explicit Spawner(std::string world);
 
-  bool spawn(const Shape & shape, double height);
+  bool spawn(const Shape & shape, double height, avoidance::Color color = avoidance::DEFAULT_COLOR);
 
   bool remove(const std::string & name);
 

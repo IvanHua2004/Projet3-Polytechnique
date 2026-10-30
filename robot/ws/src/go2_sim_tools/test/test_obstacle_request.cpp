@@ -159,15 +159,25 @@ TEST(ChooseRobot, refuses_when_it_cannot_tell)
   EXPECT_FALSE(bridge::choose_robot("", {}).first);
 }
 
-TEST(Registry, names_skip_what_gazebo_already_has)
+TEST(Registry, a_refused_request_uses_no_name)
 {
   bridge::Registry registry;
-  const std::vector<std::string> in_gazebo{"obstacle_1", "obstacle_2"};
-  auto taken = [&](const std::string & name) {
-      return std::find(in_gazebo.begin(), in_gazebo.end(), name) != in_gazebo.end();
-    };
-  EXPECT_EQ(registry.next_name(taken), "obstacle_3");
-  EXPECT_EQ(registry.next_name(taken), "obstacle_4");
+  EXPECT_EQ(registry.candidate(), "obstacle_1");
+  // Asked again, as after a refusal: still the same name.
+  EXPECT_EQ(registry.candidate(), "obstacle_1");
+  registry.add(Shape::box(registry.candidate(), 0.0, 0.0, 0.5, 0.5, 0.0));
+  EXPECT_EQ(registry.candidate(), "obstacle_2");
+}
+
+TEST(Registry, skipping_names_gazebo_holds_continues_after_the_one_used)
+{
+  bridge::Registry registry;
+  // Gazebo refused obstacle_1 and obstacle_2, left over from a restart.
+  EXPECT_EQ(registry.candidate(2), "obstacle_3");
+  registry.add(Shape::box("obstacle_3", 0.0, 0.0, 0.5, 0.5, 0.0));
+  EXPECT_EQ(registry.candidate(), "obstacle_4");
+  registry.forget("obstacle_3");
+  EXPECT_EQ(registry.candidate(), "obstacle_4");
 }
 
 TEST(Registry, removes_one_by_name_or_all)
@@ -185,4 +195,32 @@ TEST(Registry, removes_one_by_name_or_all)
   registry.forget("obstacle_2");
   EXPECT_TRUE(registry.to_remove("").first.empty());
   EXPECT_TRUE(registry.to_remove("").second.empty());
+}
+
+TEST(Place, the_color_is_kept_and_an_unknown_one_refused)
+{
+  bridge::Request request;
+  request.color = "green";
+  const auto green = place(request, walking_east());
+  ASSERT_TRUE(green.shape) << green.reason;
+  EXPECT_DOUBLE_EQ(green.color.g, 0.6);
+  EXPECT_DOUBLE_EQ(place({}, walking_east()).color.r, go2_sim_tools::avoidance::DEFAULT_COLOR.r);
+  request.color = "mauve";
+  request.force = true;
+  const auto refused = place(request, walking_east());
+  EXPECT_FALSE(refused.shape);
+  EXPECT_NE(refused.reason.find("mauve"), std::string::npos);
+}
+
+TEST(Place, even_forced_it_never_lands_on_a_robot)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.x = -1.9;   // the walking robot ends at (-1.75, 0)
+  request.force = true;
+  const auto refused = place(request, walking_east());
+  EXPECT_FALSE(refused.shape);
+  EXPECT_NE(refused.reason.find("on a robot"), std::string::npos) << refused.reason;
+  request.x = -1.0;   // 0.5 m from its centre to the box's face
+  EXPECT_TRUE(place(request, walking_east()).shape);
 }

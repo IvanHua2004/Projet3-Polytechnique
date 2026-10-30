@@ -2,7 +2,10 @@
 #include "go2_sim_tools/avoidance.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -308,7 +311,34 @@ double draw_between(const std::vector<double> & values, std::mt19937 & generator
   return std::uniform_real_distribution<double>(*lo, *hi)(generator);
 }
 
-std::string obstacle_sdf(const Shape & shape, double height)
+std::optional<Color> parse_color(const std::string & text)
+{
+  std::string name;
+  for (char c : text) {
+    name += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (name.empty()) {
+    return DEFAULT_COLOR;
+  }
+  if (name.size() == 7 && name[0] == '#' &&
+    name.find_first_not_of("0123456789abcdef", 1) == std::string::npos)
+  {
+    auto part = [&](int at) {return std::stoi(name.substr(at, 2), nullptr, 16) / 255.0;};
+    return Color{part(1), part(3), part(5)};
+  }
+  static const std::map<std::string, Color> NAMED = {
+    {"red", {0.8, 0.1, 0.1}}, {"green", {0.1, 0.6, 0.1}}, {"blue", {0.1, 0.3, 0.9}},
+    {"yellow", {0.9, 0.8, 0.1}}, {"orange", DEFAULT_COLOR}, {"purple", {0.5, 0.2, 0.7}},
+    {"white", {0.95, 0.95, 0.95}}, {"black", {0.05, 0.05, 0.05}}, {"grey", {0.5, 0.5, 0.5}},
+    {"gray", {0.5, 0.5, 0.5}}};
+  const auto found = NAMED.find(name);
+  if (found == NAMED.end()) {
+    return std::nullopt;
+  }
+  return found->second;
+}
+
+std::string obstacle_sdf(const Shape & shape, double height, Color color)
 {
   std::ostringstream geometry;
   if (shape.kind == Shape::Kind::CYLINDER) {
@@ -318,13 +348,15 @@ std::string obstacle_sdf(const Shape & shape, double height)
     geometry << "<box><size>" << shape.size_x << " " << shape.size_y << " " << height <<
       "</size></box>";
   }
-  const std::string colour =
-    "<ambient>0.9 0.4 0.1 1</ambient><diffuse>0.9 0.4 0.1 1</diffuse>";
+  std::ostringstream rgba;
+  rgba << color.r << " " << color.g << " " << color.b << " 1";
+  const std::string material =
+    "<ambient>" + rgba.str() + "</ambient><diffuse>" + rgba.str() + "</diffuse>";
   return "<sdf version=\"1.9\"><model name=\"" + shape.name + "\">"
          "<static>true</static><link name=\"link\">"
          "<collision name=\"collision\"><geometry>" + geometry.str() + "</geometry></collision>"
          "<visual name=\"visual\"><geometry>" + geometry.str() + "</geometry>"
-         "<material>" + colour + "</material></visual>"
+         "<material>" + material + "</material></visual>"
          "</link></model></sdf>";
 }
 

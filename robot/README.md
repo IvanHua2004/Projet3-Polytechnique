@@ -354,7 +354,7 @@ running world (R.F.18), from a terminal or, through rosbridge, the station:
 ```bash
 S="ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle"
 $S "{}"                                    # box 1.75 m ahead of the only robot
-$S "{robot_id: go2_2, shape: cylinder}"    # in front of go2_2
+$S "{robot_id: go2_2, shape: cylinder, color: blue}"   # in front of go2_2
 $S "{at_position: true, x: 2.0, y: 1.0}"   # at a world point
 R="ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle"
 $R "{name: obstacle_1}"                    # one obstacle
@@ -366,11 +366,12 @@ $R "{}"                                    # every obstacle the bridge added
 | `robot_id` | the only robot | drop in front of this robot |
 | `at_position`, `x`, `y` | `false` | drop at this world point instead |
 | `shape` | `box` | `box` or `cylinder` |
+| `color` | `orange` | `red`, `green`, `blue`, `yellow`, `orange`, `purple`, `white`, `black`, `grey`, or `'#rrggbb'`, quoted |
 | `size` | `0.5` | side or diameter |
 | `height` | `1.0` | below 0.30 m the scan misses it |
 | `lead` | `1.5` | metres to the obstacle's near face, 0.9 minimum |
 | `offset` | `0.0` | sideways shift, positive to the left |
-| `force` | `false` | skip the placement rules below |
+| `force` | `false` | skip the placement rules below, but never land on a robot |
 
 The reply gives `success`, a `message` with the reason when refused, the
 `name`, and the `x`, `y` where it went.

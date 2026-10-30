@@ -5,7 +5,7 @@
 // /world/<name>/create and /remove, without restarting anything.
 //
 //   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{}"
-//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{robot_id: go2_2}"
+//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{robot_id: go2_2, color: blue}"
 //   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle \
 //     "{at_position: true, x: 2.0, y: 1.0, shape: cylinder}"
 //   ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle "{name: obstacle_1}"
@@ -48,7 +48,7 @@ constexpr char GROUND_TRUTH[] = "odom/ground_truth";
 // Seconds of ground truth kept per robot: enough for its direction of travel.
 constexpr double HISTORY = 3.0;
 // Names tried before giving up, should Gazebo already hold obstacle_N.
-constexpr int SPAWN_ATTEMPTS = 3;
+constexpr int SPAWN_ATTEMPTS = 20;
 }  // namespace
 
 class ObstacleBridge : public rclcpp::Node
@@ -130,6 +130,7 @@ private:
     request.x = in.x;
     request.y = in.y;
     request.shape = in.shape;
+    request.color = in.color;
     request.size = in.size;
     request.height = in.height;
     request.lead = in.lead;
@@ -158,31 +159,40 @@ private:
       }
     }
 
-    // Each name is tried in turn: Gazebo refuses one it already holds, as
-    // after a restart of this node, and the next free number is used. Asking
-    // Gazebo for its scene first, to find the taken names, knocked a walking
-    // Go2 over in 4 of 5 spawns; without it, 1 in 6.
-    bridge::Placement placement;
-    std::string name;
+    RCLCPP_INFO(
+      get_logger(), "spawn request: %s, %s %s, size %.2f, height %.2f, lead %.2f, offset %.2f%s",
+      request.at_position ?
+      ("at (" + fixed(request.x, 2) + ", " + fixed(request.y, 2) + ")").c_str() :
+      ("in front of " + (request.robot_id.empty() ? std::string("the only robot") :
+      request.robot_id)).c_str(),
+      request.color.empty() ? "orange" : request.color.c_str(),
+      request.shape.empty() ? "box" : request.shape.c_str(), request.size, request.height,
+      request.lead, request.offset, request.force ? ", forced" : "");
+    const bridge::Placement placement =
+      bridge::place(request, samples, world_, positions, registry_.shapes(), registry_.candidate());
+    if (!placement.shape) {
+      refuse(out, placement.reason);
+      return;
+    }
+    // Gazebo refuses a name it already holds, as after a restart of this node,
+    // so the next free numbers are tried. Asking Gazebo for its scene instead,
+    // to find the taken names, knocked a walking Go2 over in 4 of 5 spawns.
+    Shape shape = *placement.shape;
     bool spawned = false;
     for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {
-      name = registry_.next_name([](const std::string &) {return false;});
-      placement = bridge::place(request, samples, world_, positions, registry_.shapes(), name);
-      if (!placement.shape) {
-        refuse(out, placement.reason);
-        return;
-      }
-      spawned = spawner_->spawn(*placement.shape, placement.height);
+      shape.name = registry_.candidate(attempt);
+      spawned = spawner_->spawn(shape, placement.height, placement.color);
     }
+    const std::string name = shape.name;
     if (!spawned) {
       refuse(out, "Gazebo refused the obstacle in world " + world_.name);
       return;
     }
-    registry_.add(*placement.shape);
+    registry_.add(shape);
     out.success = true;
     out.name = name;
-    out.x = placement.shape->x;
-    out.y = placement.shape->y;
+    out.x = shape.x;
+    out.y = shape.y;
     out.message = "spawned " + name + " at (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
     RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
   }

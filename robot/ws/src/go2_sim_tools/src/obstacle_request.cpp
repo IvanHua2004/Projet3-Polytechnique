@@ -2,7 +2,7 @@
 #include "go2_sim_tools/obstacle_request.hpp"
 
 #include <algorithm>
-#include <functional>
+#include <exception>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -45,6 +45,12 @@ Placement place(
     result.reason = "shape must be box or cylinder, not " + shape;
     return result;
   }
+  const auto color = avoidance::parse_color(request.color);
+  if (!color) {
+    result.reason = "color must be red, green, blue, yellow, orange, purple, white, black, "
+      "grey or #rrggbb, not " + request.color;
+    return result;
+  }
   if (size < 0.0 || height < 0.0 || lead < 0.0) {
     result.reason = "size, height and lead cannot be negative";
     return result;
@@ -71,6 +77,13 @@ Placement place(
   const Shape candidate = shape == "cylinder" ?
     Shape::cylinder(name, x, y, size / 2) :
     Shape::box(name, x, y, size, size, yaw);
+  for (const Point & position : robots) {
+    if (candidate.hits(position.first, position.second, ON_A_ROBOT)) {
+      result.reason = "refused at (" + fixed(x, 2) + ", " + fixed(y, 2) +
+        "): it would land on a robot, which force does not allow";
+      return result;
+    }
+  }
   if (!request.force) {
     const std::string blocker =
       avoidance::drop_blocker(candidate, world, robots, dropped, avoidance::KEEP_AWAY);
@@ -82,6 +95,7 @@ Placement place(
   }
   result.shape = candidate;
   result.height = height;
+  result.color = *color;
   return result;
 }
 
@@ -104,18 +118,29 @@ std::pair<std::optional<std::string>, std::string> choose_robot(
   return {std::nullopt, "several robots running (" + listed(known) + "): give robot_id"};
 }
 
-std::string Registry::next_name(const std::function<bool(const std::string &)> & taken)
+std::string Registry::candidate(int skip) const
 {
+  int number = counter_;
   std::string name;
-  do {
-    name = "obstacle_" + std::to_string(++counter_);
-  } while (holds(name) || taken(name));
+  for (int found = -1; found < skip; ) {
+    name = "obstacle_" + std::to_string(++number);
+    if (!holds(name)) {
+      ++found;
+    }
+  }
   return name;
 }
 
 void Registry::add(const Shape & shape)
 {
   shapes_.push_back(shape);
+  const std::string prefix = "obstacle_";
+  if (shape.name.rfind(prefix, 0) == 0) {
+    try {
+      counter_ = std::max(counter_, std::stoi(shape.name.substr(prefix.size())));
+    } catch (const std::exception &) {
+    }
+  }
 }
 
 void Registry::forget(const std::string & name)

@@ -23,10 +23,10 @@ Spawner::Spawner(std::string world)
 {
 }
 
-bool Spawner::spawn(const Shape & shape, double height)
+bool Spawner::spawn(const Shape & shape, double height, avoidance::Color color)
 {
   gz::msgs::EntityFactory request;
-  request.set_sdf(avoidance::obstacle_sdf(shape, height));
+  request.set_sdf(avoidance::obstacle_sdf(shape, height, color));
   request.set_name(shape.name);
   request.set_allow_renaming(false);
   request.mutable_pose()->mutable_position()->set_x(shape.x);

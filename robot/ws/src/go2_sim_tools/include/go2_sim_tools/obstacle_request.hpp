@@ -4,7 +4,6 @@
 // where an obstacle goes, whether it may go there, and what it is called.
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -23,6 +22,9 @@ constexpr double DEFAULT_LEAD = 1.5;
 // A robot that covered less than this in the last second is standing still,
 // and the obstacle goes along its body's heading instead.
 constexpr double MIN_TRAVEL = 0.1;
+// No obstacle, forced or not, comes within this of a robot's centre: the Go2's
+// body reaches 0.35 m, and Gazebo throws a robot out of a box spawned on it.
+constexpr double ON_A_ROBOT = 0.4;
 
 // A SpawnObstacle request, as it arrives: zero or empty means the default.
 struct Request
@@ -32,6 +34,7 @@ struct Request
   double x{0.0};
   double y{0.0};
   std::string shape;
+  std::string color;
   double size{0.0};
   double height{0.0};
   double lead{0.0};
@@ -44,6 +47,7 @@ struct Placement
 {
   std::optional<Shape> shape;
   double height{0.0};
+  avoidance::Color color{avoidance::DEFAULT_COLOR};
   std::string reason;
 };
 
@@ -64,9 +68,12 @@ std::pair<std::optional<std::string>, std::string> choose_robot(
 class Registry
 {
 public:
-  // The next obstacle_N that neither the registry nor taken holds.
-  std::string next_name(const std::function<bool(const std::string &)> & taken);
+  // The name the next obstacle gets: obstacle_N, the first number after the
+  // last one spawned that the registry does not hold, then skip more. Nothing
+  // is used up until add(), so a refused request costs no number.
+  std::string candidate(int skip = 0) const;
 
+  // Records a spawned obstacle; later candidates follow its number.
   void add(const Shape & shape);
   void forget(const std::string & name);
 

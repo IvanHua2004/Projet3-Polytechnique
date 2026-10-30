@@ -120,7 +120,22 @@ bool seals_passage(
   const World & world, const std::vector<Shape> & dropped, const Shape & candidate, Point robot);
 
 
-std::string obstacle_sdf(const Shape & shape, double height);
+// An obstacle's colour, each part from 0 to 1.
+struct Color
+{
+  double r;
+  double g;
+  double b;
+};
+
+constexpr Color DEFAULT_COLOR{0.9, 0.4, 0.1};   // orange
+
+// A colour by name (red, green, blue, yellow, orange, purple, white, black,
+// grey), in any case, or as #rrggbb. Empty means the default; anything else,
+// nothing.
+std::optional<Color> parse_color(const std::string & text);
+
+std::string obstacle_sdf(const Shape & shape, double height, Color color = DEFAULT_COLOR);
 
 }  // namespace avoidance
 }  // namespace go2_sim_tools
