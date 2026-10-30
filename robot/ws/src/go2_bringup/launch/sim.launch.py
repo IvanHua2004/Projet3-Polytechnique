@@ -58,7 +58,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "namespace", default_value="",
-            description="Per robot namespace, for example robot1. Empty, the "
+            description="Per robot namespace, for example go2_1. Empty, the "
                         "default, reproduces the un-namespaced graph exactly, "
                         "which is what slam.launch.py and nav.launch.py still "
                         "expect.",
@@ -106,6 +106,11 @@ def generate_launch_description():
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
         DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the sensors through EGL instead "
+                        "of the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
             "web_bridge", default_value="true",
             description="Start rosbridge and go2_controller, which is what "
                         "lets the web dashboard run missions. Set false to keep "
@@ -127,6 +132,7 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": LaunchConfiguration("randomize"),
             "seed": LaunchConfiguration("seed"),
         }.items(),
@@ -148,10 +154,11 @@ def generate_launch_description():
         ),
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
-            "services_glob": "'[/*/start_mission, /*/stop_mission]'",
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
             "topics_sub_glob": "'[/*/robot_state]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
+            "default_call_service_timeout": "70.0",
         }.items(),
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )
@@ -162,6 +169,7 @@ def generate_launch_description():
         name="node_controller",
         namespace=LaunchConfiguration("namespace"),
         output="screen",
+        parameters=[{"use_sim_time": True}],
         condition=IfCondition(LaunchConfiguration("web_bridge")),
     )
 

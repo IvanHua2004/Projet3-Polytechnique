@@ -88,12 +88,12 @@ robot:verify:
       "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA"
       bash -lc
       'source /opt/ros/jazzy/setup.bash
-      && rosdep update
+      && (for i in 1 2 3; do rosdep update --rosdistro jazzy && break || sleep 5; done)
       && rosdep install --from-paths src --ignore-src --rosdistro jazzy -r -y
       && rm -rf build install log
       && colcon build --symlink-install --event-handlers console_direct+
       && source install/setup.bash
-      && colcon test --event-handlers console_direct+ --return-code-on-test-failure
+      && colcon test --executor sequential --event-handlers console_direct+ --return-code-on-test-failure
       && colcon test-result --verbose'
   artifacts:
     when: always

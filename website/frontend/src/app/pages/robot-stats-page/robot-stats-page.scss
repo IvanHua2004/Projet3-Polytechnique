@@ -18,11 +18,13 @@
 
 .robots {
   flex: 1;
+  --gap: clamp(1rem, 2.5vw, 1.75rem);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  // Three cards a row at most, each a third wide however many robots there are; fewer on a narrow screen.
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
   align-content: start;
   align-items: start;
-  gap: clamp(1rem, 2.5vw, 1.75rem);
+  gap: var(--gap);
 }
 
 .robot-card {
@@ -45,10 +47,14 @@
   box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
 }
 
+.robot-card.status-not-ready { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
+.robot-card.status-starting,
 .robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
 .robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
+.robot-card.status-identifying { border-color: rgba(34, 211, 238, 0.6); }
+.robot-card.status-error { border-color: rgba(239, 68, 68, 0.45); }
 
 .card-top {
   display: flex;
@@ -101,10 +107,14 @@
   flex-shrink: 0;
 }
 
+.status-not-ready .dot { background: var(--amber); }
 .status-online .dot { background: var(--green); }
+.status-starting .dot { background: var(--blue); }
 .status-mission .dot { background: var(--blue); }
 .status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
+.status-identifying .dot { background: var(--cyan); }
+.status-error .dot { background: var(--red); }
 
 .robot-status {
   margin: 0;
@@ -131,6 +141,7 @@
 }
 
 .status-online .battery-value { color: var(--green); }
+.status-starting .battery-value { color: var(--blue); }
 .status-mission .battery-value { color: var(--blue); }
 .status-maintenance .battery-value { color: var(--amber); }
 
@@ -146,10 +157,14 @@
   border-radius: inherit;
 }
 
+.status-not-ready .battery-fill { background: var(--text-muted); }
 .status-online .battery-fill { background: var(--green); }
+.status-starting .battery-fill { background: var(--blue); }
 .status-mission .battery-fill { background: var(--blue); }
 .status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }
+.status-identifying .battery-fill { background: var(--cyan); }
+.status-error .battery-fill { background: var(--text-muted); }
 
 .mission-line {
   margin: 0.4rem 0 0;
@@ -229,6 +244,33 @@
 
 .stop-mission-btn:hover {
   background: rgba(239, 68, 68, 0.12);
+}
+
+.identify-button {
+  width: 50%;
+  height: 3em;
+  align-self: center;
+  margin-top: 1em;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border: 2px solid var(--cyan);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cyan);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.identify-button:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.identify-button:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Phones: the action bar stacks and its buttons fill the width. */

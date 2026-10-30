@@ -1,0 +1,10 @@
+<library path="serialized_joint_trajectory_controller">
+  <class name="go2_controller/SerializedJointTrajectoryController"
+         type="go2_controller::SerializedJointTrajectoryController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      JointTrajectoryController whose instances never update at the same time, so several
+      robots can share one Gazebo process without their joint targets mixing.
+    </description>
+  </class>
+</library>

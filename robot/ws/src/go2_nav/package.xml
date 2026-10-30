@@ -4,29 +4,45 @@
   <name>go2_nav</name>
   <version>0.1.0</version>
   <description>
-    Mapping and navigation configuration for the Unitree Go2. Wraps slam_toolbox
-    and Nav2, and converts the 3D Velodyne cloud into the 2D scan both expect.
+    Mapping and navigation for the Unitree Go2. Wraps slam_toolbox and Nav2,
+    converts the 3D Velodyne cloud into the 2D scan both expect, splits that
+    scan around the other robots, and carries the test tools: go_to, map_world
+    and obstacle_trial.
   </description>
   <maintainer email="nyouvopserge@gmail.com">INF3995-102</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>geometry_msgs</depend>
+  <depend>gz_msgs_vendor</depend>
+  <depend>gz_transport_vendor</depend>
+  <depend>nav2_map_server</depend>
+  <depend>nav2_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tinyxml2_vendor</depend>
+
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
-  <exec_depend>nav2_map_server</exec_depend>
-  <exec_depend>nav2_msgs</exec_depend>
-  <exec_depend>rclpy</exec_depend>
   <exec_depend>navigation2</exec_depend>
   <exec_depend>pointcloud_to_laserscan</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
 
+  <test_depend>ament_cmake_cpplint</test_depend>
   <test_depend>ament_cmake_flake8</test_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_lint_cmake</test_depend>
   <test_depend>ament_cmake_pep257</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ament_cmake_uncrustify</test_depend>
   <test_depend>ament_cmake_xmllint</test_depend>
 
   <export>

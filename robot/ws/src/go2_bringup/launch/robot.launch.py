@@ -6,9 +6,11 @@ from launch.actions import (
     DeclareLaunchArgument,
     GroupAction,
     OpaqueFunction,
+    RegisterEventHandler,
     TimerAction,
 )
 from launch.conditions import IfCondition, UnlessCondition
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node, PushROSNamespace, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
@@ -22,6 +24,8 @@ CORE_BRIDGES = (
     "lh_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
     "rh_foot_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
 )
+
+SPAWNER_RETRIES = 3
 
 CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
 
@@ -55,6 +59,44 @@ def _bridge(name, specs, prefix, condition=None):
 
 # Build the robot. An OpaqueFunction so the namespace resolves to a plain
 # string: as a substitution it would make every topic name here unreadable.
+def _controller_spawner(controller, controller_manager, namespace,
+                        retries=SPAWNER_RETRIES):
+    """Spawn a controller, and spawn it again if the spawner fails.
+
+    With several robots coming up at once, the answer to load_controller can be
+    lost: the controller is loaded, but the spawner times out, asks again, is
+    told "already loaded" and exits, leaving the controller unconfigured and
+    the robot unable to stand. A fresh spawner skips the load and finishes the
+    job.
+    """
+    spawner = Node(
+        package="controller_manager",
+        executable="spawner",
+        output="screen",
+        namespace="/" + namespace if namespace else "",
+        ros_arguments=["-p", "use_sim_time:=true"],
+        arguments=[
+            "--controller-manager", controller_manager,
+            "--controller-manager-timeout", "120",
+            controller,
+        ],
+    )
+    if retries == 0:
+        return [spawner]
+
+    def retry_on_failure(event, context):
+        if event.returncode == 0 or context.is_shutdown:
+            return []
+        return _controller_spawner(
+            controller, controller_manager, namespace, retries - 1)
+
+    return [
+        spawner,
+        RegisterEventHandler(
+            OnProcessExit(target_action=spawner, on_exit=retry_on_failure)),
+    ]
+
+
 def launch_setup(context, *args, **kwargs):
     unitree_go2_sim = get_package_share_directory("unitree_go2_sim")
     unitree_go2_description = get_package_share_directory("unitree_go2_description")
@@ -139,6 +181,24 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    state_manager_node = Node(
+        package="go2_state_manager",
+        executable="state_manager_node",
+        output="screen",
+        parameters=[{"robot_id": robot_name}],
+    )
+
+    exploration_node = Node(
+        package="go2_self_exploration",
+        executable="frontier_explorer_node",
+        name="frontier_explorer_node",
+        output="screen",
+        parameters=[
+            {"use_sim_time": True},
+            {"robot_id": robot_name},
+        ],
+    )
+
     # robot_localization has no frame prefix parameter, so override the three
     # frame names instead of duplicating the yaml per robot.
     base_to_footprint_ekf = Node(
@@ -190,9 +250,10 @@ def launch_setup(context, *args, **kwargs):
         package="ros_gz_sim",
         executable="create",
         output="screen",
+        parameters=[robot_description],
         arguments=[
             "-name", robot_name,
-            "-topic", "robot_description",
+            "-param", "robot_description",
             "-x", LaunchConfiguration("world_init_x"),
             "-y", LaunchConfiguration("world_init_y"),
             "-z", LaunchConfiguration("world_init_z"),
@@ -216,35 +277,15 @@ def launch_setup(context, *args, **kwargs):
     controller_manager = "/" + prefix + "controller_manager"
 
     controller_spawner_js = TimerAction(
-        period=10.0,
-        actions=[
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                output="screen",
-                arguments=[
-                    "--controller-manager", controller_manager,
-                    "--controller-manager-timeout", "120",
-                    "joint_states_controller",
-                ],
-            )
-        ],
+        period=15.0,
+        actions=_controller_spawner(
+            "joint_states_controller", controller_manager, namespace),
     )
 
     controller_spawner_effort = TimerAction(
-        period=12.0,
-        actions=[
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                output="screen",
-                arguments=[
-                    "--controller-manager", controller_manager,
-                    "--controller-manager-timeout", "120",
-                    "joint_group_effort_controller",
-                ],
-            )
-        ],
+        period=25.0,
+        actions=_controller_spawner(
+            "joint_group_effort_controller", controller_manager, namespace),
     )
 
     inner = [
@@ -255,6 +296,8 @@ def launch_setup(context, *args, **kwargs):
         quadruped_controller_node,
         foot_contacts_bridge_node,
         state_estimator_node,
+        state_manager_node,
+        exploration_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         map_to_odom_tf_node,
@@ -273,7 +316,7 @@ def generate_launch_description():
     declared_arguments = [
         DeclareLaunchArgument(
             "namespace", default_value="",
-            description="Per robot namespace, for example robot1. Empty, the "
+            description="Per robot namespace, for example go2_1. Empty, the "
                         "default, reproduces the un-namespaced graph exactly.",
         ),
         DeclareLaunchArgument(

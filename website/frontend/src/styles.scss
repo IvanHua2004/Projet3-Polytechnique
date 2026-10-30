@@ -45,11 +45,18 @@ body {
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
 .status-online { color: var(--green); }
+.status-starting { color: var(--blue); }
 .status-mission { color: var(--blue); }
 .status-maintenance { color: var(--amber); }
 .status-offline { color: var(--red); }
+.status-identifying { color: var(--cyan); }
+.status-error { color: var(--red); }
 
+.status-not-ready-bg { background: var(--amber); }
 .status-online-bg { background: var(--green); }
+.status-starting-bg { background: var(--blue); }
 .status-mission-bg { background: var(--blue); }
 .status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
+.status-identifying-bg { background: var(--cyan); }
+.status-error-bg { background: var(--red); }

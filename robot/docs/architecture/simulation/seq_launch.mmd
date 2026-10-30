@@ -19,7 +19,7 @@ sequenceDiagram
   end
   L->>GZ: démarre avec le monde
   loop pour chaque robot
-    L->>R: modèle sous robotN/, pose de départ
+    L->>R: modèle sous go2_N/, pose de départ
     R->>GZ: création du modèle à sa pose
     R->>GZ: chargement des contrôleurs d'articulations
     Note over R: debout, capteurs publiés, cmd_vel accepté

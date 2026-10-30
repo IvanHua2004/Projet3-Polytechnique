@@ -40,7 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # rosbridge, the website backend's way into the ROS graph. It exposes topics
 # and services over a WebSocket on port 9090, and the backend reaches it with
-# roslibpy. See robot/README.md under "Web dashboard bridge".
+# roslibpy. See robot/docs/web-bridge.md.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-rosbridge-suite \
  && rm -rf /var/lib/apt/lists/*
@@ -67,6 +67,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # cloud into the LaserScan that slam_toolbox and the Nav2 costmaps need.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-navigation2 \
+      ros-jazzy-nav2-msgs \
       ros-jazzy-nav2-bringup \
       ros-jazzy-slam-toolbox \
       ros-jazzy-pointcloud-to-laserscan \

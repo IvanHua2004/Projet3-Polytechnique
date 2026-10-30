@@ -1,1 +1,10 @@
-export type RobotStatus = 'online' | 'mission' | 'maintenance' | 'offline';
+export enum RobotStatus {
+  NotReady = 'not-ready',
+  Online = 'online',
+  Starting = 'starting',
+  Mission = 'mission',
+  Maintenance = 'maintenance',
+  Identifying = 'identifying',
+  Offline = 'offline',
+  Error = 'error',
+}

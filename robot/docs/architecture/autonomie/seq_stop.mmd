@@ -8,7 +8,7 @@ sequenceDiagram
   participant PF as Plateforme
 
   Note over BE: l'opérateur clique « Terminer la mission »
-  BE->>RB: /robotN/stop_mission
+  BE->>RB: /go2_N/stop_mission
   RB->>MM: StopMission
   par en parallèle
     MM->>NAV: annule tous les buts
