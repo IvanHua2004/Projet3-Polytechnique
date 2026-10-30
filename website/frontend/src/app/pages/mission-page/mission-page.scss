@@ -90,3 +90,89 @@
 .dash {
   color: var(--text-muted);
 }
+
+/* Phones: a five-column table would need a sideways scroll, so each mission
+   becomes a card of label/value rows and the page scrolls as a whole. */
+@media (max-width: 600px) {
+  :host {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .table-wrap {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    border: none;
+    border-radius: 0;
+  }
+
+  .missions-table {
+    min-width: 0;
+  }
+
+  .missions-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .missions-table,
+  .missions-table tbody,
+  .missions-table tr,
+  .missions-table td {
+    display: block;
+  }
+
+  .missions-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .missions-table tbody tr,
+  .missions-table tbody tr:nth-child(even) {
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  .missions-table td,
+  .missions-table tbody tr:last-child td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .missions-table td:last-child,
+  .missions-table tbody tr:last-child td:last-child {
+    border-bottom: none;
+  }
+
+  .missions-table td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    text-align: left;
+  }
+
+  .progress-cell {
+    flex: 1;
+    max-width: 12rem;
+    min-width: 0;
+    align-items: flex-end;
+  }
+
+  .progress-bar {
+    width: 100%;
+  }
+}

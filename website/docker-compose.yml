@@ -2,7 +2,8 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "8080:80"
+      # All interfaces, so other computers on the network can open http://<this-ip>:8080
+      - "0.0.0.0:8080:80"
     volumes:
       - ./frontend:/app
       - /app/node_modules
