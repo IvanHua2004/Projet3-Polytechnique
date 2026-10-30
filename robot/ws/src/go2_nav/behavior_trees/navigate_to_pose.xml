@@ -27,7 +27,7 @@
               </Sequence>
               <Sequence name="LeaveStartOccupied">
                 <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="205"/>
-                <BackUp name="Escape-StartOccupied" server_name="escape" backup_dist="0.30" backup_speed="0.10" error_code_id="{escape_error_code}"/>
+                <BackUp name="Escape-StartOccupied" server_name="escape" backup_dist="0.30" backup_speed="0.10" time_allowance="15.0" error_code_id="{escape_error_code}"/>
               </Sequence>
             </Fallback>
           </RecoveryNode>
@@ -48,7 +48,7 @@
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <RoundRobin name="RecoveryActions">
-            <BackUp name="Escape" server_name="escape" backup_dist="0.30" backup_speed="0.10" error_code_id="{escape_error_code}"/>
+            <BackUp name="Escape" server_name="escape" backup_dist="0.30" backup_speed="0.10" time_allowance="15.0" error_code_id="{escape_error_code}"/>
             <Sequence name="ClearingActions">
               <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>

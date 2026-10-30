@@ -304,21 +304,28 @@ as many seconds, leaving the robot upright and still.
 `go2_nav`'s tree (`behavior_trees/navigate_to_pose.xml`) answers `205` with
 `go2_nav::Escape` (`src/escape.cpp`), then plans again. It reads both costmaps,
 since the sensors see nothing nearer than 0.45 m and a wall that close may be
-only in the map, and drives at 0.1 m/s forward or back, straight or turning,
-whichever gains the most clearance, until the centre is 0.45 m clear or it has
-driven 0.3 m. Its commands still go through the smoother and the collision
-monitor. It also leads the recoveries after a failed `FollowPath`, where it
-steps aside at once unless the robot is too close to something. In the
-behavior_server log:
+only in the map. Its candidates are 0.1 m/s forward or back, straight or
+turning, and a 0.04 m/s step to either side. It drives the one that leaves the
+centre furthest from obstacles without bringing any part of the body
+(0.70 x 0.31 m) within 5 cm of one, until the centre is 0.45 m clear or it has
+gone 0.3 m. A turn swings the body's ends, so beside a wall the step aside is
+usually the only one allowed. The gait drifts as it steps, back about half as
+far, so a way that brings the body too near, or has not moved the robot in
+2 s, gives way to the next. It also leads the recoveries after a failed
+`FollowPath`, where it steps aside at once unless the robot is too close to
+something. In the behavior_server log:
 
 ```
-Escaping from 0.23 m of the nearest obstacle at 0.10 m/s, -0.20 rad/s
-Escaped, 0.35 m from the nearest obstacle
+Escaping from 0.25 m of the nearest obstacle at 0.00 m/s ahead, -0.04 m/s left, 0.00 rad/s
+Escaped, 0.45 m from the nearest obstacle
 ```
 
-`No way out` means every direction comes closer to something. The collision
-monitor's zone also holds the escape when it already holds the obstacle in the
-direction the escape takes.
+`No way out` means every way comes too near something, and `Escape held every
+way` that none moved the robot. Its commands still pass through the smoother
+and the collision monitor. The monitor holds a command once an obstacle is
+inside its zone for that motion, but its sources share the 0.45 m minimum
+range, so in simulation it does not see a wall beside the robot and does not
+hold the step away from it.
 
 ## What was measured
 

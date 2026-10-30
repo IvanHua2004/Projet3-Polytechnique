@@ -1,21 +1,25 @@
 // Copyright 2026 INF3995-102
 //
 // The escape recovery, for a robot whose centre has ended up within
-// robot_radius of an obstacle: it drives the robot out, slowly, the way
-// escape_plan.hpp picks from the local and global costmaps.
+// robot_radius of an obstacle: it drives the robot out, slowly, one of the
+// ways escape_plan.hpp allows from the local and global costmaps.
 //
 // Nav2's BackUp, DriveOnHeading and Spin cannot, since each first checks the
 // footprint where the robot stands, and that footprint touches the obstacle.
-// This one skips that check, but its commands still pass through the velocity
-// smoother and the collision monitor, which hold any that would drive into
-// something.
+// This one skips that check, keeping the whole body clear by its own, and its
+// commands still pass through the velocity smoother and the collision monitor.
+// The monitor holds any command once the obstacle is inside its zone for that
+// motion, moving away included, so a way that has not moved the robot within
+// HELD seconds gives way to the next best. So does one that brings the body
+// nearer an obstacle than planned: the gait drifts, stepping sideways most of
+// all, which also walks it back about half as far.
 //
 // It serves a BackUp action, so a behavior tree calls it as
 //   <BackUp server_name="escape" backup_dist="0.30" backup_speed="0.10"/>
 // backup_dist being the furthest it drives and backup_speed its speed. It
 // succeeds once the robot's centre is `clearance` from every lethal cell, or it
-// has driven backup_dist and gained clearance. It fails at once when the robot
-// is already that clear, or no direction gains any, so a RoundRobin of
+// has driven backup_dist one way and gained clearance. It fails at once when
+// the robot is already that clear, or no way is safe, so a RoundRobin of
 // recoveries moves straight on to the next.
 
 #include <cmath>
@@ -62,21 +66,20 @@ public:
     if (!look(views)) {
       return ResultStatus{Status::FAILED, Action::Result::TF_ERROR};
     }
-    start_ = views.front().pose;
     from_ = clearance(views, REACH);
     if (from_ >= clearance_) {
       RCLCPP_INFO(logger_, "No escape needed, %.2f m from the nearest obstacle", from_);
       return ResultStatus{Status::FAILED, Action::Result::NONE};
     }
-    const auto motion = escape_motion(views, distance_, speed_, turn_rate_, REACH);
-    if (!motion) {
+    motions_ = escape_motions(
+      views, body_, MotionLimits{distance_, speed_, lateral_speed_, turn_rate_}, floor_, REACH);
+    if (motions_.empty()) {
       RCLCPP_WARN(logger_, "No way out, %.2f m from the nearest obstacle", from_);
       return ResultStatus{Status::FAILED, Action::Result::COLLISION_AHEAD};
     }
-    motion_ = *motion;
-    RCLCPP_INFO(
-      logger_, "Escaping from %.2f m of the nearest obstacle at %.2f m/s, %.2f rad/s", from_,
-      motion_.linear, motion_.angular);
+    body_limit_ = body_limit(views, body_, floor_, REACH);
+    next_ = 0;
+    take_next(views.front().pose);
     return ResultStatus{Status::SUCCEEDED, Action::Result::NONE};
   }
 
@@ -98,6 +101,21 @@ public:
     feedback_->distance_traveled = static_cast<float>(travelled);
     action_server_->publish_feedback(feedback_);
 
+    const double waited = (clock_->now() - started_).seconds();
+    const bool held = waited > HELD && travelled < HELD_DISTANCE;
+    const bool too_near = body_clearance(views, body_, REACH) < body_limit_;
+    if (held || too_near) {
+      if (next_ == motions_.size()) {
+        stopRobot();
+        RCLCPP_WARN(
+          logger_, "Escape %s every way, %.2f m from the nearest obstacle",
+          held ? "held" : "came too near", now);
+        return ResultStatus{Status::FAILED, Action::Result::COLLISION_AHEAD};
+      }
+      RCLCPP_INFO(
+        logger_, "Escape %s, trying the next way", held ? "held" : "came too near an obstacle");
+      take_next(pose);
+    }
     if (now >= clearance_ || travelled >= distance_) {
       stopRobot();
       if (now > from_) {
@@ -112,6 +130,7 @@ public:
     command->header.stamp = clock_->now();
     command->header.frame_id = robot_base_frame_;
     command->twist.linear.x = motion_.linear;
+    command->twist.linear.y = motion_.lateral;
     command->twist.angular.z = motion_.angular;
     vel_pub_->publish(std::move(command));
     return ResultStatus{Status::RUNNING, Action::Result::NONE};
@@ -130,8 +149,20 @@ protected:
       node, behavior_name_ + ".clearance", rclcpp::ParameterValue(0.45));
     nav2_util::declare_parameter_if_not_declared(
       node, behavior_name_ + ".turn_rate", rclcpp::ParameterValue(0.2));
+    nav2_util::declare_parameter_if_not_declared(
+      node, behavior_name_ + ".lateral_speed", rclcpp::ParameterValue(0.04));
+    nav2_util::declare_parameter_if_not_declared(
+      node, behavior_name_ + ".body_length", rclcpp::ParameterValue(0.70));
+    nav2_util::declare_parameter_if_not_declared(
+      node, behavior_name_ + ".body_width", rclcpp::ParameterValue(0.31));
+    nav2_util::declare_parameter_if_not_declared(
+      node, behavior_name_ + ".floor", rclcpp::ParameterValue(0.05));
     node->get_parameter(behavior_name_ + ".clearance", clearance_);
     node->get_parameter(behavior_name_ + ".turn_rate", turn_rate_);
+    node->get_parameter(behavior_name_ + ".lateral_speed", lateral_speed_);
+    node->get_parameter(behavior_name_ + ".body_length", body_.length);
+    node->get_parameter(behavior_name_ + ".body_width", body_.width);
+    node->get_parameter(behavior_name_ + ".floor", floor_);
     std::string local_topic, global_topic;
     node->get_parameter("local_costmap_topic", local_topic);
     node->get_parameter("global_costmap_topic", global_topic);
@@ -142,6 +173,20 @@ protected:
 private:
   // Metres around the robot searched for obstacles.
   static constexpr double REACH = 1.0;
+  // A way that has not moved the robot HELD_DISTANCE in HELD seconds is held.
+  static constexpr double HELD = 2.0;
+  static constexpr double HELD_DISTANCE = 0.02;
+
+  void take_next(const Pose2D & pose)
+  {
+    motion_ = motions_[next_++];
+    start_ = pose;
+    started_ = clock_->now();
+    RCLCPP_INFO(
+      logger_,
+      "Escaping from %.2f m of the nearest obstacle at %.2f m/s ahead, %.2f m/s left, %.2f rad/s",
+      from_, motion_.linear, motion_.lateral, motion_.angular);
+  }
 
   // The local costmap first, then the global one, each with the robot's pose
   // in its frame.
@@ -186,11 +231,18 @@ private:
   Action::Feedback::SharedPtr feedback_{std::make_shared<Action::Feedback>()};
   double clearance_{0.45};
   double turn_rate_{0.2};
+  double lateral_speed_{0.04};
+  double floor_{0.05};
+  double body_limit_{0.0};
+  Body body_{0.70, 0.31};
   double distance_{0.0};
   double speed_{0.0};
   double from_{0.0};
+  std::vector<Motion> motions_;
+  size_t next_{0};
   Pose2D start_{0.0, 0.0, 0.0};
-  Motion motion_{0.0, 0.0};
+  rclcpp::Time started_;
+  Motion motion_{0.0, 0.0, 0.0};
   rclcpp::Duration allowance_{0, 0};
   rclcpp::Time end_time_;
 };
