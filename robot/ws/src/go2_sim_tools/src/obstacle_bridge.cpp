@@ -3,17 +3,6 @@
 // The "Ajout d'obstacles" node of the architecture (R.F.18): ROS services
 // that add and remove obstacles in the running Gazebo world, through Gazebo's
 // /world/<name>/create and /remove, without restarting anything.
-//
-//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{}"
-//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle "{robot_id: go2_2, color: blue}"
-//   ros2 service call /spawn_obstacle go2_msgs/srv/SpawnObstacle \
-//     "{at_position: true, x: 2.0, y: 1.0, shape: cylinder}"
-//   ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle "{name: obstacle_1}"
-//   ros2 service call /remove_obstacle go2_msgs/srv/RemoveObstacle "{}"
-//
-// world.launch.py starts one per simulated world. It follows every robot's
-// ground truth, so "in front of" means where that robot is walking, and the
-// robots learn of an obstacle only through their own sensors.
 
 #include <algorithm>
 #include <chrono>
@@ -45,17 +34,15 @@ using go2_msgs::srv::RemoveObstacle;
 using go2_msgs::srv::SpawnObstacle;
 
 constexpr char GROUND_TRUTH[] = "odom/ground_truth";
-// Seconds of ground truth kept per robot: enough for its direction of travel.
+
 constexpr double HISTORY = 3.0;
-// Names tried before giving up, should Gazebo already hold obstacle_N.
+
 constexpr int SPAWN_ATTEMPTS = 20;
 }  // namespace
 
 class ObstacleBridge : public rclcpp::Node
 {
 public:
-  // Throws when the world_file parameter is missing or unreadable: the file
-  // names the Gazebo world, and gives the walls the placement rules use.
   ObstacleBridge()
   : Node("obstacle_bridge")
   {
@@ -140,8 +127,6 @@ private:
     std::vector<std::string> known;
     std::vector<Point> positions;
     for (const auto & [topic, robot] : robots_) {
-      // A robot whose ground truth has lost its publisher is gone, from an
-      // earlier run: its topic stays in the graph through this subscription.
       if (robot.subscription->get_publisher_count() == 0) {
         continue;
       }
@@ -179,9 +164,7 @@ private:
       refuse(out, placement.reason);
       return;
     }
-    // Gazebo refuses a name it already holds, as after a restart of this node,
-    // so the next free numbers are tried. Asking Gazebo for its scene instead,
-    // to find the taken names, knocked a walking Go2 over in 4 of 5 spawns.
+
     Shape shape = *placement.shape;
     bool spawned = false;
     for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {

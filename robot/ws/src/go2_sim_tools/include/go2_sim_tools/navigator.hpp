@@ -1,10 +1,6 @@
 // Copyright 2026 INF3995-102
 //
 // A Nav2 action client that gives up when the robot goes down.
-//
-// Shared by go2_sim_tools' hand-run tools. It spins itself, one step at a time, so a
-// tool can be written as a plain sequence of goals with every callback running
-// on the same thread as that sequence, and nothing needing a lock.
 #pragma once
 
 #include <chrono>

@@ -1,14 +1,6 @@
 // Copyright 2026 INF3995-102
 //
 // Place an obstacle in the robot's path, and score how the robot got past it.
-//
-// The pure half of the obstacle_trial node, kept free of ROS and Gazebo so it
-// can be unit tested. A box is dropped yawed to the robot's direction of
-// travel, so its near face is square to the robot.
-//
-// Distances are in metres, times in seconds and angles in radians, all in the
-// Gazebo world frame. For a robot spawned at the origin that is also the map
-// frame its goals are given in.
 #pragma once
 
 #include <optional>
@@ -120,7 +112,6 @@ bool seals_passage(
   const World & world, const std::vector<Shape> & dropped, const Shape & candidate, Point robot);
 
 
-// An obstacle's colour, each part from 0 to 1.
 struct Color
 {
   double r;

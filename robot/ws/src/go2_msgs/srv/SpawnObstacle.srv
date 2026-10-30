@@ -1,32 +1,29 @@
-# SpawnObstacle.srv: drop a box or cylinder into the running Gazebo world.
-# Every field is optional: zero or empty means its default.
-# In front of this robot, by namespace (go2_1). Empty means the only robot running.
+# SpawnObstacle.srv
 string robot_id
-# Instead, at x, y in the world frame.
+
 bool at_position
 float64 x
 float64 y
-# box (default) or cylinder.
+
 string shape
-# red, green, blue, yellow, orange (default), purple, white, black, grey, or #rrggbb.
+
 string color
-# Box side or cylinder diameter, metres. 0 means 0.5.
+
 float64 size
-# Metres. 0 means 1.0. The scan only sees what reaches above 0.30 m.
+
 float64 height
-# Metres from the robot's centre to the obstacle's near face. 0 means 1.5; 0.9 at least.
+
 float64 lead
-# Sideways shift, metres, positive to the robot's left.
+
 float64 offset
-# Skip the placement rules: off walls, 1.2 m from other obstacles, 0.9 m from
-# robots, never sealing a passage. It still never lands on a robot.
+
 bool force
 ---
 bool success
-# Why it was refused, when it was.
+
 string message
-# obstacle_1, obstacle_2, ...: what RemoveObstacle takes.
+
 string name
-# Where it went, in the world frame.
+
 float64 x
 float64 y

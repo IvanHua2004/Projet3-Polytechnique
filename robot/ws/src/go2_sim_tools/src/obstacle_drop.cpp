@@ -2,19 +2,6 @@
 //
 // Drop obstacles in front of robots that are already on their way somewhere,
 // exploring for instance, and report how each one was handled.
-//
-//   ros2 run go2_sim_tools obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
-//     --robots go2_1 go2_2 --every 40 --count 6
-//   ros2 run go2_sim_tools obstacle_drop --world W --robots go2_1 go2_2 --lead 1.0 2.0 \
-//     --offset -0.3 0.3 --shape box cylinder --size 0.3 0.7 --seed 7
-//
-// --lead, --offset and --size take a range: every drop draws between the
-// smallest and largest value given, and picks among the --shape values. The
-// seed is printed, and --seed repeats the sequence of draws; which of them
-// land still depends on where the robots are walking.
-//
-// One row per drop goes to /home/ws/trials/csv/obstacle_drop_<time>.csv, or
-// to --csv: a relative path lands in that same git-ignored folder.
 
 #include <unistd.h>
 

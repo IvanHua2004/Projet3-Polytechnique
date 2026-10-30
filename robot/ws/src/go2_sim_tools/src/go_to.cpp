@@ -1,14 +1,6 @@
 // Copyright 2026 INF3995-102
 //
 // Send the robot to one point, checking first that it can get there.
-//
-//   ros2 run go2_sim_tools go_to --world W --suggest       reachable points in W
-//   ros2 run go2_sim_tools go_to --world W --x -3.1 --y 0.5
-//   ros2 run go2_sim_tools go_to --x 2.0 --y 1.0           unchecked, as on the robot
-//
-// With --world it refuses a goal inside an obstacle, or walled off from the
-// robot, and says why, instead of letting Nav2 answer 208 with no reason. It
-// exits non-zero on anything but "reached", so it scripts.
 
 #include <cstdio>
 #include <exception>

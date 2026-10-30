@@ -3,24 +3,6 @@
 // The escape recovery, for a robot whose centre has ended up within
 // robot_radius of an obstacle: it drives the robot out, slowly, one of the
 // ways escape_plan.hpp allows from the local and global costmaps.
-//
-// Nav2's BackUp, DriveOnHeading and Spin cannot, since each first checks the
-// footprint where the robot stands, and that footprint touches the obstacle.
-// This one skips that check, keeping the whole body clear by its own, and its
-// commands still pass through the velocity smoother and the collision monitor.
-// The monitor holds any command once the obstacle is inside its zone for that
-// motion, moving away included, so a way that has not moved the robot within
-// HELD seconds gives way to the next best. So does one that brings the body
-// nearer an obstacle than planned: the gait drifts, stepping sideways most of
-// all, which also walks it back about half as far.
-//
-// It serves a BackUp action, so a behavior tree calls it as
-//   <BackUp server_name="escape" backup_dist="0.30" backup_speed="0.10"/>
-// backup_dist being the furthest it drives and backup_speed its speed. It
-// succeeds once the robot's centre is `clearance` from every lethal cell, or it
-// has driven backup_dist one way and gained clearance. It fails at once when
-// the robot is already that clear, or no way is safe, so a RoundRobin of
-// recoveries moves straight on to the next.
 
 #include <cmath>
 #include <exception>

@@ -1,15 +1,6 @@
 // Copyright 2026 INF3995-102
 //
 // Drive at a goal, drop an obstacle in the robot's path, and score the dodge.
-//
-//   ros2 run go2_sim_tools obstacle_trial --world W --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
-//   ros2 run go2_sim_tools obstacle_trial --world W --random --repeat 10 --lead 1.0 2.0 \
-//     --offset -0.3 0.3 --trigger 0.5 2.0 --shape box cylinder --random-goal
-//   ros2 run go2_sim_tools obstacle_trial --world W --at 2.5,0.2 3.0,-0.4 --lead 1.2
-//   ros2 run go2_sim_tools obstacle_trial --world W --random-route --repeat 8 --lead 1.0 2.0
-//
-// Simulation only: the obstacle is spawned through Gazebo and the dodge is
-// scored against ground truth.
 
 #include <unistd.h>
 

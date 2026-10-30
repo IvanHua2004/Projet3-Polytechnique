@@ -1,17 +1,6 @@
 // Copyright 2026 INF3995-102
 //
 // Tour a world with Nav2 goals and save the map that comes out.
-//
-//   ros2 run go2_sim_tools map_world --world W
-//   ros2 run go2_sim_tools map_world --world W --output /home/ws/src/go2_nav/maps/name
-//
-// The map goes to /home/ws/trials/maps/<world>_<time>.pgm and .yaml, or to
-// --output: a relative name lands in that same git-ignored folder. It is the
-// reference compare_maps checks an exploration's maps against.
-//
-// The waypoints come from the world file, so this only works in simulation. The
-// saved map yaml records which world it was toured on, and nav.launch.py
-// refuses to start if the world it is given disagrees.
 
 #include <spawn.h>
 #include <sys/wait.h>

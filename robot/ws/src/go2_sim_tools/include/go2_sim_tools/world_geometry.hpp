@@ -2,10 +2,6 @@
 //
 // A Gazebo world file, read and rasterised the way Nav2's global costmap sees
 // it, for choosing and checking goals before they are sent.
-//
-// Handles arena.sdf and anything generate_world.py emits; both use only boxes
-// and cylinders. None of this can run on the physical robot, which has no world
-// file to read: it sets up and inspects tests in simulation.
 #pragma once
 
 #include <map>

@@ -2,8 +2,7 @@
 //
 // Which of Gazebo's clock ticks clock_relay passes on to ROS: the first, then
 // the first of each period of simulated time, and any tick that goes back in
-// time (a world reset). With 1 ms physics steps and a 4 ms period, that is
-// every fourth tick, each one on a multiple of 4 ms.
+// time (a world reset).
 #pragma once
 
 #include <cstdint>

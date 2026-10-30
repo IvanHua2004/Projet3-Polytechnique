@@ -10,15 +10,14 @@ namespace go2_nav
 {
 namespace
 {
-// Seconds between the poses checked along a candidate.
+
 constexpr double STEP = 0.05;
-// Clearance a candidate must gain to be worth driving.
+
 constexpr double GAIN = 0.05;
-// Clearance it may lose on the way: less than a cell, to absorb rounding.
+
 constexpr double SLACK = 0.01;
 
-// The least clearance over the views of a point at (ahead, left) in the
-// robot's frame, with the robot at poses[i] in views[i].
+
 double point_clearance(
   const std::vector<View> & views, const std::vector<Pose2D> & poses, double ahead, double left,
   double reach)
