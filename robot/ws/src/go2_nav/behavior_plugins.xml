@@ -1,0 +1,5 @@
+<library path="go2_nav_escape">
+  <class type="go2_nav::Escape" base_class_type="nav2_core::Behavior">
+    <description>Drives a robot whose centre is too close to an obstacle back out of it.</description>
+  </class>
+</library>

@@ -255,6 +255,7 @@ All four take these:
 | `gui` | `true` | Open the Gazebo window. Set false to run headless |
 | `headless_rendering` | `false` | With `gui:=false` and no X display, render the lidar through EGL |
 | `world` | random on `slam` and `exploration`, `arena.sdf` on `sim` and `nav` | Path to the Gazebo world |
+| `clock_rate` | `250` | Times per simulated second `/clock` is published. Gazebo steps every 1 ms, but every node handles every `/clock` message: at 1000, two robots ran at 0.46 of real time with the Gazebo window open, against 0.87 at 250 |
 
 Random worlds ([random-worlds.md](docs/random-worlds.md)):
 

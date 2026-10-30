@@ -18,8 +18,10 @@ robot/
     │   ├── unitree_go2_ros2/    vendored upstream, do not modify
     │   ├── go2_bringup/         top level launch files: world, robot, sim,
     │   │                        slam, nav, exploration
-    │   ├── go2_nav/             Nav2 and slam_toolbox configuration, maps
-    │   ├── go2_sim_tools/       simulation-only test tools, obstacle bridge
+    │   ├── go2_nav/             Nav2 and slam_toolbox configuration, maps,
+    │   │                        the escape recovery
+    │   ├── go2_sim_tools/       simulation-only test tools, obstacle bridge,
+    │   │                        clock relay
     │   ├── go2_msgs/            robot state message and mission services
     │   ├── go2_controller/      starts and stops algorithms for the website
     │   ├── go2_self_exploration/ frontier exploration, a mission algorithm
@@ -42,8 +44,8 @@ services and actions, never by including each other's headers.
 |---|---|---|
 | `unitree_go2_ros2` | robot description, CHAMP gait controller, Gazebo bringup | vendored, read only |
 | `go2_bringup` | top level launch files, the single entry point | launch files |
-| `go2_nav` | Nav2 parameters, slam_toolbox parameters, maps, the scan filter | YAML, C++ |
-| `go2_sim_tools` | simulation-only test tools, and the `/spawn_obstacle` bridge | C++ |
+| `go2_nav` | Nav2 parameters and behavior tree, slam_toolbox parameters, maps, the scan filter, the escape recovery | YAML, XML, C++ |
+| `go2_sim_tools` | simulation-only test tools, the `/spawn_obstacle` bridge and the `/clock` relay | C++ |
 | `go2_msgs` | `RobotState` message and mission control services | interfaces |
 | `go2_controller` | starts and stops algorithms for the website, over rosbridge | C++ |
 | `go2_self_exploration` | frontier exploration, launched by `go2_controller` | C++ |
@@ -80,7 +82,7 @@ are still Python, which is normal and does not make the package a Python one.
 
 Mission code is C++, and so are the simulation tools in `go2_sim_tools`
 (`go_to`, `map_world`, `compare_maps`, `obstacle_trial`, `obstacle_drop`,
-`obstacle_bridge`; see the [README](../README.md#test-tools)). They share
+`obstacle_bridge`, `clock_relay`; see the [README](../README.md#test-tools)). They share
 `Navigator` (the Nav2 action client), `Floor` (the world file) and
 `CommandLine` (the flags). They need Gazebo or a world file, so none runs on
 the physical robot, and `go2_nav` stays free of Gazebo dependencies.
@@ -358,7 +360,9 @@ Nothing else is suppressed. When the linter fails, it has found something.
 | `go2_sim_tools` | `test/test_map_compare.cpp`, gtest | `compare_maps`' map placement and scores |
 | `go2_sim_tools` | `test/test_trial_files.cpp`, gtest | where the tools write their files |
 | `go2_sim_tools` | `test/test_obstacle_request.cpp`, gtest | where `/spawn_obstacle` puts an obstacle, its refusals, names and removal |
+| `go2_sim_tools` | `test/test_clock_throttle.cpp`, gtest | which of Gazebo's clock ticks `clock_relay` passes on |
 | `go2_nav` | `test/test_scan_filter.cpp`, gtest | the scan split around other robots in `robot_scan_filter` |
+| `go2_nav` | `test/test_escape_plan.cpp`, gtest | which way the escape recovery drives a robot out of a wall's zone |
 | `go2_sim_tools` | `test/test_command_line.cpp`, gtest | the tools' flags |
 | `go2_nav` | `test/test_slam_parameter_rewrite.py`, pytest | every sensor topic `slam.launch.py` hands a namespaced Nav2 resolves under that robot |
 | `go2_sim_world` | `test/test_generate_world.py`, pytest | the random world generator's guarantees |

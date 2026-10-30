@@ -140,6 +140,11 @@ private:
     std::vector<std::string> known;
     std::vector<Point> positions;
     for (const auto & [topic, robot] : robots_) {
+      // A robot whose ground truth has lost its publisher is gone, from an
+      // earlier run: its topic stays in the graph through this subscription.
+      if (robot.subscription->get_publisher_count() == 0) {
+        continue;
+      }
       known.push_back(robot.id);
       if (!robot.samples.empty()) {
         positions.emplace_back(robot.samples.back().x, robot.samples.back().y);

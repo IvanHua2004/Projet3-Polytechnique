@@ -6,6 +6,13 @@ if(NOT CMAKE_CXX_STANDARD)
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav2_behaviors REQUIRED)
+find_package(nav2_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(nav2_util REQUIRED)
+find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
@@ -27,11 +34,41 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
+# Where the escape recovery drives. Free of ROS, so it is unit tested.
+add_library(go2_nav_escape_plan STATIC src/escape_plan.cpp)
+target_include_directories(go2_nav_escape_plan PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+set_target_properties(go2_nav_escape_plan PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The escape recovery, loaded by behavior_server; behavior_trees/ calls it.
+add_library(go2_nav_escape SHARED src/escape.cpp)
+# nav2_behaviors' TimedBehavior and nav2_core are headers, exported as such.
+target_include_directories(go2_nav_escape PRIVATE
+  ${nav2_behaviors_INCLUDE_DIRS}
+  ${nav2_core_INCLUDE_DIRS}
+)
+target_link_libraries(go2_nav_escape
+  go2_nav_escape_plan
+  nav2_costmap_2d::nav2_costmap_2d_client
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${nav2_msgs_TARGETS}
+)
+pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
+
 install(TARGETS robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
+install(TARGETS go2_nav_escape
+  LIBRARY DESTINATION lib
+)
 
-install(DIRECTORY config launch maps
+install(DIRECTORY behavior_trees config launch maps
   DESTINATION share/${PROJECT_NAME}
 )
 
@@ -49,6 +86,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_scan_filter test/test_scan_filter.cpp)
   target_link_libraries(test_scan_filter go2_nav_scan_filter)
+
+  ament_add_gtest(test_escape_plan test/test_escape_plan.cpp)
+  target_link_libraries(test_escape_plan go2_nav_escape_plan)
 
   ament_add_pytest_test(test_slam_parameter_rewrite test/test_slam_parameter_rewrite.py)
 

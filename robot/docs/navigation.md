@@ -213,7 +213,7 @@ because everything downstream of a broken stage lies.
 
 ```bash
 ros2 topic echo /odom/ground_truth --once --field pose.pose.position  # 1. upright?
-ros2 topic hz /clock                      # 2. ~950 Hz, 1 ms steps
+ros2 topic hz /clock                      # 2. ~250 Hz (clock_rate) at real time
 ros2 control list_controllers             # 2. both active
 ros2 topic hz /scan                       # 3. ~10 Hz
 ros2 topic echo /scan --once --full-length | head -3   # 3. not all .inf
@@ -278,7 +278,7 @@ The action result gives you a number and nothing else:
 
 | Code | Name | What it really means |
 |---|---|---|
-| `205` | `START_OCCUPIED` | the robot's own cell is lethal or inscribed, often a costmap just cleared by a recovery and not yet repopulated |
+| `205` | `START_OCCUPIED` | the robot's centre is within 0.35 m of an obstacle, or a costmap was just cleared by a recovery and not yet repopulated. The escape recovery should have driven it out first (below) |
 | `206` | `GOAL_OCCUPIED` | your goal is within 0.35 m of an obstacle |
 | `208` | `NO_VALID_PATH` | no route, typically speckle in the map |
 
@@ -293,6 +293,32 @@ the same cell, in RViz or from a script:
   occupied cell within 0.35 m. Hunt for speckle, not for a planner bug.
 - map `0` but costmap `-1` (unknown) — a recovery just cleared the costmap and
   the static layer has not caught up. Wait two seconds.
+
+**The escape recovery.** The gait drifts, turning on the spot most of all, so a
+robot can stop with its centre within `robot_radius` (0.35 m) of a wall. The
+planner then refuses every goal with `205`, and Nav2's own BackUp, Spin and
+DriveOnHeading refuse to move, because each first checks the footprint where
+the robot stands. Frontier exploration then gave up after ten failed goals in
+as many seconds, leaving the robot upright and still.
+
+`go2_nav`'s tree (`behavior_trees/navigate_to_pose.xml`) answers `205` with
+`go2_nav::Escape` (`src/escape.cpp`), then plans again. It reads both costmaps,
+since the sensors see nothing nearer than 0.45 m and a wall that close may be
+only in the map, and drives at 0.1 m/s forward or back, straight or turning,
+whichever gains the most clearance, until the centre is 0.45 m clear or it has
+driven 0.3 m. Its commands still go through the smoother and the collision
+monitor. It also leads the recoveries after a failed `FollowPath`, where it
+steps aside at once unless the robot is too close to something. In the
+behavior_server log:
+
+```
+Escaping from 0.23 m of the nearest obstacle at 0.10 m/s, -0.20 rad/s
+Escaped, 0.35 m from the nearest obstacle
+```
+
+`No way out` means every direction comes closer to something. The collision
+monitor's zone also holds the escape when it already holds the obstacle in the
+direction the escape takes.
 
 ## What was measured
 

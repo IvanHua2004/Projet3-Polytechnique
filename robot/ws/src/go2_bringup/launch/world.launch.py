@@ -58,12 +58,14 @@ def launch_setup(context, *args, **kwargs):
         launch_arguments={"gz_args": gz_args}.items(),
     )
 
-    clock_bridge = Node(
-        package="ros_gz_bridge",
-        executable="parameter_bridge",
-        name="clock_bridge",
+    # Gazebo ticks its clock every 1 ms; every node on sim time handles each
+    # /clock message, so the relay passes on only clock_rate per sim second.
+    clock_relay = Node(
+        package="go2_sim_tools",
+        executable="clock_relay",
+        name="clock_relay",
         output="screen",
-        arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+        parameters=[{"rate": float(LaunchConfiguration("clock_rate").perform(context))}],
     )
 
     # /spawn_obstacle and /remove_obstacle for this world (R.F.18). The world
@@ -76,7 +78,7 @@ def launch_setup(context, *args, **kwargs):
         parameters=[{"world_file": world, "use_sim_time": True}],
     )
 
-    return [gz_sim, clock_bridge, obstacle_bridge]
+    return [gz_sim, clock_relay, obstacle_bridge]
 
 
 def generate_launch_description():
@@ -114,6 +116,14 @@ def generate_launch_description():
                         "server on its own. With no display reachable the GUI "
                         "aborts and takes the server down with it, so set this "
                         "rather than unsetting DISPLAY.",
+        ),
+        DeclareLaunchArgument(
+            "clock_rate", default_value="250",
+            description="Times per simulated second /clock is published. "
+                        "Gazebo steps every 1 ms, but each of the sixty-odd "
+                        "nodes of two robots handles every /clock message: at "
+                        "1000 two robots ran at 0.46 of real time with the "
+                        "Gazebo window open, at 250 at 0.87.",
         ),
         DeclareLaunchArgument(
             "headless_rendering", default_value="false",
