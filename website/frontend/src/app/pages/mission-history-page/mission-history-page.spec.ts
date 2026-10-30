@@ -1,0 +1,191 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { ApiEndpoint } from '@app/constants/const/api.const';
+import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
+import { ContractState } from '@app/constants/types/contract-state.type';
+import { environment } from '@environments/environment';
+import { MissionHistoryPage } from './mission-history-page';
+
+const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
+const MISSIONS = [
+  { id: 2, startedAt: '2026-10-30T18:02:11+00:00', eventCount: 2 },
+  { id: 1, startedAt: '2026-10-29T09:00:00+00:00', eventCount: 1 },
+];
+const EVENT_AT = '2026-10-30T18:02:15+00:00';
+
+describe('MissionHistoryPage', () => {
+  let fixture: ComponentFixture<MissionHistoryPage>;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(MissionHistoryPage);
+    TestBed.tick();
+  });
+
+  afterEach(() => http.verify());
+
+  function page(): HTMLElement {
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  function text(selector: string): string {
+    return page().querySelector(selector)?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
+  }
+
+  function buttonLabelled(label: string): HTMLButtonElement {
+    const buttons = [...page().querySelectorAll<HTMLButtonElement>('.limit-btn')];
+    return buttons.filter((button) => button.textContent?.trim() === label)[0];
+  }
+
+  function missionRow(index: number): HTMLButtonElement {
+    return page().querySelectorAll<HTMLButtonElement>('.mission-row')[index];
+  }
+
+  async function answer(url: string, body: object): Promise<void> {
+    http.expectOne(url).flush(body);
+    await fixture.whenStable();
+  }
+
+  async function answerList(url = `${MISSIONS_URL}?limit=10`): Promise<void> {
+    await answer(url, { missions: MISSIONS, total: 37 });
+  }
+
+  async function click(button: HTMLButtonElement): Promise<void> {
+    button.click();
+    TestBed.tick();
+  }
+
+  it('should list the ten most recent missions by default, without asking for their events', async () => {
+    await answerList();
+
+    expect(buttonLabelled('10').getAttribute('aria-pressed')).toBe('true');
+    expect(text('.mission-total')).toBe('2 sur 37 missions');
+    expect(page().querySelectorAll('.mission-row').length).toBe(2);
+    expect(text('.mission-count')).toBe('2 événements');
+    expect(page().querySelector('.mission-log')).toBeNull();
+  });
+
+  it('should ask for the number of missions the filter says', async () => {
+    await answerList();
+
+    await click(buttonLabelled('50'));
+    await answerList(`${MISSIONS_URL}?limit=50`);
+    expect(buttonLabelled('50').getAttribute('aria-pressed')).toBe('true');
+    expect(buttonLabelled('10').getAttribute('aria-pressed')).toBe('false');
+
+    await click(buttonLabelled('Toutes'));
+    await answerList(MISSIONS_URL);
+    expect(buttonLabelled('Toutes').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('should show the events of an opened mission as the lines of its log file, in local time', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answer(`${MISSIONS_URL}/2/logs`, {
+      id: 2,
+      startedAt: MISSIONS[0].startedAt,
+      events: [
+        { robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT },
+        { robot: 'go2_2', event: ContractState.Returning, at: EVENT_AT },
+      ],
+    });
+
+    expect(missionRow(0).getAttribute('aria-expanded')).toBe('true');
+    const lines = [...page().querySelectorAll('.event-log li')].map((line) => line.textContent?.trim().replace(/\s+/g, ' ') ?? '');
+    expect(lines.length).toBe(2);
+    const [, robot, event, shownAt] = /^(\S+) : (\S+) (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})$/.exec(lines[0]) ?? [];
+    expect([robot, event]).toEqual(['go2_1', ContractState.Exploring]);
+    // Without an offset, Date reads shownAt as local time: it is the same instant only if it was shown in local time.
+    expect(new Date(shownAt).getTime()).toBe(new Date(EVENT_AT).getTime());
+  });
+
+  it('should colour an event like the status of its state on the dashboard', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answer(`${MISSIONS_URL}/2/logs`, {
+      id: 2,
+      startedAt: MISSIONS[0].startedAt,
+      events: [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }],
+    });
+
+    expect(page().querySelector('.event-log .status-maintenance')?.textContent).toBe(ContractState.Error);
+  });
+
+  it('should close an opened mission, and fetch its events again when it is reopened', async () => {
+    await answerList();
+    const log = { id: 2, startedAt: MISSIONS[0].startedAt, events: [] };
+
+    await click(missionRow(0));
+    await answer(`${MISSIONS_URL}/2/logs`, log);
+    expect(page().querySelector('.mission-log')).not.toBeNull();
+
+    await click(missionRow(0));
+    await fixture.whenStable();
+    expect(page().querySelector('.mission-log')).toBeNull();
+
+    await click(missionRow(0));
+    await answer(`${MISSIONS_URL}/2/logs`, log);
+    expect(text('.mission-log')).toBe('Aucun événement enregistré pour cette mission.');
+  });
+
+  it('should not show the events of the previous mission while the next one loads', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answer(`${MISSIONS_URL}/2/logs`, {
+      id: 2,
+      startedAt: MISSIONS[0].startedAt,
+      events: [{ robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT }],
+    });
+
+    await click(missionRow(1));
+    expect(page().querySelectorAll('.mission-log').length).toBe(1);
+    expect(page().querySelector('.event-log')).toBeNull();
+    expect(text('.mission-log')).toBe('Chargement…');
+    await answer(`${MISSIONS_URL}/1/logs`, { id: 1, startedAt: MISSIONS[1].startedAt, events: [] });
+  });
+
+  it('should keep only the answer to the latest filter', async () => {
+    await answerList();
+
+    await click(buttonLabelled('50'));
+    const slowAnswer = http.expectOne(`${MISSIONS_URL}?limit=50`);
+    await click(buttonLabelled('100'));
+
+    expect(slowAnswer.cancelled).toBe(true);
+    await answerList(`${MISSIONS_URL}?limit=100`);
+    expect(buttonLabelled('100').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('should say so when no mission has been recorded', async () => {
+    await answer(`${MISSIONS_URL}?limit=10`, { missions: [], total: 0 });
+
+    expect(text('.missions')).toBe('Aucune mission enregistrée pour le moment.');
+    expect(page().querySelector('.mission-total')).toBeNull();
+  });
+
+  it('should say so when the backend is unreachable', async () => {
+    http.expectOne(`${MISSIONS_URL}?limit=10`).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+
+    expect(text('.message-error')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+  });
+
+  it('should say so when the events of a mission cannot be fetched', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    http.expectOne(`${MISSIONS_URL}/2/logs`).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+
+    expect(text('.mission-log')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+  });
+});

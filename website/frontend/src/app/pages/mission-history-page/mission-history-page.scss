@@ -1,0 +1,171 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.limit-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.limit-label,
+.mission-total {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.mission-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-btn {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.35em 1em;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.limit-btn:hover {
+  border-color: var(--cyan-dim);
+}
+
+.limit-btn.active {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.14);
+  color: var(--cyan);
+}
+
+.missions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mission:hover {
+  border-color: var(--cyan-dim);
+}
+
+.mission.open {
+  border-color: var(--cyan);
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+}
+
+.mission-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  width: 100%;
+  padding: 1rem clamp(1rem, 3vw, 1.5rem);
+  font: inherit;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mission-day {
+  font-weight: 700;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-count {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  align-self: center;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: 0.25rem;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+}
+
+.mission.open .chevron {
+  border-color: var(--cyan);
+  transform: rotate(-135deg);
+}
+
+.mission-log {
+  padding: 1rem clamp(1rem, 3vw, 1.5rem);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.event-log {
+  // A long mission scrolls inside its own panel, the list of missions stays in view.
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 0.9rem;
+  line-height: 1.8;
+  // The page turns selection off: these lines are meant to be copied.
+  user-select: text;
+}
+
+.event-robot {
+  font-weight: 700;
+}
+
+.event-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+// The only state without a text colour in the shared status utilities.
+.status-not-ready {
+  color: var(--amber);
+}
+
+.message {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.message-error {
+  color: var(--red);
+}

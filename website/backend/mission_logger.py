@@ -1,35 +1,60 @@
-# Writes each robot state event of the current mission to logs/mission-<start date>.log
+# Stores each mission and the robot state events it went through in a TinyDB database
 
-import os
 import threading
-from datetime import datetime
+from datetime import UTC, datetime
 
-from constants.mission import MISSION_LOG_NAME_FORMAT, MISSION_LOGS_DIR
+from tinydb import TinyDB
+from tinydb.operations import add
+
+from constants.mission import MISSION_DB_PATH, MISSIONS_TABLE
+
+
+def _now():
+    # With its offset, so the dashboard can show it in local time: the backend's container runs in UTC.
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class MissionLogger:
 
-    def __init__(self, logs_dir=MISSION_LOGS_DIR):
-        self._logs_dir = logs_dir
-        self._path = None
+    def __init__(self, db_path=MISSION_DB_PATH):
+        self._missions = TinyDB(db_path, create_dirs=True, indent=2).table(MISSIONS_TABLE)
+        self._current_id = None
+        # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
-    @property
-    def path(self):
-        return self._path
-
     def start(self):
-        os.makedirs(self._logs_dir, exist_ok=True)
         with self._lock:
-            self._path = os.path.join(self._logs_dir, datetime.now().strftime(MISSION_LOG_NAME_FORMAT))
+            self._current_id = self._missions.insert({"started_at": _now(), "events": []})
 
     def stop(self):
         with self._lock:
-            self._path = None
+            self._current_id = None
 
     def log(self, robot_id, event):
         with self._lock:
-            if self._path is None:
+            if self._current_id is None:
                 return
-            with open(self._path, "a") as file:
-                file.write(f"{robot_id} : {event} {datetime.now().isoformat(timespec='seconds')}\n")
+            entry = {"robot": robot_id, "event": event, "at": _now()}
+            self._missions.update(add("events", [entry]), doc_ids=[self._current_id])
+
+    def missions(self, limit=None):
+        """Return the most recent missions first, without their events."""
+        with self._lock:
+            documents = self._missions.all()
+        newest_first = sorted(documents, key=lambda document: document.doc_id, reverse=True)
+        return [{"id": document.doc_id,
+                 "startedAt": document["started_at"],
+                 "eventCount": len(document["events"])}
+                for document in newest_first[:limit]]
+
+    def count(self):
+        with self._lock:
+            return len(self._missions)
+
+    def mission(self, mission_id):
+        """Return a mission with all its events, or None if there is no such mission."""
+        with self._lock:
+            document = self._missions.get(doc_id=mission_id)
+        if document is None:
+            return None
+        return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"]}

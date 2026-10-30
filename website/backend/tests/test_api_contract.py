@@ -2,17 +2,81 @@ import threading
 
 import extensions
 from constants.http_status import (
+    BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
+    NOT_FOUND_CODE,
     NOT_IMPLEMENTED_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
+from constants.robot_state import RobotState
+from socket_events import emit_state_update
 
 ROBOTS = {"robots": ["go2_1"]}
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/missions").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/missions/analysis").status_code == NOT_IMPLEMENTED_CODE
+
+
+def test_list_missions_is_empty_before_the_first_mission(client):
+    response = client.get("/api/missions")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"missions": [], "total": 0}
+
+
+def test_list_missions_returns_the_most_recent_first_up_to_the_limit(client):
+    for _ in range(3):
+        extensions.mission_logger.start()
+
+    body = client.get("/api/missions?limit=2").get_json()
+
+    assert [mission["id"] for mission in body["missions"]] == [3, 2]
+    assert body["total"] == 3
+
+
+def test_list_missions_without_a_limit_returns_them_all(client):
+    for _ in range(3):
+        extensions.mission_logger.start()
+
+    assert [mission["id"] for mission in client.get("/api/missions").get_json()["missions"]] == [3, 2, 1]
+
+
+def test_list_missions_refuses_a_limit_that_is_not_a_positive_integer(client):
+    for limit in ("0", "-5", "abc", ""):
+        response = client.get(f"/api/missions?limit={limit}")
+
+        assert response.status_code == BAD_REQUEST_CODE, limit
+
+
+def test_mission_logs_of_an_unknown_mission_answers_404(client):
+    assert client.get("/api/missions/999/logs").status_code == NOT_FOUND_CODE
+
+
+def test_a_mission_is_recorded_from_start_to_stop(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    monkeypatch.setattr(extensions.robot_client, "stop_mission", lambda robot_id: (True, "ok"))
+
+    emit_state_update("go2_1", RobotState.IDLE)
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    client.post("/api/mission/stop", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    missions = client.get("/api/missions").get_json()["missions"]
+    assert [(mission["id"], mission["eventCount"]) for mission in missions] == [(1, 1)]
+    event = client.get("/api/missions/1/logs").get_json()["events"][0]
+    assert (event["robot"], event["event"]) == ("go2_1", "EXPLORING")
+
+
+def test_a_refused_start_records_no_mission(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: (False, "A mission is already running"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+
+    assert client.get("/api/missions").get_json()["total"] == 0
 
 
 def test_list_robots_returns_every_configured_robot_offline_until_it_reports(client):

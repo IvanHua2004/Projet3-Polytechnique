@@ -91,6 +91,14 @@ the frontend receives.
   "robots": ["robot-1", "robot-2"], "platform": "web", "distance": 42.7
 }
 // → 201 { "missionId": "mission-123", "status": "saved" }
+
+// GET missions?limit=10: most recent first, without their events. No limit: all
+// of them. 400 if limit is not a positive integer. total counts every mission.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6 }], "total": 37 }
+
+// GET missions/3/logs: 404 if there is no such mission
+// → 200 { "id": 3, "startedAt": "2026-10-30T18:02:11+00:00",
+//         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }] }
 ```
 
 ### Config
@@ -172,6 +180,8 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions?limit=` | none → `{ missions, total }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -201,3 +211,10 @@ it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
 it through `go2_controller/algorithms.hpp`.
 
 `state` uses the `RobotState` values from Conventions.
+
+Missions are stored by `mission_logger.py` in a TinyDB database,
+`data/missions.json`, one document per mission: its start date and the state
+changes between an accepted `POST /api/mission/start` and an accepted
+`POST /api/mission/stop`. Dates are in UTC with their offset; the dashboard shows
+them in local time. `GET /api/missions` sorts by most recent only for now, not by
+any attribute as R.F.12 asks.

@@ -4,7 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Blueprint, jsonify, request
 
 from constants.http_status import (
+    BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
+    NOT_FOUND_CODE,
     NOT_IMPLEMENTED_CODE,
     NOT_IMPLEMENTED_MESSAGE,
     OK_CODE,
@@ -85,7 +87,10 @@ def save_mission():
 
 @api.route("/api/missions", methods=["GET"])
 def list_missions():
-    return _not_implemented()
+    limit = request.args.get("limit", type=int)
+    if "limit" in request.args and (limit is None or limit < 1):
+        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
@@ -98,9 +103,12 @@ def get_mission(mission_id):
     return _not_implemented()
 
 
-@api.route("/api/missions/<mission_id>/logs", methods=["GET"])
+@api.route("/api/missions/<int:mission_id>/logs", methods=["GET"])
 def get_mission_logs(mission_id):
-    return _not_implemented()
+    mission = mission_logger.mission(mission_id)
+    if mission is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
+    return jsonify(mission)
 
 
 @api.route("/api/missions/<mission_id>/map", methods=["GET"])

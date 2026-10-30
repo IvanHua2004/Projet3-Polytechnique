@@ -1,0 +1,83 @@
+from datetime import datetime
+
+import pytest
+
+from constants.robot_state import RobotState
+from mission_logger import MissionLogger
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    return tmp_path / "data" / "missions.json"
+
+
+@pytest.fixture
+def logger(db_path):
+    return MissionLogger(db_path)
+
+
+def test_an_event_outside_a_mission_is_not_stored(logger):
+    logger.log("go2_1", RobotState.IDLE)
+    logger.start()
+    logger.stop()
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission(1)["events"] == []
+
+
+def test_events_are_stored_in_order_under_their_mission(logger):
+    logger.start()
+    logger.log("go2_1", RobotState.STARTING)
+    logger.log("go2_2", RobotState.EXPLORING)
+    logger.start()
+    logger.log("go2_1", RobotState.RETURNING)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [
+        ("go2_1", "STARTING"), ("go2_2", "EXPLORING")]
+    assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [
+        ("go2_1", "RETURNING")]
+
+
+def test_dates_carry_their_utc_offset(logger):
+    logger.start()
+    logger.log("go2_1", RobotState.IDLE)
+
+    mission = logger.mission(1)
+    assert datetime.fromisoformat(mission["startedAt"]).utcoffset() is not None
+    assert datetime.fromisoformat(mission["events"][0]["at"]).utcoffset() is not None
+
+
+def test_missions_summarise_the_most_recent_first(logger):
+    logger.start()
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.start()
+
+    missions = logger.missions()
+    assert [(mission["id"], mission["eventCount"]) for mission in missions] == [(2, 0), (1, 1)]
+    assert "events" not in missions[0]
+    assert [mission["id"] for mission in logger.missions(limit=1)] == [2]
+    assert logger.count() == 2
+
+
+def test_an_unknown_mission_is_none(logger):
+    assert logger.mission(999) is None
+
+
+def test_missions_survive_a_backend_restart(logger, db_path):
+    logger.start()
+    logger.log("go2_1", RobotState.EXPLORING)
+
+    restarted = MissionLogger(db_path)
+    assert restarted.mission(1)["events"][0]["event"] == "EXPLORING"
+
+    restarted.start()
+    assert [mission["id"] for mission in restarted.missions()] == [2, 1]
+
+
+def test_a_mission_left_open_stays_closed_after_a_restart(logger, db_path):
+    logger.start()
+
+    restarted = MissionLogger(db_path)
+    restarted.log("go2_1", RobotState.EXPLORING)
+
+    assert restarted.mission(1)["events"] == []
