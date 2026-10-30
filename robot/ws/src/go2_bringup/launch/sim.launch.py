@@ -106,6 +106,11 @@ def generate_launch_description():
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
         DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the sensors through EGL instead "
+                        "of the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
             "web_bridge", default_value="true",
             description="Start rosbridge and go2_controller, which is what "
                         "lets the web dashboard run missions. Set false to keep "
@@ -127,6 +132,7 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": LaunchConfiguration("randomize"),
             "seed": LaunchConfiguration("seed"),
         }.items(),
@@ -152,8 +158,6 @@ def generate_launch_description():
             "topics_sub_glob": "'[/*/robot_state]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
-            # start_mission can wait up to node_controller's ready_timeout
-            # (60 s); roslibpy cannot raise the 5 s default per call.
             "default_call_service_timeout": "70.0",
         }.items(),
         condition=IfCondition(LaunchConfiguration("web_bridge")),

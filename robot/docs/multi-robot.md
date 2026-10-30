@@ -59,7 +59,7 @@ The maps are not merged: where two robots map the same place, the two grids
 line up only as well as their odometry did.
 
 Each robot knows where the others are from the shared TF tree, and
-`robot_scan_filter.py` uses it to split its `scan` in two, treating every
+`robot_scan_filter` uses it to split its `scan` in two, treating every
 other robot as a 0.7 m safety disc (its body plus a margin):
 
 - `scan_slam`, for SLAM: beams ending in a disc read as no return.
@@ -72,10 +72,16 @@ other robot as a 0.7 m safety disc (its body plus a margin):
 
 The disc is only as accurate as the two robots' SLAM estimates, so the
 collision monitor also reads the 3D cloud from 0.20 m up, which does see a
-Go2's body at close range. Its safety zone is the robot grown by 0.10 m; in
-`approach` mode the robot slows so that zone never reaches an obstacle, and
+Go2's body at close range. Its safety zone is the robot grown by 0.10 m, ahead
+when driving forward and behind when reversing; in `approach` mode the robot
+slows so that zone never reaches an obstacle, and
 stops short of it. Measured on 5 October 2026 with a 0.15 m margin, `go2_1`
 driven straight at a standing `go2_2` stopped 1.07 m from it, centre to centre.
+Both costmaps read the cloud too, so Nav2 plans round the other robot's body:
+`go2_1`, sent through `go2_2`'s spot, passed 1.42 m away (22 October 2026).
+Sent head-on at each other three times, they passed 1.26 to 2.12 m apart with
+no stop or fall (24 October). Once, `go2_1` then could not plan its last 0.9 m,
+apparently because `go2_2`'s body was left in its SLAM map.
 
 `exploration.launch.py` passes each robot the others' namespaces through
 `slam.launch.py`'s `other_robots`; with one robot the filter does not run.
@@ -130,6 +136,11 @@ ros2 launch go2_bringup exploration.launch.py num_robots:=2
 ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{}"
 ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission "{}"
 ```
+
+`start_mission` and `stop_mission` come from `node_controller`, which starts
+with the web bridge (`web_bridge:=true`, the default). Without it, call the
+mission manager directly: `/go2_1/mission_manager/start` with
+`"{robot_id: go2_1}"`.
 
 Each mission service controls only the robot named in its path. Wait until that
 robot's Nav2 lifecycle nodes and `joint_group_effort_controller` are active
