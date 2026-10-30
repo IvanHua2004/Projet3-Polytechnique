@@ -1,6 +1,6 @@
 <app-dashboard-header />
 
-<app-page-shell title="Missions actives">
+<app-page-shell title="Missions">
   <div class="table-wrap">
     <table class="missions-table">
       <thead>
@@ -9,7 +9,6 @@
           <th>Mission</th>
           <th>Robot</th>
           <th>Statut</th>
-          <th>Progression</th>
         </tr>
       </thead>
       <tbody>
@@ -19,18 +18,10 @@
             <td>{{ mission.name }}</td>
             <td>{{ mission.robots.length ? mission.robots.join(', ') : '-' }}</td>
             <td [class]="'status-' + mission.status">{{ statusLabel[mission.status] }}</td>
-            <td>
-              @if (mission.progress !== null) {
-                <div class="progress-cell">
-                  <div class="progress-bar">
-                    <div class="progress-fill" [style.width.%]="mission.progress"></div>
-                  </div>
-                  <span class="progress-value">{{ mission.progress }}%</span>
-                </div>
-              } @else {
-                <span class="dash">–</span>
-              }
-            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td class="empty" colspan="4">Aucune mission lancée. Sélectionnez des robots dans Robot Stats pour en lancer une.</td>
           </tr>
         }
       </tbody>

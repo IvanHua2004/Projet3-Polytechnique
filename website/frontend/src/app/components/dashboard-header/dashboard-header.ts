@@ -1,6 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { NAV_TABS } from '@app/constants/const/navigation.const';
+import { RobotDataService } from '@app/services/robot-data.service';
+import { RobotSocketService } from '@app/services/robot-socket.service';
 
 @Component({
   selector: 'app-dashboard-header',
@@ -9,5 +11,15 @@ import { NAV_TABS } from '@app/constants/const/navigation.const';
   styleUrl: './dashboard-header.scss',
 })
 export class DashboardHeader {
+  private readonly robotData = inject(RobotDataService);
+  // Every page has this header, so the live feed runs whichever page is opened first.
+  private readonly robotSocket = inject(RobotSocketService);
+
   protected readonly tabs = NAV_TABS;
+  protected readonly connected = this.robotSocket.connected;
+  protected readonly loadFailed = this.robotData.loadFailed;
+
+  protected retry(): void {
+    this.robotData.reload();
+  }
 }

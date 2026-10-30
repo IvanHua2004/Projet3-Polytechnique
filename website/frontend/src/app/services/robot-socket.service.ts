@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { io } from 'socket.io-client';
 import { SocketEvent } from '@app/constants/const/api.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
@@ -11,8 +11,16 @@ import { environment } from '@environments/environment';
 export class RobotSocketService {
   private readonly robotData = inject(RobotDataService);
   private readonly socket = io(environment.socketUrl);
+  private readonly isConnected = signal(false);
+
+  readonly connected = this.isConnected.asReadonly();
 
   constructor() {
+    this.socket.on('connect', () => this.isConnected.set(true));
+    this.socket.on('disconnect', () => this.isConnected.set(false));
+    // Updates sent while the link was down are lost: fetch the whole fleet again.
+    this.socket.io.on('reconnect', () => this.robotData.reload());
+
     this.socket.on(SocketEvent.StateUpdate, (update: StateUpdate) => {
       const status = STATUS_FOR_STATE.get(update.state);
       if (status !== undefined) {

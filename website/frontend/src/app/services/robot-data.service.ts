@@ -17,8 +17,10 @@ export class RobotDataService {
   private readonly http = inject(HttpClient);
   private readonly robots = signal<RobotStat[]>([]);
   private readonly selectedIds = signal(new Set<string>());
+  private readonly fetchFailed = signal(false);
 
   readonly all = this.robots.asReadonly();
+  readonly loadFailed = this.fetchFailed.asReadonly();
 
   readonly selectedCount = computed(() => this.selectedIds().size);
 
@@ -35,9 +37,19 @@ export class RobotDataService {
   );
 
   constructor() {
+    this.reload();
+  }
+
+  reload(): void {
     this.http.get<{ robots: RobotSummary[] }>(`${environment.apiUrl}${ApiEndpoint.Robots}`).subscribe({
-      next: ({ robots }) => this.robots.set(robots.map((robot) => this.toRobotStat(robot))),
-      error: () => this.robots.set([]),
+      next: ({ robots }) => {
+        this.fetchFailed.set(false);
+        this.robots.set(robots.map((robot) => this.toRobotStat(robot)));
+      },
+      error: () => {
+        this.fetchFailed.set(true);
+        this.robots.set([]);
+      },
     });
   }
 
