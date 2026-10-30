@@ -28,7 +28,7 @@ def test_list_missions_is_empty_before_the_first_mission(client):
 
 def test_list_missions_returns_the_most_recent_first_up_to_the_limit(client):
     for _ in range(3):
-        extensions.mission_logger.start()
+        extensions.mission_logger.start(["go2_1"])
 
     body = client.get("/api/missions?limit=2").get_json()
 
@@ -38,7 +38,7 @@ def test_list_missions_returns_the_most_recent_first_up_to_the_limit(client):
 
 def test_list_missions_without_a_limit_returns_them_all(client):
     for _ in range(3):
-        extensions.mission_logger.start()
+        extensions.mission_logger.start(["go2_1"])
 
     assert [mission["id"] for mission in client.get("/api/missions").get_json()["missions"]] == [3, 2, 1]
 
@@ -65,9 +65,63 @@ def test_a_mission_is_recorded_from_start_to_stop(client, monkeypatch):
     emit_state_update("go2_1", RobotState.IDLE)
 
     missions = client.get("/api/missions").get_json()["missions"]
-    assert [(mission["id"], mission["eventCount"]) for mission in missions] == [(1, 1)]
-    event = client.get("/api/missions/1/logs").get_json()["events"][0]
-    assert (event["robot"], event["event"]) == ("go2_1", "EXPLORING")
+    assert [(mission["id"], mission["eventCount"]) for mission in missions] == [(1, 2)]
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [(event["robot"], event["event"]) for event in events] == [("go2_1", "EXPLORING"), ("go2_1", "IDLE")]
+
+
+def test_a_mission_the_robot_ends_on_its_own_stops_recording(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+    emit_state_update("go2_1", RobotState.IDENTIFYING)
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
+
+
+def test_idle_repeated_before_the_robot_leaves_it_does_not_end_the_mission(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    monkeypatch.setitem(extensions.robot_client._status, "go2_1", {"state": RobotState.IDLE, "battery": None})
+
+    def robot_reports(message):
+        state = extensions.robot_client.record_state("go2_1", message)
+        if state is not None:
+            emit_state_update("go2_1", state)
+
+    # The robot accepts the start while still IDLE, and repeats its state until it leaves it.
+    client.post("/api/mission/start", json=ROBOTS)
+    robot_reports({"state": 0})
+    robot_reports({"state": 1})
+    robot_reports({"state": 0})
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
+
+
+def test_a_robot_that_refused_the_start_does_not_hold_the_mission_open(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: (robot_id == "go2_1", "ok"))
+
+    client.post("/api/mission/start", json={"robots": ["go2_1", "go2_2"]})
+    emit_state_update("go2_1", RobotState.IDLE)
+    emit_state_update("go2_1", RobotState.IDENTIFYING)
+
+    assert client.get("/api/missions").get_json()["missions"][0]["eventCount"] == 1
+
+
+def test_a_stop_the_robot_does_not_obey_keeps_recording(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    monkeypatch.setattr(extensions.robot_client, "stop_mission", lambda robot_id: (True, "forwarded"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    client.post("/api/mission/stop", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["EXPLORING"]
 
 
 def test_a_refused_start_records_no_mission(client, monkeypatch):
@@ -213,3 +267,67 @@ def test_identify_refused_answers_409_with_the_reason(client, monkeypatch):
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
     assert response.get_json()["message"] == "A mission is running"
+
+
+def test_states_reported_before_the_answer_to_the_start_are_recorded(client, monkeypatch):
+    def start(robot_id, algorithm_id):
+        emit_state_update(robot_id, RobotState.STARTING)
+        emit_state_update(robot_id, RobotState.EXPLORING)
+        return True, "ok"
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", start)
+    client.post("/api/mission/start", json=ROBOTS)
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["STARTING", "EXPLORING"]
+
+
+def test_a_state_from_before_the_click_is_not_recorded(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    emit_state_update("go2_1", RobotState.IDLE)
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["EXPLORING"]
+
+
+def test_a_refused_start_does_not_disturb_the_mission_already_running(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (False, "running"))
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    assert client.get("/api/missions").get_json()["total"] == 1
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
+
+
+def test_a_mission_over_before_the_answer_arrives_does_not_stay_open(client, monkeypatch):
+    def start(robot_id, algorithm_id):
+        emit_state_update(robot_id, RobotState.STARTING)
+        emit_state_update(robot_id, RobotState.IDLE)
+        return True, "ok"
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", start)
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.IDENTIFYING)
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events] == ["STARTING", "IDLE"]
+
+
+def test_early_states_of_a_robot_that_refused_are_not_recorded(client, monkeypatch):
+    def start(robot_id, algorithm_id):
+        emit_state_update(robot_id, RobotState.STARTING)
+        return robot_id == "go2_1", "ok"
+
+    monkeypatch.setattr(extensions.robot_client, "start_mission", start)
+    client.post("/api/mission/start", json={"robots": ["go2_1", "go2_2"]})
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["robot"] for event in events] == ["go2_1"]

@@ -18,18 +18,16 @@ def logger(db_path):
 
 def test_an_event_outside_a_mission_is_not_stored(logger):
     logger.log("go2_1", RobotState.IDLE)
-    logger.start()
-    logger.stop()
-    logger.log("go2_1", RobotState.IDLE)
+    logger.start(["go2_1"])
 
     assert logger.mission(1)["events"] == []
 
 
 def test_events_are_stored_in_order_under_their_mission(logger):
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
     logger.log("go2_1", RobotState.STARTING)
     logger.log("go2_2", RobotState.EXPLORING)
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
     logger.log("go2_1", RobotState.RETURNING)
 
     assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [
@@ -39,7 +37,7 @@ def test_events_are_stored_in_order_under_their_mission(logger):
 
 
 def test_dates_carry_their_utc_offset(logger):
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
     logger.log("go2_1", RobotState.IDLE)
 
     mission = logger.mission(1)
@@ -48,9 +46,9 @@ def test_dates_carry_their_utc_offset(logger):
 
 
 def test_missions_summarise_the_most_recent_first(logger):
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
     logger.log("go2_1", RobotState.EXPLORING)
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
 
     missions = logger.missions()
     assert [(mission["id"], mission["eventCount"]) for mission in missions] == [(2, 0), (1, 1)]
@@ -64,20 +62,67 @@ def test_an_unknown_mission_is_none(logger):
 
 
 def test_missions_survive_a_backend_restart(logger, db_path):
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
     logger.log("go2_1", RobotState.EXPLORING)
 
     restarted = MissionLogger(db_path)
     assert restarted.mission(1)["events"][0]["event"] == "EXPLORING"
 
-    restarted.start()
+    restarted.start(["go2_1"])
     assert [mission["id"] for mission in restarted.missions()] == [2, 1]
 
 
 def test_a_mission_left_open_stays_closed_after_a_restart(logger, db_path):
-    logger.start()
+    logger.start(["go2_1", "go2_2"])
 
     restarted = MissionLogger(db_path)
     restarted.log("go2_1", RobotState.EXPLORING)
 
     assert restarted.mission(1)["events"] == []
+
+
+def test_a_mission_closes_when_its_only_robot_ends_it_on_its_own(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.log("go2_1", RobotState.IDENTIFYING)
+
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["EXPLORING", "IDLE"]
+
+
+def test_a_mission_stays_open_until_its_last_robot_is_done(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.log("go2_2", RobotState.EXPLORING)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.log("go2_1", RobotState.OFFLINE)
+    logger.log("go2_2", RobotState.IDLE)
+    logger.log("go2_2", RobotState.IDENTIFYING)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [
+        ("go2_1", "EXPLORING"), ("go2_2", "EXPLORING"), ("go2_1", "IDLE"), ("go2_2", "IDLE")]
+
+
+def test_a_robot_in_error_has_left_the_mission(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.ERROR)
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["ERROR"]
+
+
+def test_a_robot_going_offline_does_not_end_the_mission(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.OFFLINE)
+    logger.log("go2_1", RobotState.EXPLORING)
+
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["OFFLINE", "EXPLORING"]
+
+
+def test_a_robot_outside_the_mission_is_ignored(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_2", RobotState.OFFLINE)
+    logger.log("go2_2", RobotState.IDLE)
+    logger.log("go2_1", RobotState.EXPLORING)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_1", "EXPLORING")]

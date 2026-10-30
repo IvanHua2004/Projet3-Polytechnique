@@ -214,7 +214,10 @@ it through `go2_controller/algorithms.hpp`.
 
 Missions are stored by `mission_logger.py` in a TinyDB database,
 `data/missions.json`, one document per mission: its start date and the state
-changes between an accepted `POST /api/mission/start` and an accepted
-`POST /api/mission/stop`. Dates are in UTC with their offset; the dashboard shows
-them in local time. `GET /api/missions` sorts by most recent only for now, not by
-any attribute as R.F.12 asks.
+changes of the robots that accepted `POST /api/mission/start`, counted from the
+request, because a robot can report its first states before its answer arrives. A
+robot leaves the mission when it reports `IDLE` or `ERROR`, whether it was stopped
+or finished on its own, and recording ends once the last one has. `OFFLINE` does
+not count: the link can come back with the robot still exploring. Dates are in UTC with their
+offset; the dashboard shows them in local time. `GET /api/missions` sorts by most
+recent only for now, not by any attribute as R.F.12 asks.

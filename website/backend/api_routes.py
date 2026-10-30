@@ -1,4 +1,5 @@
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
@@ -154,11 +155,12 @@ def _send_to_robots(command):
 
 @api.route("/api/mission/start", methods=["POST"])
 def start_mission():
+    requested_at = time.monotonic()
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
     if status_code == OK_CODE:
-        mission_logger.start()
+        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
@@ -169,8 +171,6 @@ def start_mission():
 def stop_mission():
     robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission)
     logger.info("Mission stop: %s", results)
-    if status_code == OK_CODE:
-        mission_logger.stop()
 
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
