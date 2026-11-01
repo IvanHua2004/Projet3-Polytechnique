@@ -1,50 +1,52 @@
 <app-dashboard-header />
 
 <app-page-shell title="Carte combinée de l'exploration">
-  <div class="combined-map">
-    @for (obstacle of obstacles(); track obstacle.label + obstacle.x) {
-      <div class="marker obstacle" [style.left.%]="obstacle.x" [style.top.%]="obstacle.y">
-        <span class="marker-label">{{ obstacle.label }}</span>
-      </div>
-    }
+  <div class="map-layout">
+    <div class="combined-map">
+      @for (obstacle of obstacles(); track obstacle.label + obstacle.x) {
+        <div class="marker obstacle" [style.left.%]="obstacle.x" [style.top.%]="obstacle.y">
+          <span class="marker-label">{{ obstacle.label }}</span>
+        </div>
+      }
 
-    @if (map(); as map) {
-      <div
-        class="map-frame"
-        [style.aspect-ratio]="map.width + ' / ' + map.height"
-        [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
-      >
-        <img class="map-image" [src]="map.image" alt="Carte combinée des zones explorées" />
+      @if (map(); as map) {
+        <div
+          class="map-frame"
+          [style.aspect-ratio]="map.width + ' / ' + map.height"
+          [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
+        >
+          <img class="map-image" [src]="map.image" alt="Carte combinée des zones explorées" />
 
-        @for (column of grid().columns; track column) {
-          <div class="grid-line vertical" [style.left.%]="column"></div>
-        }
-        @for (row of grid().rows; track row) {
-          <div class="grid-line horizontal" [style.top.%]="row"></div>
-        }
+          @for (column of grid().columns; track column) {
+            <div class="grid-line vertical" [style.left.%]="column"></div>
+          }
+          @for (row of grid().rows; track row) {
+            <div class="grid-line horizontal" [style.top.%]="row"></div>
+          }
 
-        @for (marker of robotMarkers(); track marker.robot.id) {
-          <button
-            type="button"
-            class="marker robot-marker"
-            [class.selected]="isSelected(marker.robot.id)"
-            [disabled]="!isSelectable(marker.robot)"
-            [attr.aria-pressed]="isSelected(marker.robot.id)"
-            (click)="toggleSelect(marker.robot)"
-            [style.left.%]="marker.point.left"
-            [style.top.%]="marker.point.top"
-          >
-            <span [class]="'marker-dot status-' + marker.robot.status + '-bg'"></span>
-            <span class="marker-text">
-              <span class="marker-name">{{ marker.robot.name }}</span>
-              <span class="marker-zone">{{ marker.robot.zone }}</span>
-            </span>
-          </button>
-        }
-      </div>
-    } @else {
-      <p class="map-waiting">En attente de la carte des robots…</p>
-    }
+          @for (marker of robotMarkers(); track marker.robot.id) {
+            <button
+              type="button"
+              class="marker robot-marker"
+              [class.selected]="isSelected(marker.robot.id)"
+              [disabled]="!isSelectable(marker.robot)"
+              [attr.aria-pressed]="isSelected(marker.robot.id)"
+              (click)="toggleSelect(marker.robot)"
+              [style.left.%]="marker.point.left"
+              [style.top.%]="marker.point.top"
+            >
+              <span [class]="'marker-dot status-' + marker.robot.status + '-bg'"></span>
+              <span class="marker-text">
+                <span class="marker-name">{{ marker.robot.name }}</span>
+                <span class="marker-zone">{{ marker.robot.zone }}</span>
+              </span>
+            </button>
+          }
+        </div>
+      } @else {
+        <p class="map-waiting">En attente de la carte des robots…</p>
+      }
+    </div>
 
     <div class="legend">
       <div class="legend-title">Légende</div>

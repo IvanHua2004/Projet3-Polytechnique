@@ -4,9 +4,16 @@
   min-height: 100dvh;
 }
 
+.map-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
 .combined-map {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: max(26.25rem, 55dvh);
   border: 1px solid var(--cyan-dim);
   border-radius: 10px;
@@ -148,9 +155,7 @@
 }
 
 .legend {
-  position: absolute;
-  bottom: 1rem;
-  right: 1rem;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -180,13 +185,19 @@
   flex-shrink: 0;
 }
 
-/* Phones: the legend becomes a compact strip along the bottom so it does not
-   cover the robots, and marker text shrinks to fit the narrow map. */
+/* Phones: the legend moves under the map as a compact strip, and marker text
+   shrinks to fit the narrow map. */
 @media (max-width: 600px) {
+  .map-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .combined-map {
+    flex: none;
+  }
+
   .legend {
-    left: 0.6rem;
-    right: 0.6rem;
-    bottom: 0.6rem;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
