@@ -24,6 +24,7 @@
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
+  <depend>tf2_ros</depend>
 
   <!-- The algorithms this node launches, and the `ros2 launch` verb it uses
        to launch them. Both are runtime only: nothing here is imported. -->

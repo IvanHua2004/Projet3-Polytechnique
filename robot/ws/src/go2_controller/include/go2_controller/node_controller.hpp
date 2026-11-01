@@ -17,6 +17,8 @@
 #include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
 
 #include "go2_controller/algorithm_process.hpp"
 #include "go2_controller/algorithms.hpp"
@@ -94,12 +96,14 @@ private:
   void cancel_navigation_goals();
   void publish_state(uint8_t state);
   void publish_current_state();
+  bool read_pose(Pose & pose) const;
 
   bool mission_in_progress() const;
   bool robot_is_ready_for(const Algorithm & algorithm) const;
   std::string namespace_without_slash() const;
 
   std::string robot_id_;
+  std::string robot_frame_;
   double stop_grace_period_;
   std::string required_controller_;
   double ready_timeout_;
@@ -138,6 +142,8 @@ private:
   rclcpp::TimerBase::SharedPtr algorithm_watch_timer_;
   rclcpp::TimerBase::SharedPtr heartbeat_timer_;
   rclcpp::TimerBase::SharedPtr identify_timer_;
+  std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 };
 
 }

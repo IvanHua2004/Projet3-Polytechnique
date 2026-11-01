@@ -26,3 +26,4 @@ RECONNECT_MAX_DELAY_SEC = 5.0
 # node_controller repeats robot_state every second; a robot silent for longer than this is OFFLINE.
 OFFLINE_TIMEOUT_SEC = 3.0
 OFFLINE_CHECK_PERIOD_SEC = 1.0
+POSITIONS_PERIOD_SEC = 1.0

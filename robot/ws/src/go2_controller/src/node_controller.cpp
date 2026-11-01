@@ -59,6 +59,8 @@ void NodeController::declare_parameters()
   }
   current_state_.robot_id = robot_id_;
   current_state_.state = RobotState::IDLE;
+  robot_frame_ = namespace_without_slash().empty() ?
+    "base_footprint" : namespace_without_slash() + "/base_footprint";
 
   stop_grace_period_ = declare_parameter("stop_grace_period", 1.0);
   required_controller_ = declare_parameter(
@@ -74,6 +76,9 @@ void NodeController::declare_parameters()
 void NodeController::create_ros_interfaces()
 {
   const std::string mission_prefix = "/" + robot_id_ + "/";
+
+  tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
+  tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
   cmd_vel_publisher_ = create_publisher<Twist>("cmd_vel", 10);
   body_pose_publisher_ = create_publisher<Pose>("body_pose", 10);
@@ -483,7 +488,23 @@ void NodeController::publish_current_state()
   if (message.state == RobotState::IDLE && !joints_ready()) {
     message.state = RobotState::NOT_READY;
   }
+  message.has_pose = read_pose(message.pose);
   robot_state_publisher_->publish(message);
+}
+
+bool NodeController::read_pose(Pose & pose) const
+{
+  try {
+    const auto transform =
+      tf_buffer_->lookupTransform("map", robot_frame_, tf2::TimePointZero).transform;
+    pose.position.x = transform.translation.x;
+    pose.position.y = transform.translation.y;
+    pose.position.z = transform.translation.z;
+    pose.orientation = transform.rotation;
+    return true;
+  } catch (const tf2::TransformException &) {
+    return false;
+  }
 }
 
 bool NodeController::mission_in_progress() const

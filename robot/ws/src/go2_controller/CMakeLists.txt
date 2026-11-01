@@ -13,6 +13,7 @@ find_package(joint_trajectory_controller REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(tf2_ros REQUIRED)
 
 set(dependencies
   rclcpp
@@ -21,6 +22,7 @@ set(dependencies
   go2_msgs
   nav2_msgs
   rclcpp_action
+  tf2_ros
 )
 
 add_executable(node_controller

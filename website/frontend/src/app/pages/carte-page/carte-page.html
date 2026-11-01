@@ -8,23 +8,42 @@
       </div>
     }
 
-    @for (robot of robots(); track robot.id) {
-      <button
-        type="button"
-        class="marker robot-marker"
-        [class.selected]="isSelected(robot.id)"
-        [disabled]="!isSelectable(robot)"
-        [attr.aria-pressed]="isSelected(robot.id)"
-        (click)="toggleSelect(robot)"
-        [style.left.%]="robot.position.x"
-        [style.top.%]="robot.position.y"
+    @if (map(); as map) {
+      <div
+        class="map-frame"
+        [style.aspect-ratio]="map.width + ' / ' + map.height"
+        [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
       >
-        <span [class]="'marker-dot status-' + robot.status + '-bg'"></span>
-        <span class="marker-text">
-          <span class="marker-name">{{ robot.name }}</span>
-          <span class="marker-zone">{{ robot.zone }}</span>
-        </span>
-      </button>
+        <img class="map-image" [src]="map.image" alt="Carte combinée des zones explorées" />
+
+        @for (column of grid().columns; track column) {
+          <div class="grid-line vertical" [style.left.%]="column"></div>
+        }
+        @for (row of grid().rows; track row) {
+          <div class="grid-line horizontal" [style.top.%]="row"></div>
+        }
+
+        @for (marker of robotMarkers(); track marker.robot.id) {
+          <button
+            type="button"
+            class="marker robot-marker"
+            [class.selected]="isSelected(marker.robot.id)"
+            [disabled]="!isSelectable(marker.robot)"
+            [attr.aria-pressed]="isSelected(marker.robot.id)"
+            (click)="toggleSelect(marker.robot)"
+            [style.left.%]="marker.point.left"
+            [style.top.%]="marker.point.top"
+          >
+            <span [class]="'marker-dot status-' + marker.robot.status + '-bg'"></span>
+            <span class="marker-text">
+              <span class="marker-name">{{ marker.robot.name }}</span>
+              <span class="marker-zone">{{ marker.robot.zone }}</span>
+            </span>
+          </button>
+        }
+      </div>
+    } @else {
+      <p class="map-waiting">En attente de la carte des robots…</p>
     }
 
     <div class="legend">
@@ -35,6 +54,22 @@
           <span>{{ entry[1] }}</span>
         </div>
       }
+      <div class="legend-item">
+        <span class="legend-swatch explored"></span>
+        <span>Zone explorée</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch wall"></span>
+        <span>Obstacle</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch unknown"></span>
+        <span>Non explorée</span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch grid"></span>
+        <span>Case de {{ gridSpacingM }} m</span>
+      </div>
     </div>
   </div>
 </app-page-shell>

@@ -258,7 +258,7 @@ def generate_launch_description():
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
-            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_sub_glob": "'[/*/robot_state, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

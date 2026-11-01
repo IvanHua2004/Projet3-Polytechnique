@@ -66,3 +66,37 @@ def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
 
 def test_a_pending_mission_start_is_reported_as_starting(client, clock):
     assert client.record_state("go2_1", STARTING_MESSAGE) == RobotState.STARTING
+
+
+def message_with_pose(x, y, z_rotation, w_rotation):
+    return {**IDLE_MESSAGE, "has_pose": True, "pose": {
+        "position": {"x": x, "y": y, "z": 0.0},
+        "orientation": {"x": 0.0, "y": 0.0, "z": z_rotation, "w": w_rotation}}}
+
+
+def test_a_robot_has_no_position_until_it_reports_one(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    assert client.positions() == []
+
+
+def test_a_reported_position_is_kept_with_its_heading(client, clock):
+    client.record_state("go2_2", message_with_pose(2.5, -1.0, 0.7071068, 0.7071068))
+
+    [position] = client.positions()
+    assert (position["id"], position["x"], position["y"]) == ("go2_2", 2.5, -1.0)
+    assert position["yaw"] == pytest.approx(1.5707963, abs=1e-6)
+
+
+def test_a_robot_that_loses_its_position_is_removed(client, clock):
+    client.record_state("go2_1", message_with_pose(1.0, 1.0, 0.0, 1.0))
+    client.record_state("go2_1", {**IDLE_MESSAGE, "has_pose": False})
+    assert client.positions() == []
+
+
+def test_a_robot_marked_offline_loses_its_position(client, clock):
+    client.record_state("go2_1", message_with_pose(1.0, 1.0, 0.0, 1.0))
+    clock[0] += OFFLINE_TIMEOUT_SEC + 1
+
+    client.mark_silent_robots_offline()
+
+    assert client.positions() == []
