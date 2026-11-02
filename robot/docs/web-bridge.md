@@ -33,19 +33,17 @@ Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
 refused, 503 when rosbridge could not be reached.
 
-It comes up with the simulation, rosbridge included. The exploration needs a
-map and Nav2 as well, so start the launch file that brings up both:
+`docker compose up` at the repository root starts all of it: the website, and
+the simulation through `exploration.launch.py`, which brings up the map, Nav2
+and rosbridge. The website lists `go2_1` and `go2_2` by default. For another
+count, change both together:
 
 ```bash
-ros2 launch go2_bringup exploration.launch.py num_robots:=2
+LAUNCH_ARGS="num_robots:=3" ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up
 ```
 
-The website lists `go2_1` and `go2_2` by default. For another count, set its
-IDs to match the launch when starting it:
-
-```bash
-cd website && ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up -d
-```
+To run the halves yourself, launch `exploration.launch.py` in the robot
+container and run `docker compose up -d` in `website/`.
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
 mission". The Go2 card turns "En mission" and the robot explores the arena while

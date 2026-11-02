@@ -47,12 +47,6 @@ lives in the container.
 
 ## First time setup
 
-Run this once per host reboot so the container can open windows on your display:
-
-```bash
-xhost +local:
-```
-
 Generate your `.env`. This records your user id, and your GPU group ids if you
 have a GPU, so the container writes files you own and can actually use your
 graphics card:
@@ -67,11 +61,13 @@ cd robot
   else
     printf 'COMPOSE_FILE=docker-compose.yml\n'
   fi; } > .env
+ln -sf robot/.env ../.env
 ```
 
-Docker Compose reads `.env` automatically, so this is a one-off, and it is why
-none of the commands in this file need `-f` flags. Do not skip it. Three things
-depend on it:
+The link gives the whole system, started from the repository root, the same
+settings. Docker Compose reads `.env` automatically, so this is a one-off, and
+it is why none of the commands in this file need `-f` flags. Do not skip it.
+Three things depend on it:
 
 - `UID` and `GID`. Bash does not set `GID` at all and makes `UID` readonly, so
   passing them on the command line does not work. Without them the container
@@ -114,6 +110,34 @@ source install/setup.bash
 
 That `source` is needed only this once, because the workspace did not exist when
 the shell opened. Every shell you open from now on sources it for you.
+
+Windows open from the container without `xhost`: it reads your session's X
+cookie, named by `XAUTHORITY`.
+
+## The whole system in one command
+
+From the repository root, not `robot/`:
+
+```bash
+docker compose up
+```
+
+That starts the ground station on <http://localhost:8080>, its backend, and
+this container, which builds the workspace and then launches the two-robot
+exploration with rosbridge. Neither the website nor the robots need any network
+setting. The first run builds the images and the workspace, and takes a while.
+
+Launch arguments go through `LAUNCH_ARGS`. The website lists the robots named in
+`ROBOT_IDS`, so change both together:
+
+```bash
+LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
+```
+
+It is the same `go2_robot` container as the one below, launching instead of
+idling, so only one of the two runs at a time: `docker compose down` in one
+directory before `docker compose up` in the other. While the system runs,
+`docker compose exec robot bash` from the root opens a shell in it.
 
 ## Every day use
 
@@ -162,8 +186,8 @@ rviz2                # RViz opens
 gz sim --versions    # reports 8.x
 ```
 
-If a window hangs on "not responding", re-run `xhost +local:` on the host, not
-in the container.
+If windows stop opening after you log out and back in, run `docker compose up -d`
+on the host: it recreates the container with the new session's X cookie.
 
 ### Shutting down
 
