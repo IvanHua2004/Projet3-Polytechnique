@@ -36,8 +36,8 @@ public:
 private:
   static int64_t period_ns(double rate)
   {
-    if (rate <= 0.0) {
-      throw std::runtime_error("rate must be positive");
+    if (rate <= 0.0 || rate > 1e9) {
+      throw std::runtime_error("rate must be positive, and at most one tick per nanosecond");
     }
     return static_cast<int64_t>(1e9 / rate);
   }

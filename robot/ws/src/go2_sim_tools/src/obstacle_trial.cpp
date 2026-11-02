@@ -27,6 +27,8 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <tf2/utils.hpp>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 #include "go2_sim_tools/avoidance.hpp"
 #include "go2_sim_tools/command_line.hpp"
@@ -289,9 +291,8 @@ protected:
   void on_odom(const nav_msgs::msg::Odometry & msg) override
   {
     const auto & p = msg.pose.pose.position;
-    const auto & q = msg.pose.pose.orientation;
     const auto & v = msg.twist.twist.linear;
-    const double yaw = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+    const double yaw = tf2::getYaw(msg.pose.pose.orientation);
     const Sample sample{now_seconds(), p.x, p.y, yaw, std::hypot(v.x, v.y)};
     samples_.push_back(sample);
     rows_.push_back({sample, command_, monitor_});

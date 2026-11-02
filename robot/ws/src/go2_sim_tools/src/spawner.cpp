@@ -36,8 +36,8 @@ bool Spawner::spawn(const Shape & shape, double height, avoidance::Color color)
   request.mutable_pose()->mutable_orientation()->set_w(std::cos(shape.yaw / 2));
   gz::msgs::Boolean reply;
   bool result = false;
-  return node_.Request("/world/" + world_ + "/create", request, GZ_TIMEOUT_MS, reply, result) &&
-         result && reply.data();
+  answered_ = node_.Request("/world/" + world_ + "/create", request, GZ_TIMEOUT_MS, reply, result);
+  return answered_ && result && reply.data();
 }
 
 bool Spawner::remove(const std::string & name)
@@ -47,7 +47,7 @@ bool Spawner::remove(const std::string & name)
   request.set_type(gz::msgs::Entity::MODEL);
   gz::msgs::Boolean reply;
   bool result = false;
-  return node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result) &&
-         result && reply.data();
+  answered_ = node_.Request("/world/" + world_ + "/remove", request, GZ_TIMEOUT_MS, reply, result);
+  return answered_ && result && reply.data();
 }
 }  // namespace go2_sim_tools

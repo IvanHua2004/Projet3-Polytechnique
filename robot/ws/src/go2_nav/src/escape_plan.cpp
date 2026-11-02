@@ -3,49 +3,24 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <utility>
 #include <vector>
+
+#include <nav2_costmap_2d/cost_values.hpp>
+#include <nav2_costmap_2d/footprint.hpp>
 
 namespace go2_nav
 {
 namespace
 {
+using nav2_costmap_2d::Costmap2D;
 
 constexpr double STEP = 0.05;
 
 constexpr double GAIN = 0.05;
 
 constexpr double SLACK = 0.01;
-
-
-double point_clearance(
-  const std::vector<View> & views, const std::vector<Pose2D> & poses, double ahead, double left,
-  double reach)
-{
-  double least = reach;
-  for (size_t i = 0; i < views.size(); ++i) {
-    const Pose2D & pose = poses[i];
-    const double x = pose.x + ahead * std::cos(pose.yaw) - left * std::sin(pose.yaw);
-    const double y = pose.y + ahead * std::sin(pose.yaw) + left * std::cos(pose.yaw);
-    least = std::min(least, clearance(views[i].grid, x, y, reach));
-  }
-  return least;
-}
-
-double outline_clearance(
-  const std::vector<View> & views, const std::vector<Pose2D> & poses, const Body & body,
-  double reach)
-{
-  const double a = body.length / 2;
-  const double b = body.width / 2;
-  const std::pair<double, double> outline[] = {
-    {a, b}, {a, 0.0}, {a, -b}, {0.0, -b}, {-a, -b}, {-a, 0.0}, {-a, b}, {0.0, b}};
-  double least = reach;
-  for (const auto & [ahead, left] : outline) {
-    least = std::min(least, point_clearance(views, poses, ahead, left, reach));
-  }
-  return least;
-}
 
 std::vector<Pose2D> poses_of(const std::vector<View> & views)
 {
@@ -55,24 +30,76 @@ std::vector<Pose2D> poses_of(const std::vector<View> & views)
   }
   return poses;
 }
+
+double least_clearance(
+  const std::vector<View> & views, const std::vector<Pose2D> & poses, double reach)
+{
+  double least = reach;
+  for (size_t i = 0; i < views.size(); ++i) {
+    least = std::min(least, clearance(*views[i].costmap, poses[i].x, poses[i].y, reach));
+  }
+  return least;
+}
+
+geometry_msgs::msg::Twist twist(double linear, double lateral, double angular)
+{
+  geometry_msgs::msg::Twist command;
+  command.linear.x = linear;
+  command.linear.y = lateral;
+  command.angular.z = angular;
+  return command;
+}
+
+bool outline_clear(
+  const std::vector<View> & views, const std::vector<Pose2D> & poses,
+  const nav2_costmap_2d::Footprint & outline)
+{
+  for (size_t i = 0; i < views.size(); ++i) {
+    nav2_costmap_2d::FootprintCollisionChecker<std::shared_ptr<Costmap2D>> checker(
+      views[i].costmap);
+    const double cost = checker.footprintCostAtPose(
+      poses[i].x, poses[i].y, poses[i].yaw, outline);
+    if (cost >= nav2_costmap_2d::LETHAL_OBSTACLE) {
+      return false;
+    }
+  }
+  return true;
+}
 }  // namespace
 
-double clearance(const Grid & grid, double x, double y, double reach)
+bool inscribed(const std::vector<View> & views)
 {
-  const int cells = static_cast<int>(std::ceil(reach / grid.resolution));
-  const int cx = static_cast<int>(std::floor((x - grid.origin_x) / grid.resolution));
-  const int cy = static_cast<int>(std::floor((y - grid.origin_y) / grid.resolution));
-  const int last_x = static_cast<int>(grid.width) - 1;
-  const int last_y = static_cast<int>(grid.height) - 1;
+  for (const View & view : views) {
+    unsigned int mx, my;
+    if (!view.costmap->worldToMap(view.pose.x, view.pose.y, mx, my)) {
+      continue;
+    }
+    const unsigned char cost = view.costmap->getCost(mx, my);
+    if (cost >= nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE &&
+      cost != nav2_costmap_2d::NO_INFORMATION)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+double clearance(const Costmap2D & costmap, double x, double y, double reach)
+{
+  const int cells = static_cast<int>(std::ceil(reach / costmap.getResolution()));
+  int cx, cy;
+  costmap.worldToMapNoBounds(x, y, cx, cy);
+  const int last_x = static_cast<int>(costmap.getSizeInCellsX()) - 1;
+  const int last_y = static_cast<int>(costmap.getSizeInCellsY()) - 1;
   double nearest = reach;
   for (int j = std::max(0, cy - cells); j <= std::min(last_y, cy + cells); ++j) {
     for (int i = std::max(0, cx - cells); i <= std::min(last_x, cx + cells); ++i) {
-      if (grid.cost[static_cast<size_t>(j) * grid.width + static_cast<size_t>(i)] != LETHAL) {
+      if (costmap.getCost(i, j) != nav2_costmap_2d::LETHAL_OBSTACLE) {
         continue;
       }
-      const double dx = grid.origin_x + (i + 0.5) * grid.resolution - x;
-      const double dy = grid.origin_y + (j + 0.5) * grid.resolution - y;
-      nearest = std::min(nearest, std::hypot(dx, dy));
+      double wx, wy;
+      costmap.mapToWorld(i, j, wx, wy);
+      nearest = std::min(nearest, std::hypot(wx - x, wy - y));
     }
   }
   return nearest;
@@ -80,40 +107,55 @@ double clearance(const Grid & grid, double x, double y, double reach)
 
 double clearance(const std::vector<View> & views, double reach)
 {
-  return point_clearance(views, poses_of(views), 0.0, 0.0, reach);
+  return least_clearance(views, poses_of(views), reach);
 }
 
-double body_clearance(const std::vector<View> & views, const Body & body, double reach)
+BodyCheck::BodyCheck(
+  const std::vector<View> & views, const nav2_costmap_2d::Footprint & body, double floor)
 {
-  return outline_clearance(views, poses_of(views), body, reach);
+  const std::vector<Pose2D> poses = poses_of(views);
+  nav2_costmap_2d::Footprint padded = body;
+  nav2_costmap_2d::padFootprint(padded, floor);
+  for (const auto & outline : {padded, body}) {
+    if (outline_clear(views, poses, outline)) {
+      outline_ = outline;
+      return;
+    }
+  }
 }
 
-double body_limit(const std::vector<View> & views, const Body & body, double floor, double reach)
+bool BodyCheck::clear(const std::vector<View> & views) const
 {
-  return std::min(body_clearance(views, body, reach), floor) - SLACK;
+  return clear(views, poses_of(views));
 }
 
-std::vector<Motion> escape_motions(
-  const std::vector<View> & views, const Body & body, const MotionLimits & limits, double floor,
+bool BodyCheck::clear(const std::vector<View> & views, const std::vector<Pose2D> & poses) const
+{
+  return !outline_ || outline_clear(views, poses, *outline_);
+}
+
+std::vector<geometry_msgs::msg::Twist> escape_motions(
+  const std::vector<View> & views, const BodyCheck & body, const MotionLimits & limits,
   double reach)
 {
-  std::vector<Motion> candidates;
+  std::vector<geometry_msgs::msg::Twist> candidates;
   for (const double linear : {limits.speed, -limits.speed}) {
     for (const double angular : {0.0, limits.turn_rate, -limits.turn_rate}) {
-      candidates.push_back({linear, 0.0, angular});
+      candidates.push_back(twist(linear, 0.0, angular));
     }
   }
   if (limits.lateral_speed > 0.0) {
-    candidates.push_back({0.0, limits.lateral_speed, 0.0});
-    candidates.push_back({0.0, -limits.lateral_speed, 0.0});
+    candidates.push_back(twist(0.0, limits.lateral_speed, 0.0));
+    candidates.push_back(twist(0.0, -limits.lateral_speed, 0.0));
   }
 
   const std::vector<Pose2D> start = poses_of(views);
-  const double from = point_clearance(views, start, 0.0, 0.0, reach);
-  const double body_floor = body_limit(views, body, floor, reach);
-  std::vector<std::pair<double, Motion>> scored;
-  for (const Motion & motion : candidates) {
-    const double speed = std::hypot(motion.linear, motion.lateral);
+  const double from = least_clearance(views, start, reach);
+  std::vector<std::pair<double, geometry_msgs::msg::Twist>> scored;
+  for (const auto & motion : candidates) {
+    const double linear = motion.linear.x;
+    const double lateral = motion.linear.y;
+    const double speed = std::hypot(linear, lateral);
     const int steps = static_cast<int>(std::ceil(limits.distance / speed / STEP));
     std::vector<Pose2D> poses = start;
     bool safe = true;
@@ -121,21 +163,20 @@ std::vector<Motion> escape_motions(
       for (Pose2D & pose : poses) {
         const double c = std::cos(pose.yaw);
         const double s = std::sin(pose.yaw);
-        pose.x += (motion.linear * c - motion.lateral * s) * STEP;
-        pose.y += (motion.linear * s + motion.lateral * c) * STEP;
-        pose.yaw += motion.angular * STEP;
+        pose.x += (linear * c - lateral * s) * STEP;
+        pose.y += (linear * s + lateral * c) * STEP;
+        pose.yaw += motion.angular.z * STEP;
       }
-      safe = point_clearance(views, poses, 0.0, 0.0, reach) >= from - SLACK &&
-        outline_clearance(views, poses, body, reach) >= body_floor;
+      safe = least_clearance(views, poses, reach) >= from - SLACK && body.clear(views, poses);
     }
-    const double end = point_clearance(views, poses, 0.0, 0.0, reach);
+    const double end = least_clearance(views, poses, reach);
     if (safe && end >= from + GAIN) {
       scored.emplace_back(end, motion);
     }
   }
   std::stable_sort(
     scored.begin(), scored.end(), [](const auto & a, const auto & b) {return a.first > b.first;});
-  std::vector<Motion> ranked;
+  std::vector<geometry_msgs::msg::Twist> ranked;
   for (const auto & [end, motion] : scored) {
     ranked.push_back(motion);
   }

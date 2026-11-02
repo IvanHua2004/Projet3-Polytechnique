@@ -34,10 +34,15 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
-# Where the escape recovery drives. Free of ROS, so it is unit tested.
+# Where the escape recovery drives. It reads Nav2 costmaps but needs no
+# running node, so it is unit tested.
 add_library(go2_nav_escape_plan STATIC src/escape_plan.cpp)
 target_include_directories(go2_nav_escape_plan PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_escape_plan PUBLIC
+  nav2_costmap_2d::nav2_costmap_2d_core
+  ${geometry_msgs_TARGETS}
 )
 set_target_properties(go2_nav_escape_plan PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -51,6 +56,7 @@ target_include_directories(go2_nav_escape PRIVATE
 target_link_libraries(go2_nav_escape
   go2_nav_escape_plan
   nav2_costmap_2d::nav2_costmap_2d_client
+  nav2_costmap_2d::nav2_costmap_2d_core
   nav2_util::nav2_util_core
   pluginlib::pluginlib
   rclcpp::rclcpp

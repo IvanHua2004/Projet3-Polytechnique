@@ -22,8 +22,12 @@ public:
 
   bool remove(const std::string & name);
 
+  // Whether Gazebo answered the last request at all, refusing or not.
+  bool answered() const {return answered_;}
+
 private:
   gz::transport::Node node_;
   std::string world_;
+  bool answered_{true};
 };
 }  // namespace go2_sim_tools

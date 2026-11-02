@@ -19,6 +19,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rosgraph_msgs REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tinyxml2_vendor REQUIRED)
 find_package(TinyXML2 REQUIRED)
@@ -68,17 +69,26 @@ add_executable(obstacle_trial src/obstacle_trial.cpp)
 target_link_libraries(obstacle_trial
   go2_sim_tools_navigator
   go2_sim_tools_spawner
+  tf2::tf2
+  tf2_geometry_msgs::tf2_geometry_msgs
   ${geometry_msgs_TARGETS}
 )
 
 add_executable(obstacle_drop src/obstacle_drop.cpp)
-target_link_libraries(obstacle_drop go2_sim_tools_navigator go2_sim_tools_spawner)
+target_link_libraries(obstacle_drop
+  go2_sim_tools_navigator
+  go2_sim_tools_spawner
+  tf2::tf2
+  tf2_geometry_msgs::tf2_geometry_msgs
+)
 
 # /spawn_obstacle and /remove_obstacle, started by go2_bringup's world.launch.py.
 add_executable(obstacle_bridge src/obstacle_bridge.cpp)
 target_link_libraries(obstacle_bridge
   go2_sim_tools_spawner
   rclcpp::rclcpp
+  tf2::tf2
+  tf2_geometry_msgs::tf2_geometry_msgs
   ${go2_msgs_TARGETS}
   ${nav_msgs_TARGETS}
 )

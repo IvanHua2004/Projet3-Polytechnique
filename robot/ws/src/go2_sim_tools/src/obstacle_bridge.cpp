@@ -20,6 +20,8 @@
 #include <go2_msgs/srv/spawn_obstacle.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <tf2/utils.hpp>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 #include "go2_sim_tools/obstacle_request.hpp"
 #include "go2_sim_tools/spawner.hpp"
@@ -98,11 +100,10 @@ private:
   void on_odom(const std::string & topic, const nav_msgs::msg::Odometry & msg)
   {
     const auto & p = msg.pose.pose.position;
-    const auto & q = msg.pose.pose.orientation;
     const double now = get_clock()->now().seconds();
     auto & samples = robots_[topic].samples;
     samples.push_back(
-      {now, p.x, p.y, std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)),
+      {now, p.x, p.y, tf2::getYaw(msg.pose.pose.orientation),
         std::hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)});
     while (!samples.empty() && samples.front().t < now - HISTORY) {
       samples.pop_front();
@@ -170,10 +171,15 @@ private:
     for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {
       shape.name = registry_.candidate(attempt);
       spawned = spawner_->spawn(shape, placement.height, placement.color);
+      if (!spawner_->answered()) {
+        break;
+      }
     }
     const std::string name = shape.name;
     if (!spawned) {
-      refuse(out, "Gazebo refused the obstacle in world " + world_.name);
+      refuse(
+        out, spawner_->answered() ? "Gazebo refused the obstacle in world " + world_.name :
+        "Gazebo did not answer: is world " + world_.name + " running?");
       return;
     }
     registry_.add(shape);

@@ -502,19 +502,18 @@ behavior_server:
     behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait", "escape"]
     spin:
       plugin: "nav2_behaviors::Spin"
-    # Drives a robot whose centre is within robot_radius of an obstacle out of
-    # it, where Nav2's own recoveries refuse to move (go2_nav/src/escape.cpp).
-    # Done once the centre is clearance from every lethal cell: robot_radius
-    # plus a margin, so the planner's start is free again. No part of the
-    # body, the Go2's 0.70 x 0.31 m, may come nearer an obstacle than floor
-    # unless already nearer. lateral_speed is the smoother's limit sideways.
+    # Drives a robot whose cell is inscribed out of it, where Nav2's own
+    # recoveries refuse to move (go2_nav/src/escape.cpp). Done once the centre
+    # is clearance from every lethal cell: robot_radius plus a margin, so the
+    # planner's start is free again. No part of footprint, the Go2's
+    # 0.70 x 0.31 m, may come nearer an obstacle than floor unless already
+    # nearer. lateral_speed is the smoother's limit sideways.
     escape:
       plugin: "go2_nav::Escape"
       clearance: 0.45
       turn_rate: 0.2
       lateral_speed: 0.04
-      body_length: 0.70
-      body_width: 0.31
+      footprint: "[[0.35, 0.155], [0.35, -0.155], [-0.35, -0.155], [-0.35, 0.155]]"
       floor: 0.05
     backup:
       plugin: "nav2_behaviors::BackUp"

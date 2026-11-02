@@ -304,16 +304,19 @@ as many seconds, leaving the robot upright and still.
 `go2_nav`'s tree (`behavior_trees/navigate_to_pose.xml`) answers `205` with
 `go2_nav::Escape` (`src/escape.cpp`), then plans again. It reads both costmaps,
 since the sensors see nothing nearer than 0.45 m and a wall that close may be
-only in the map. Its candidates are 0.1 m/s forward or back, straight or
-turning, and a 0.04 m/s step to either side. It drives the one that leaves the
-centre furthest from obstacles without bringing any part of the body
-(0.70 x 0.31 m) within 5 cm of one, until the centre is 0.45 m clear or it has
-gone 0.3 m. A turn swings the body's ends, so beside a wall the step aside is
-usually the only one allowed. The gait drifts as it steps, back about half as
-far, so a way that brings the body too near, or has not moved the robot in
-2 s, gives way to the next. It also leads the recoveries after a failed
-`FollowPath`, where it steps aside at once unless the robot is too close to
-something. In the behavior_server log:
+only in the map, and acts only when the robot's cell is inscribed in one of
+them, the condition the planner and MPPI refuse. Its candidates are 0.1 m/s
+forward or back, straight or turning, and a 0.04 m/s step to either side. It
+drives the one that leaves the centre furthest from obstacles without bringing
+its `footprint` (0.70 x 0.31 m) within 5 cm of one, until the centre is 0.45 m
+clear or it has gone 0.3 m. A turn swings the body's ends, so beside a wall
+the step aside is usually the only one allowed. The body is checked with
+Nav2's `FootprintCollisionChecker`, every cell of its outline. The gait drifts
+as it steps, back about half as far, so when the body comes too near it plans
+again from there, and a way that has not moved the robot in 2 s gives way to
+the next. It also leads the recoveries after a failed `FollowPath`, where it
+steps aside at once unless the robot's cell is inscribed. In the
+behavior_server log:
 
 ```
 Escaping from 0.25 m of the nearest obstacle at 0.00 m/s ahead, -0.04 m/s left, 0.00 rad/s
