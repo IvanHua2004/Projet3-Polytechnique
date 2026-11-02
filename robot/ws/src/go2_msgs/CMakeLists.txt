@@ -14,6 +14,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ReturnHome.srv"
   "srv/StartExploration.srv"
   "srv/StopExploration.srv"
+  "srv/SpawnObstacle.srv"
+  "srv/RemoveObstacle.srv"
   DEPENDENCIES geometry_msgs
 )
 
