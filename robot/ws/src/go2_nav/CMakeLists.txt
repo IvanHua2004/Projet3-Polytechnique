@@ -19,6 +19,7 @@ find_package(rclcpp_action REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(tf2_msgs REQUIRED)
 find_package(tinyxml2_vendor REQUIRED)
 find_package(TinyXML2 REQUIRED)
 
@@ -93,16 +94,28 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
-install(TARGETS compare_maps go_to map_world obstacle_drop obstacle_trial robot_scan_filter
+add_library(go2_nav_map_merge STATIC src/map_merge.cpp)
+target_include_directories(go2_nav_map_merge PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+add_executable(map_merger src/map_merger.cpp)
+target_link_libraries(map_merger
+  go2_nav_map_merge
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${nav_msgs_TARGETS}
+  ${tf2_msgs_TARGETS}
+)
+
+install(TARGETS compare_maps go_to map_merger map_world obstacle_drop obstacle_trial
+  robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
 install(DIRECTORY config launch maps
   DESTINATION share/${PROJECT_NAME}
-)
-
-install(PROGRAMS scripts/map_merger.py
-  DESTINATION lib/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
@@ -117,7 +130,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
-  ament_add_pytest_test(test_map_merger test/test_map_merger.py)
+  ament_add_gtest(test_map_merge test/test_map_merge.cpp)
+  target_link_libraries(test_map_merge go2_nav_map_merge)
+
   # The hand-written arena, and the generator behind randomize:=true, read and
   # run straight from the source tree.
   set(ARENA_SDF "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/worlds/arena.sdf")

@@ -142,7 +142,7 @@ def launch_setup(context, *args, **kwargs):
 
     map_merger = Node(
         package="go2_nav",
-        executable="map_merger.py",
+        executable="map_merger",
         name="map_merger",
         output="screen",
         parameters=[{"use_sim_time": True, "robots": ",".join(robot_ids)}],
