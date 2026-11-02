@@ -1,12 +1,11 @@
 // Copyright 2026 INF3995-102
 #include "go2_sim_tools/world_geometry.hpp"
 
-#include <tinyxml2.h>
-
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -14,36 +13,41 @@
 #include <utility>
 #include <vector>
 
+#include <gz/math/Pose3.hh>
+#include <sdf/Box.hh>
+#include <sdf/Collision.hh>
+#include <sdf/Cylinder.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Link.hh>
+#include <sdf/Model.hh>
+#include <sdf/Root.hh>
+#include <sdf/World.hh>
+
 namespace go2_sim_tools
 {
 namespace
 {
 
-const tinyxml2::XMLElement * find_descendant(
-  const tinyxml2::XMLElement * parent, const char * name)
+const sdf::Collision * first_collision(const sdf::Model & model)
 {
-  for (auto * child = parent->FirstChildElement(); child; child = child->NextSiblingElement()) {
-    if (std::strcmp(child->Name(), name) == 0) {
-      return child;
-    }
-    if (const auto * found = find_descendant(child, name)) {
-      return found;
+  for (uint64_t i = 0; i < model.LinkCount(); ++i) {
+    const sdf::Link * link = model.LinkByIndex(i);
+    if (link->CollisionCount() > 0) {
+      return link->CollisionByIndex(0);
     }
   }
   return nullptr;
 }
 
-std::vector<double> numbers(const tinyxml2::XMLElement * element, const std::string & what)
+gz::math::Pose3d resolve(
+  const sdf::SemanticPose & semantic, const std::string & frame, const std::string & name)
 {
-  if (element == nullptr || element->GetText() == nullptr) {
-    throw std::runtime_error("missing " + what);
+  gz::math::Pose3d pose;
+  const sdf::Errors errors = semantic.Resolve(pose, frame);
+  if (!errors.empty()) {
+    throw std::runtime_error("cannot place model " + name + ": " + errors.front().Message());
   }
-  std::istringstream text(element->GetText());
-  std::vector<double> values;
-  for (double value; text >> value; ) {
-    values.push_back(value);
-  }
-  return values;
+  return pose;
 }
 
 std::string at(double x, double y)
@@ -119,47 +123,49 @@ bool is_wall(const Shape & shape)
   return shape.name.rfind("wall", 0) == 0;
 }
 
+// Read by libsdformat, as Gazebo reads it, so the link's and the collision's
+// own poses count as well as the model's.
 World read_world(const std::string & path)
 {
-  tinyxml2::XMLDocument document;
-  if (document.LoadFile(path.c_str()) != tinyxml2::XML_SUCCESS) {
-    throw std::runtime_error(document.ErrorStr());
+  // libsdformat would look a missing file up as a model URI and log about it.
+  if (!std::filesystem::is_regular_file(path)) {
+    throw std::runtime_error("no world file at " + path);
   }
-  const auto * sdf = document.FirstChildElement("sdf");
-  const auto * world = sdf ? sdf->FirstChildElement("world") : nullptr;
+  sdf::Root root;
+  const sdf::Errors errors = root.Load(path);
+  if (!errors.empty()) {
+    throw std::runtime_error(path + ": " + errors.front().Message());
+  }
+  const sdf::World * world = root.WorldCount() > 0 ? root.WorldByIndex(0) : nullptr;
   if (world == nullptr) {
     throw std::runtime_error("no <world> element");
   }
 
   World result;
-  result.name = world->Attribute("name") ? world->Attribute("name") : "";
-  for (auto * model = world->FirstChildElement("model"); model;
-    model = model->NextSiblingElement("model"))
-  {
-    const std::string name = model->Attribute("name") ? model->Attribute("name") : "";
+  result.name = world->Name();
+  for (uint64_t i = 0; i < world->ModelCount(); ++i) {
+    const sdf::Model & model = *world->ModelByIndex(i);
+    const std::string & name = model.Name();
     if (name == "ground_plane") {
       continue;
     }
-    const auto pose = numbers(model->FirstChildElement("pose"), "pose of " + name);
-    const auto * collision = find_descendant(model, "collision");
-    const auto * geometry = collision ? collision->FirstChildElement("geometry") : nullptr;
-    if (pose.size() != 6 || geometry == nullptr) {
-      throw std::runtime_error("model " + name + " has no pose or no collision geometry");
+    const sdf::Collision * collision = first_collision(model);
+    if (collision == nullptr) {
+      throw std::runtime_error("model " + name + " has no collision geometry");
     }
-    if (const auto * box = geometry->FirstChildElement("box")) {
-      const auto size = numbers(box->FirstChildElement("size"), "box size of " + name);
-      if (size.size() < 2) {
-        throw std::runtime_error("model " + name + " has a malformed box size");
-      }
-      result.shapes.push_back(Shape::box(name, pose[0], pose[1], size[0], size[1], pose[5]));
+    const gz::math::Pose3d pose = resolve(model.SemanticPose(), "world", name) *
+      resolve(collision->SemanticPose(), "__model__", name);
+    const sdf::Geometry & geometry = *collision->Geom();
+    if (const sdf::Box * box = geometry.BoxShape()) {
+      result.shapes.push_back(
+        Shape::box(
+          name, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
+          pose.Rot().Yaw()));
+    } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
+      result.shapes.push_back(
+        Shape::cylinder(name, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius()));
     } else {
-      const auto * cylinder = geometry->FirstChildElement("cylinder");
-      const auto radius = numbers(
-        cylinder ? cylinder->FirstChildElement("radius") : nullptr, "radius of " + name);
-      if (radius.empty()) {
-        throw std::runtime_error("model " + name + " has a malformed radius");
-      }
-      result.shapes.push_back(Shape::cylinder(name, pose[0], pose[1], radius[0]));
+      throw std::runtime_error("model " + name + " is neither a box nor a cylinder");
     }
   }
 
