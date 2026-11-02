@@ -73,12 +73,7 @@ def _controller_spawner(controller, controller_manager, namespace,
         package="controller_manager",
         executable="spawner",
         output="screen",
-        # Set here rather than inherited from the group: a retry runs from an
-        # event handler, after the group's namespace and parameters are gone.
         namespace="/" + namespace if namespace else "",
-        # Not `parameters=`: that becomes a --params-file, which the spawner
-        # takes for the controller's own and pushes to the controller manager
-        # with a call that has no timeout, hanging with the spawner lock held.
         ros_arguments=["-p", "use_sim_time:=true"],
         arguments=[
             "--controller-manager", controller_manager,

@@ -3,7 +3,9 @@
 R.C.3: the world must be generatable at random, with at least three interior
 walls, and two successive generations must differ visibly.
 
-`arena.sdf` stays the default everywhere. Random worlds are opt-in.
+`slam.launch.py` and `exploration.launch.py` generate a new world each launch
+unless `world:=` names one. `sim.launch.py` defaults to `arena.sdf`, and
+`nav.launch.py` always uses it, since its map is of the arena.
 
 ## Testing it
 
@@ -15,10 +17,12 @@ ros2 launch go2_bringup sim.launch.py randomize:=true
 ros2 launch go2_bringup sim.launch.py randomize:=true
 ```
 
-**With mapping and Nav2.** `slam.launch.py` takes the same argument:
+**With mapping and Nav2.** `slam.launch.py` is random by default; `world:=`
+maps a fixed file:
 
 ```bash
-ros2 launch go2_bringup slam.launch.py randomize:=true
+ros2 launch go2_bringup slam.launch.py
+ros2 launch go2_bringup slam.launch.py world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
 ```
 
 That is the whole stack: slam_toolbox builds the map as the robot drives, and
@@ -26,13 +30,13 @@ Nav2 plans on it. `SmacPlanner2D` runs with `allow_unknown: true`, so a goal
 works immediately -- the robot does not have to explore the room first.
 
 Pick the goal from the world, not from habit: a fixed coordinate lands inside a
-random crate often enough to look like a planner bug. `go_to.py` picks for you,
+random crate often enough to look like a planner bug. `go_to` picks for you,
 and refuses a bad point instead of letting Nav2 answer `208` with no reason:
 
 ```bash
 W=/home/ws/worlds_generated/generated.sdf
-ros2 run go2_nav go_to.py --world $W --suggest      # reachable points
-ros2 run go2_nav go_to.py --world $W --x -3.1 --y 0.5
+ros2 run go2_nav go_to --world $W --suggest      # reachable points
+ros2 run go2_nav go_to --world $W --x -3.1 --y 0.5
 ```
 
 ```
@@ -59,10 +63,11 @@ The same works on `arena.sdf`, and RViz's *2D Goal Pose* button and a raw
 `nav.launch.py` pins `randomize` off. It loads `arena.yaml`, a map of
 `arena.sdf`, so a random world would leave AMCL matching against somewhere else
 with nothing in the logs to say so. To navigate a random world with a saved map,
-tour it with `map_world.py` first; to navigate one right now, use
+tour it with `ros2 run go2_nav map_world` first; to navigate one right now, use
 `slam.launch.py` as above.
 
-**Several robots.** Declare every spawn point, or a robot at a fixed offset
+**Several robots.** `exploration.launch.py` passes every spawn point to the
+generator. Started by hand, declare them yourself, or a robot at a fixed offset
 lands inside an obstacle in about a third of worlds:
 
 ```bash

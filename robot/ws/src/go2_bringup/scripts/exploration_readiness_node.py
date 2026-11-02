@@ -54,7 +54,7 @@ class ExplorationReadinessNode(Node):
             )
 
             self._exp_clients[robot_id] = self.create_client(
-                StartExploration, f"{robot_id}/exploration/start"
+                StartExploration, f"/{robot_id}/exploration/start"
             )
 
             def _create_odom_cb(rid):
@@ -63,13 +63,13 @@ class ExplorationReadinessNode(Node):
                 return _cb
 
             self._odom_subs[robot_id] = self.create_subscription(
-                Odometry, f"{robot_id}/odom", _create_odom_cb(robot_id), 10
+                Odometry, f"/{robot_id}/odom", _create_odom_cb(robot_id), 10
             )
 
         self.get_logger().info(
             f"Waiting for exploration setup: {', '.join(self.robot_ids)}"
         )
-        self._check_timer = self.create_wall_timer(1.0, self._check_readiness)
+        self._check_timer = self.create_timer(1.0, self._check_readiness)
 
     def _on_odom(self, robot_id, _msg):
         status = self._robot_status.get(robot_id)

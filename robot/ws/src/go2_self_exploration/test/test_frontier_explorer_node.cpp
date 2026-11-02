@@ -44,6 +44,18 @@ protected:
     node.reset();
   }
 
+  // Nav2 answers the goal last sent, at goal, with code.
+  void finishGoal(robot_utils::Point2D goal, rclcpp_action::ResultCode code)
+  {
+    node->last_goal_position_ = goal;
+    FrontierExplorerNode::GoalHandleNavigateToPose::WrappedResult result;
+    result.code = code;
+    node->resultCallback(result);
+  }
+
+  std::size_t bans() const {return node->banned_goals_.size();}
+  int failures() const {return node->consecutive_goal_failures_;}
+
   std::shared_ptr<FrontierExplorerNode> node;
 };
 
@@ -123,4 +135,16 @@ TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
 
   EXPECT_FALSE(start_response->success);
   EXPECT_FALSE(node->is_exploration_active());
+}
+
+// Nav2 reports success even when the planner's tolerance cut the path short of
+// a blocked goal; the frontier is then still there and must not be sent again.
+TEST_F(FrontierExplorerNodeTest, SetsAReachedGoalAsideWithoutCountingAFailure)
+{
+  finishGoal({1.0, 2.0}, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_EQ(bans(), 1u);
+  EXPECT_EQ(failures(), 0);
+  finishGoal({3.0, 4.0}, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(bans(), 2u);
+  EXPECT_EQ(failures(), 1);
 }

@@ -42,9 +42,11 @@
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.robot-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+@media (hover: hover) {
+  .robot-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+  }
 }
 
 .robot-card.status-not-ready { border-color: rgba(245, 158, 11, 0.45); }
@@ -187,6 +189,8 @@
 }
 
 .mission-action-hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.88rem;
   color: var(--text-muted);
 }
@@ -301,17 +305,34 @@
   cursor: not-allowed;
 }
 
-.rth-button {
-  border: 2px solid var(--amber);
-  color: var(--amber);
-}
-
-.rth-button:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.12);
-}
-
-/* Phones: the action bar stacks and its buttons fill the width. */
+/* Phones: the summary becomes a two-column grid, cards and the action bar
+   stack, and buttons fill the width as comfortable touch targets. */
 @media (max-width: 600px) {
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.88rem;
+  }
+
+  .robot-card {
+    font-size: 1rem;
+  }
+
+  .identify-button {
+    width: 100%;
+    margin-top: 0.25em;
+  }
+
+  /* Keep the launch/stop button reachable while scrolling through robots. */
+  .mission-action {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 2;
+    box-shadow: 0 -0.5rem 1.5rem var(--bg);
+  }
+
   .mission-action-buttons {
     flex-shrink: 1;
     width: 100%;
@@ -321,5 +342,6 @@
   .stop-mission-btn,
   .rth-mission-btn {
     flex: 1 1 auto;
+    min-height: 2.75rem;
   }
 }
