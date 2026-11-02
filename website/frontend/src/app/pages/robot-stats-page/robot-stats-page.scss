@@ -93,13 +93,21 @@
 }
 
 .robot-card.disabled {
-  cursor: not-allowed;
+  cursor: default;
+}
+
+.robot-card.disabled:not(.status-mission):not(.status-starting) {
   opacity: 0.6;
 }
 
 .robot-card.disabled:hover {
   transform: none;
   box-shadow: none;
+}
+
+.robot-card.disabled .select-indicator {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .dot {
@@ -295,6 +303,15 @@
 
 .identify-button:hover:not(:disabled) {
   background: rgba(34, 211, 238, 0.12);
+}
+
+.rth-button {
+  border: 2px solid var(--amber);
+  color: var(--amber);
+}
+
+.rth-button:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
 }
 
 .identify-button:disabled,

@@ -386,12 +386,18 @@ TEST_F(StateManagerTest, ReturnHomeCompletesWhenReturningWithinOneMeter)
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 
-  // Move within 1m tolerance and stop (dist ~0.58m <= 1.0m)
-  odom->pose.pose.position.x = 1.5;
-  odom->pose.pose.position.y = 1.3;
+  // Outside 1m tolerance (dist ~1.28m > 1.0m), should stay RETURNING
+  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.position.y = 1.8;
   odom->twist.twist.linear.x = 0.0;
   odom->twist.twist.linear.y = 0.0;
   odom->twist.twist.angular.z = 0.0;
+  manager->odom_callback(odom);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Move within 1m tolerance and stop (dist ~0.58m <= 1.0m)
+  odom->pose.pose.position.x = 1.5;
+  odom->pose.pose.position.y = 1.3;
   manager->odom_callback(odom);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
@@ -411,10 +417,33 @@ TEST_F(StateManagerTest, ReturnHomeCompletesOnNavStatusSucceeded)
   goal_status.goal_info.goal_id.uuid[0] = 42;
   goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
   status->status_list.push_back(goal_status);
+  manager->rth_goal_id_ = std::string(
+    reinterpret_cast<const char *>(goal_status.goal_info.goal_id.uuid.data()), 16);
   manager->nav_status_callback(status);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, NavStatusSucceededIgnoredWhenGoalIdDoesNotMatch)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
+  action_msgs::msg::GoalStatus goal_status;
+  goal_status.goal_info.goal_id.uuid[0] = 42;
+  goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
+  status->status_list.push_back(goal_status);
+
+  // Leftover exploration goal with empty or non-matching RTH goal ID
+  manager->rth_goal_id_ = "";
+  manager->nav_status_callback(status);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, StopMissionWhileReturningHaltsAndImmobilizes)
@@ -512,4 +541,124 @@ TEST_F(StateManagerTest, VirtualDischargeCounterIncreases)
   manager->last_update_ = std::chrono::steady_clock::now() - 10s;
   manager->publish_state();
   EXPECT_GT(manager->total_discharged_percent_, 0.0);
+}
+
+TEST_F(StateManagerTest, StartMissionPreservesInitialHomePose)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 1.0;
+  odom->pose.pose.position.y = 2.0;
+  manager->odom_callback(odom);
+
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 1.0);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, 2.0);
+  EXPECT_EQ(manager->home_frame_id_, "map");
+
+  // Move robot before starting mission
+  odom->pose.pose.position.x = 5.0;
+  odom->pose.pose.position.y = 3.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  // Initial home pose (1.0, 2.0) must be preserved forever, NOT overwritten to (5.0, 3.0)
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 1.0);
+  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, 2.0);
+  EXPECT_EQ(manager->home_frame_id_, "map");
+}
+
+TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  manager->battery_percent_ = 29.0;
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();
+  auto start_response = std::make_shared<go2_msgs::srv::StartMission::Response>();
+  start_request->robot_id = manager->robot_id_;
+  manager->start_mission_callback(start_request, start_response);
+
+  EXPECT_FALSE(start_response->success);
+  EXPECT_EQ(start_response->message, "Battery too low to start mission");
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, ReturnHomeAbortsToErrorOnNavigationFailureWhenFarFromHome)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Robot is at (10.0, 10.0), far from home (dist ~14.1m > 1.0m tolerance)
+  odom->pose.pose.position.x = 10.0;
+  odom->pose.pose.position.y = 10.0;
+  manager->odom_callback(odom);
+
+  GoalHandleNavigateToPose::WrappedResult failed_result;
+  failed_result.code = rclcpp_action::ResultCode::ABORTED;
+  failed_result.result = std::make_shared<NavigateToPose::Result>();
+  manager->rth_result_callback(failed_result);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, ReturnHomeSucceedsIfCloseToHomeEvenOnNavAbort)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Robot is within home tolerance (0.25m <= 1.0m)
+  odom->pose.pose.position.x = 0.2;
+  odom->pose.pose.position.y = 0.15;
+  manager->odom_callback(odom);
+
+  GoalHandleNavigateToPose::WrappedResult aborted_result;
+  aborted_result.code = rclcpp_action::ResultCode::ABORTED;
+  aborted_result.result = std::make_shared<NavigateToPose::Result>();
+  manager->rth_result_callback(aborted_result);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+}
+
+TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenExhausted)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Max retries = 2
+  manager->max_rth_retries_ = 2;
+
+  // Rejection 1
+  manager->rth_goal_response_callback(nullptr);
+  EXPECT_EQ(manager->rth_retry_count_, 1);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Rejection 2
+  manager->rth_goal_response_callback(nullptr);
+  EXPECT_EQ(manager->rth_retry_count_, 2);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Rejection 3 (exhausted)
+  manager->rth_goal_response_callback(nullptr);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
 }

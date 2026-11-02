@@ -55,7 +55,7 @@
           </button>
           <button
             class="rth-button"
-            [disabled]="robot.status !== robotStatus.Mission"
+            [disabled]="!canReturnHome(robot)"
             (click)="returnRobotToHome($event, robot)"
             (keydown.enter)="$event.stopPropagation()"
             (keydown.space)="$event.stopPropagation()"

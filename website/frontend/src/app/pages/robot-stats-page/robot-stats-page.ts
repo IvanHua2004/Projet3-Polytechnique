@@ -48,7 +48,11 @@ export class RobotStatsPage {
     effect(() => {
       const running = this.missionRunning();
       untracked(() => {
-        if (!running && this.actionStatus() === MissionActionStatus.Moving) {
+        if (
+          !running &&
+          (this.actionStatus() === MissionActionStatus.Moving ||
+            this.actionStatus() === MissionActionStatus.Returning)
+        ) {
           this.actionStatus.set(MissionActionStatus.Idle);
         }
       });
@@ -69,6 +73,14 @@ export class RobotStatsPage {
 
   protected isIdentifying(robot: RobotStat): boolean {
     return robot.status === RobotStatus.Identifying;
+  }
+
+  protected canReturnHome(robot: RobotStat): boolean {
+    return (
+      robot.status === RobotStatus.Mission ||
+      robot.status === RobotStatus.Starting ||
+      robot.status === RobotStatus.Online
+    );
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -138,7 +150,7 @@ export class RobotStatsPage {
   private refusalReason(error: HttpErrorResponse): string {
     const results: Record<string, MissionCommandResult> | undefined = error.error?.results;
     if (!results) {
-      return BACKEND_UNREACHABLE_MESSAGE;
+      return error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE;
     }
     return Object.entries(results)
       .map(([robotId, result]) => `${robotId}: ${result.message}`)
@@ -159,9 +171,12 @@ export class RobotStatsPage {
 
   protected returnRobotToHome(event: Event, robot: RobotStat): void {
     event.stopPropagation();
+    this.actionStatus.set(MissionActionStatus.Returning);
     this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
-      error: () => {
-        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+      next: () => this.actionStatus.set(MissionActionStatus.Returning),
+      error: (error: HttpErrorResponse) => {
+        this.actionError.set(this.refusalReason(error));
+        this.actionStatus.set(MissionActionStatus.Error);
       },
     });
   }

@@ -104,6 +104,7 @@ public:
     home_tolerance_ = this->declare_parameter<double>("home_tolerance", 1.0);
     home_frame_id_ = this->declare_parameter<std::string>("home_frame_id", "map");
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
+    max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
 
     // All names are relative on purpose. The launch namespace gives each
     // robot an independent state topic and independent input subscriptions.
@@ -195,6 +196,14 @@ private:
       return false;
     }
 
+    if (battery_percent_ <= low_battery_threshold_) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Cannot start mission: battery level (%.1f%%) is at or below threshold (%.1f%%)",
+        battery_percent_, low_battery_threshold_);
+      return false;
+    }
+
     const auto behavior = behavior_clients_.find(algorithm_id);
     if (behavior == behavior_clients_.end()) {
       return false;
@@ -203,6 +212,17 @@ private:
       !behavior->second.start->wait_for_service(std::chrono::seconds(1)))
     {
       return false;
+    }
+
+    // Only record home pose if not yet recorded from odom (preserve original spawn position forever)
+    if (!has_initial_pose_ && has_odom_) {
+      home_pose_ = pose_;
+      has_initial_pose_ = true;
+      RCLCPP_INFO(
+        get_logger(),
+        "Recorded home pose at mission start: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
+        home_pose_.position.x, home_pose_.position.y, home_pose_.position.z,
+        home_frame_id_.c_str());
     }
 
     auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
@@ -274,6 +294,11 @@ private:
         });
       return true;
     }
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
+    }
+    rth_retry_count_ = 0;
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
       rth_goal_handle_.reset();
@@ -301,6 +326,11 @@ private:
     if (state_ != go2_msgs::msg::RobotState::RETURNING) {
       return;
     }
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
+    }
+    rth_retry_count_ = 0;
     navigation_active_ = false;
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -311,6 +341,26 @@ private:
     transition_to(
       go2_msgs::msg::RobotState::IDLE,
       "Returned to starting point (within 1m) and immobilized in stable posture");
+  }
+
+  void abort_return_home(const std::string & reason)
+  {
+    if (state_ != go2_msgs::msg::RobotState::RETURNING) {
+      return;
+    }
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
+    }
+    rth_retry_count_ = 0;
+    navigation_active_ = false;
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    rth_goal_id_.clear();
+    stop_robot();
+    transition_to(go2_msgs::msg::RobotState::ERROR, reason);
   }
 
   double distance_to_home() const
@@ -335,18 +385,11 @@ private:
       return false;
     }
 
-    // Cancellation of current exploration goal:
-    if (!active_algorithm_.empty()) {
-      const auto behavior = behavior_clients_.find(active_algorithm_);
-      if (behavior != behavior_clients_.end()) {
-        auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
-        request->robot_id = robot_id_;
-        if (behavior->second.stop->service_is_ready()) {
-          behavior->second.stop->async_send_request(request);
-        }
-      }
-      active_algorithm_.clear();
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
     }
+    rth_retry_count_ = 0;
 
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -354,11 +397,43 @@ private:
     }
     rth_goal_id_.clear();
 
-    send_return_home_goal();
-    navigation_active_ = true;
     transition_to(
       go2_msgs::msg::RobotState::RETURNING,
       "RTH command received, navigating to starting point");
+
+    // Await response of StopExploration before dispatching return home goal to avoid Nav2 race conditions
+    if (!active_algorithm_.empty()) {
+      const auto behavior = behavior_clients_.find(active_algorithm_);
+      active_algorithm_.clear();
+      if (behavior != behavior_clients_.end() && behavior->second.stop->service_is_ready()) {
+        auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
+        request->robot_id = robot_id_;
+        behavior->second.stop->async_send_request(
+          request,
+          [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture future) {
+            (void)future;
+            if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+              // Give Nav2 and controller_server time to cleanly halt the previous goal
+              rth_retry_timer_ = this->create_wall_timer(
+                600ms,
+                [this]() {
+                  if (rth_retry_timer_) {
+                    rth_retry_timer_->cancel();
+                    rth_retry_timer_.reset();
+                  }
+                  if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+                    send_return_home_goal();
+                    navigation_active_ = true;
+                  }
+                });
+            }
+          });
+        return true;
+      }
+    }
+
+    send_return_home_goal();
+    navigation_active_ = true;
     return true;
   }
 
@@ -369,9 +444,16 @@ private:
     }
 
     NavigateToPose::Goal goal;
-    goal.pose.header.stamp = this->get_clock()->now();
+    goal.pose.header.stamp = rclcpp::Time(0);
     goal.pose.header.frame_id = home_frame_id_.empty() ? "map" : home_frame_id_;
     goal.pose.pose = home_pose_;
+    if (goal.pose.pose.orientation.w == 0.0 &&
+      goal.pose.pose.orientation.x == 0.0 &&
+      goal.pose.pose.orientation.y == 0.0 &&
+      goal.pose.pose.orientation.z == 0.0)
+    {
+      goal.pose.pose.orientation.w = 1.0;
+    }
 
     rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
     options.goal_response_callback =
@@ -386,9 +468,37 @@ private:
   {
     if (!goal_handle) {
       RCLCPP_WARN(get_logger(), "Nav2 rejected the return-home goal.");
+      if (state_ != go2_msgs::msg::RobotState::RETURNING) {
+        return;
+      }
+      if (rth_retry_count_ < max_rth_retries_) {
+        ++rth_retry_count_;
+        RCLCPP_INFO(
+          get_logger(),
+          "Retrying return-home goal (%d/%d)...",
+          rth_retry_count_, max_rth_retries_);
+        rth_retry_timer_ = this->create_wall_timer(
+          500ms,
+          [this]() {
+            if (rth_retry_timer_) {
+              rth_retry_timer_->cancel();
+              rth_retry_timer_.reset();
+            }
+            if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+              send_return_home_goal();
+            }
+          });
+      } else {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Nav2 rejected return-home goal after %d retries. Transitioning to ERROR.",
+          max_rth_retries_);
+        abort_return_home("Nav2 rejected return-home goal");
+      }
       return;
     }
     RCLCPP_INFO(get_logger(), "Nav2 accepted the return-home goal.");
+    rth_retry_count_ = 0;
     rth_goal_handle_ = goal_handle;
     const auto & uuid = goal_handle->get_goal_id();
     rth_goal_id_ = std::string(reinterpret_cast<const char *>(uuid.data()), 16);
@@ -411,9 +521,11 @@ private:
     } else {
       RCLCPP_WARN(
         get_logger(),
-        "Return-home navigation ended with code %d (dist=%.2f). Immobilizing in stable posture.",
-        static_cast<int>(result.code), dist);
-      complete_return_home();
+        "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
+        static_cast<int>(result.code), dist, home_tolerance_);
+      abort_return_home(
+        "Return-to-home navigation failed before reaching starting point (dist=" +
+        std::to_string(dist) + "m > tolerance " + std::to_string(home_tolerance_) + "m)");
     }
   }
 
@@ -464,9 +576,19 @@ private:
     const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
     std::shared_ptr<go2_msgs::srv::StartMission::Response> response)
   {
+    if (!valid_robot(request->robot_id)) {
+      response->success = false;
+      response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+      return;
+    }
+    if (battery_percent_ <= low_battery_threshold_) {
+      response->success = false;
+      response->message = "Battery too low to start mission";
+      return;
+    }
     const std::string algorithm_id =
       request->algorithm_id.empty() ? DEFAULT_BEHAVIOR : request->algorithm_id;
-    response->success = valid_robot(request->robot_id) && start_mission(algorithm_id);
+    response->success = start_mission(algorithm_id);
     response->message = response->success ? "Mission started" : "Mission rejected";
   }
 
@@ -535,13 +657,16 @@ private:
     // Record the initial pose (/odom) when the state machine starts
     if (!has_initial_pose_) {
       home_pose_ = message->pose.pose;
-      if (!message->header.frame_id.empty()) {
+      // Do not overwrite home_frame_id_ with local odom frame; keep the global map frame
+      if (home_frame_id_.empty() || (!message->header.frame_id.empty() &&
+        message->header.frame_id.find("odom") == std::string::npos))
+      {
         home_frame_id_ = message->header.frame_id;
       }
       has_initial_pose_ = true;
       RCLCPP_INFO(
         get_logger(),
-        "Recorded initial pose from /odom: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
+        "Recorded initial pose: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
         home_pose_.position.x, home_pose_.position.y, home_pose_.position.z,
         home_frame_id_.c_str());
     }
@@ -561,8 +686,8 @@ private:
       return;
     }
 
-    // Check if robot has returned to starting point (within 1m) and stopped
-    if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+    // Check if robot has returned to starting point (within tolerance) and stopped
+    if (state_ == go2_msgs::msg::RobotState::RETURNING && navigation_active_) {
       const double dist = distance_to_home();
       const bool stopped = linear_speed_ <= moving_speed_threshold_ &&
         angular_speed_ <= moving_speed_threshold_;
@@ -607,7 +732,7 @@ private:
         consecutive_aborts_ = 0;
         if (state_ == go2_msgs::msg::RobotState::RETURNING)
         {
-          if (rth_goal_id_.empty() || goal_id == rth_goal_id_) {
+          if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
             complete_return_home();
           }
         }
@@ -641,6 +766,24 @@ private:
         "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
         battery_percent_, low_battery_threshold_);
       return_home();
+    }
+
+    if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+      RCLCPP_INFO_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "Returning home: dist=%.2fm (current: x=%.2f, y=%.2f -> home: x=%.2f, y=%.2f)",
+        distance_to_home(), pose_.position.x, pose_.position.y,
+        home_pose_.position.x, home_pose_.position.y);
+    }
+
+    if (!ready_logged_ && has_odom_ && nav_client_ &&
+      nav_client_->action_server_is_ready())
+    {
+      ready_logged_ = true;
+      RCLCPP_INFO(
+        get_logger(),
+        "[%s] All set, ready to explore!",
+        robot_id_.c_str());
     }
 
     // Publish every timer tick, even when no field changed, so consumers can
@@ -680,8 +823,12 @@ private:
   double home_tolerance_{1.0};
   std::string home_frame_id_{"map"};
   bool has_initial_pose_{false};
+  bool ready_logged_{false};
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
+  int max_rth_retries_{2};
+  int rth_retry_count_{0};
+  rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
