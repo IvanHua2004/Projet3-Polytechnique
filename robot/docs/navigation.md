@@ -196,7 +196,7 @@ from the dashboard, and reports for each one the closest pass, the longest
 stop, collision-monitor time and falls. Start it once the missions run:
 
 ```bash
-ros2 run go2_nav obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
+ros2 run go2_sim_tools obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
   --robots go2_1 go2_2 --every 40 --count 6
 ```
 
@@ -213,7 +213,7 @@ because everything downstream of a broken stage lies.
 
 ```bash
 ros2 topic echo /odom/ground_truth --once --field pose.pose.position  # 1. upright?
-ros2 topic hz /clock                      # 2. ~950 Hz, 1 ms steps
+ros2 topic hz /clock                      # 2. ~250 Hz (clock_rate) at real time
 ros2 control list_controllers             # 2. both active
 ros2 topic hz /scan                       # 3. ~10 Hz
 ros2 topic echo /scan --once --full-length | head -3   # 3. not all .inf
@@ -278,7 +278,7 @@ The action result gives you a number and nothing else:
 
 | Code | Name | What it really means |
 |---|---|---|
-| `205` | `START_OCCUPIED` | the robot's own cell is lethal or inscribed, often a costmap just cleared by a recovery and not yet repopulated |
+| `205` | `START_OCCUPIED` | the robot's centre is within 0.35 m of an obstacle, or a costmap was just cleared by a recovery and not yet repopulated. The escape recovery should have driven it out first (below) |
 | `206` | `GOAL_OCCUPIED` | your goal is within 0.35 m of an obstacle |
 | `208` | `NO_VALID_PATH` | no route, typically speckle in the map |
 
@@ -293,6 +293,42 @@ the same cell, in RViz or from a script:
   occupied cell within 0.35 m. Hunt for speckle, not for a planner bug.
 - map `0` but costmap `-1` (unknown) — a recovery just cleared the costmap and
   the static layer has not caught up. Wait two seconds.
+
+**The escape recovery.** The gait drifts, turning on the spot most of all, so a
+robot can stop with its centre within `robot_radius` (0.35 m) of a wall. The
+planner then refuses every goal with `205`, and Nav2's own BackUp, Spin and
+DriveOnHeading refuse to move, because each first checks the footprint where
+the robot stands. Frontier exploration then gave up after ten failed goals in
+as many seconds, leaving the robot upright and still.
+
+`go2_nav`'s tree (`behavior_trees/navigate_to_pose.xml`) answers `205` with
+`go2_nav::Escape` (`src/escape.cpp`), then plans again. It reads both costmaps,
+since the sensors see nothing nearer than 0.45 m and a wall that close may be
+only in the map, and acts only when the robot's cell is inscribed in one of
+them, the condition the planner and MPPI refuse. Its candidates are 0.1 m/s
+forward or back, straight or turning, and a 0.04 m/s step to either side. It
+drives the one that leaves the centre furthest from obstacles without bringing
+its `footprint` (0.70 x 0.31 m) within 5 cm of one, until the centre is 0.45 m
+clear or it has gone 0.3 m. A turn swings the body's ends, so beside a wall
+the step aside is usually the only one allowed. The body is checked with
+Nav2's `FootprintCollisionChecker`, every cell of its outline. The gait drifts
+as it steps, back about half as far, so when the body comes too near it plans
+again from there, and a way that has not moved the robot in 2 s gives way to
+the next. It also leads the recoveries after a failed `FollowPath`, where it
+steps aside at once unless the robot's cell is inscribed. In the
+behavior_server log:
+
+```
+Escaping from 0.25 m of the nearest obstacle at 0.00 m/s ahead, -0.04 m/s left, 0.00 rad/s
+Escaped, 0.45 m from the nearest obstacle
+```
+
+`No way out` means every way comes too near something, and `Escape held every
+way` that none moved the robot. Its commands still pass through the smoother
+and the collision monitor. The monitor holds a command once an obstacle is
+inside its zone for that motion, but its sources share the 0.45 m minimum
+range, so in simulation it does not see a wall beside the robot and does not
+hold the step away from it.
 
 ## What was measured
 
@@ -310,8 +346,10 @@ the same cell, in RViz or from a script:
 
 ## Obstacles that appear during a mission
 
-R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. The
-mission layer is not told; the robot sees them through its lidar:
+R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
+simulation, `/spawn_obstacle` adds them
+([README](../README.md#adding-obstacles-during-a-mission)). The mission layer
+is not told; the robot sees them through its lidar:
 
 ```
 /scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:
@@ -324,7 +362,7 @@ The mission stays `EXPLORING`. If the obstacle blocks the goal, Nav2 fails it
 and the explorer sets that frontier aside.
 
 Three settings in `nav2_params.yaml` make the robot swing round an obstacle
-instead of stopping and then turning ([why](#settings-that-navigation-depends-on-and-why)):
+instead of stopping and then turning; their comments there say why:
 
 - **`inflation_radius: 1.0`** in both costmaps, was 0.55: MPPI gets a cost
   slope to steer by from about 1 m out.
@@ -347,10 +385,10 @@ in its map.
 ```bash
 ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml rviz:=false
 A=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
-ros2 run go2_nav obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
-ros2 run go2_nav obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
+ros2 run go2_sim_tools obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
+ros2 run go2_sim_tools obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
   --offset -0.3 0.3 --shape box cylinder
-ros2 run go2_nav obstacle_trial --world $A --random-route --repeat 4
+ros2 run go2_sim_tools obstacle_trial --world $A --random-route --repeat 4
 ```
 
 Lists run as every combination; `--random` draws within their ranges, and

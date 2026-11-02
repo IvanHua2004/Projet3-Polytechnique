@@ -1,0 +1,64 @@
+<!--
+  Nav2's navigate_to_pose_w_replanning_and_recovery.xml, plus the escape
+  recovery (go2_nav/src/escape.cpp) in two places.
+
+  The gait drifts, so a robot can stop with its centre within robot_radius of
+  a wall. The planner then fails with START_OCCUPIED (205), which the stock
+  tree treats as beyond recovery: every goal from there failed within 30 ms,
+  and frontier exploration gave up after ten of them, leaving the robot
+  standing still. So that error now runs the escape and plans again. The
+  escape also leads the recoveries that follow a failure to follow the path,
+  where it fails at once, handing over to the next, unless the robot is too
+  close to something.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Fallback name="PlannerRecovery">
+              <Sequence>
+                <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+                <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              </Sequence>
+              <Sequence name="LeaveStartOccupied">
+                <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="205"/>
+                <BackUp name="Escape-StartOccupied" server_name="escape" backup_dist="0.30" backup_speed="0.10" time_allowance="15.0" error_code_id="{escape_error_code}"/>
+              </Sequence>
+            </Fallback>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <BackUp name="Escape" server_name="escape" backup_dist="0.30" backup_speed="0.10" time_allowance="15.0" error_code_id="{escape_error_code}"/>
+            <Sequence name="ClearingActions">
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
+            <Wait wait_duration="5.0"/>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

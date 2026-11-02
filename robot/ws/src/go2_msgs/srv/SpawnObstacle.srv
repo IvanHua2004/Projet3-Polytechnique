@@ -1,0 +1,29 @@
+# SpawnObstacle.srv
+string robot_id
+
+bool at_position
+float64 x
+float64 y
+
+string shape
+
+string color
+
+float64 size
+
+float64 height
+
+float64 lead
+
+float64 offset
+
+bool force
+---
+bool success
+
+string message
+
+string name
+
+float64 x
+float64 y
