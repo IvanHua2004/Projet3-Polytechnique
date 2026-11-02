@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cmath>
 
-#include "go2_controller/identify_gesture.hpp"
+#include "go2_state_manager/identify_gesture.hpp"
 
-using go2_controller::IdentifyGesture;
-using go2_controller::identify_pose;
+using go2_state_manager::IdentifyGesture;
+using go2_state_manager::identify_pose;
 
 namespace
 {

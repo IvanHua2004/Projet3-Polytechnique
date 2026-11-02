@@ -21,6 +21,11 @@ class FrontierExplorer
   static constexpr double MIN_FRONTIER_DISTANCE = 0.5;  // in meters
   static constexpr double NODE_BAN_RADIUS = 0.3;         // in meters
   static constexpr double K_EPSILON = 0.1;              // avoids division by zero
+  // Nav2's robot_radius: its planner never puts the robot's centre nearer an
+  // obstacle, so a goal there fails or is cut short.
+  static constexpr double ROBOT_RADIUS = 0.35;          // in meters
+  // How far from a frontier its goal may be.
+  static constexpr double GOAL_REACH_RADIUS = 1.0;      // in meters
 
 public:
   static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
@@ -41,6 +46,20 @@ public:
   std::optional<robot_utils::Point2D> findValidGoalCell(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & centroid) const;
+  // Cells the robot can stand on and reach from robot_position through known
+  // free space, keeping ROBOT_RADIUS from every obstacle, row by row. Empty
+  // when the robot is off the map or has no such cell around it.
+  std::vector<bool> reachableCells(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const robot_utils::Point2D & robot_position) const;
+  // The reachable cell nearest centroid, within GOAL_REACH_RADIUS.
+  std::optional<robot_utils::Point2D> findReachableGoalCell(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const std::vector<bool> & reachable,
+    const robot_utils::Point2D & centroid) const;
+  // The most useful frontier the robot can reach, aimed at a cell it can stand
+  // on. A frontier outside the walls, or one only a wall's thickness away,
+  // never gets a goal Nav2 would fail.
   std::optional<geometry_msgs::msg::PoseStamped> findNextGoal(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position,
@@ -53,6 +72,11 @@ public:
 
 private:
   double computeUtility(double distance, std::size_t cluster_size) const;
+  // The old goal choice, for a robot off the map: the nearest free cell to the
+  // centroid, or the cluster's cell nearest it.
+  robot_utils::Point2D fallbackGoalCell(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const robot_utils::FrontierCluster & cluster) const;
 };
 
 }  // namespace go2_self_exploration

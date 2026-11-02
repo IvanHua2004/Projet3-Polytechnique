@@ -49,6 +49,7 @@ class RobotClient:
                         for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
+        self._last_emitted_battery = {}
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
@@ -68,15 +69,47 @@ class RobotClient:
     def record_state(self, robot_id, message):
         """Store a robot_state message; return its state name, or None if it did not change."""
         state = self._state_name(message)
+        raw_battery = message.get("battery_percent")
         with self._status_lock:
-            changed = self._status[robot_id]["state"] != state
-            self._status[robot_id] = {"state": state, "battery": message.get("battery_percent")}
+            previous_state = self._status[robot_id]["state"]
+            changed = previous_state != state
+            self._status[robot_id] = {"state": state, "battery": raw_battery}
             self._last_seen[robot_id] = time.monotonic()
             if message.get("has_pose"):
                 self._positions[robot_id] = self._position(message["pose"])
             else:
                 self._positions.pop(robot_id, None)
+
+        if changed:
+            logger.info(
+                "Robot '%s' state changed: %s -> %s (raw state: %s, battery: %s, position: %s)",
+                robot_id, previous_state, state, message.get("state"),
+                raw_battery, (message.get("pose") or {}).get("position")
+            )
+            if state == RobotState.ERROR:
+                logger.warning(
+                    "Robot '%s' entered ERROR state (maintenance in dashboard)! Raw message: %s",
+                    robot_id, message
+                )
+        else:
+            logger.debug(
+                "Robot '%s' state heartbeat: state=%s (raw: %s), battery=%s, pose=%s",
+                robot_id, state, message.get("state"), raw_battery, message.get("pose")
+            )
         return state if changed else None
+
+    def record_battery(self, robot_id, message):
+        """Return the battery percentage if changed, or None."""
+        raw_battery = message.get("battery_percent")
+        if raw_battery is None:
+            return None
+        with self._status_lock:
+            last = self._last_emitted_battery.get(robot_id)
+            rounded = round(float(raw_battery), 1)
+            if last is None or rounded != round(float(last), 1):
+                self._last_emitted_battery[robot_id] = raw_battery
+                return rounded
+        return None
 
     def mark_silent_robots_offline(self):
         """Mark OFFLINE every robot silent for OFFLINE_TIMEOUT_SEC; return their ids."""
@@ -88,22 +121,28 @@ class RobotClient:
                 if status["state"] != RobotState.OFFLINE and now - last_seen > OFFLINE_TIMEOUT_SEC:
                     self._status[robot_id] = {"state": RobotState.OFFLINE, "battery": None}
                     self._positions.pop(robot_id, None)
+                    self._last_emitted_battery.pop(robot_id, None)
                     silenced.append(robot_id)
         for robot_id in silenced:
             logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE",
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map):
+    def connect(self, on_state, on_map=None, on_battery=None):
         def on_message(robot_id, message):
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)
+            if on_battery is not None:
+                battery = self.record_battery(robot_id, message)
+                if battery is not None:
+                    on_battery(robot_id, battery)
 
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(
                 lambda message, robot_id=robot_id: on_message(robot_id, message))
-        self._map_topic.subscribe(on_map)
+        if on_map is not None:
+            self._map_topic.subscribe(on_map)
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
             logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)

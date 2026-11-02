@@ -6,30 +6,25 @@ add_compile_options(-std=c++17)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(controller_interface REQUIRED)
-find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+set(CMAKE_WARN_DEPRECATED OFF)
 find_package(joint_trajectory_controller REQUIRED)
-find_package(nav2_msgs REQUIRED)
+unset(CMAKE_WARN_DEPRECATED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 set(dependencies
   rclcpp
-  controller_manager_msgs
   geometry_msgs
   go2_msgs
-  nav2_msgs
-  rclcpp_action
   tf2_ros
 )
 
 add_executable(node_controller
   src/main.cpp
   src/node_controller.cpp
-  src/algorithm_process.cpp
-  src/identify_gesture.cpp
 )
 target_include_directories(node_controller PRIVATE include)
 ament_target_dependencies(node_controller ${dependencies})
@@ -54,20 +49,22 @@ install(TARGETS serialized_joint_trajectory_controller
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
-
-  find_package(ament_cmake_gtest REQUIRED)
 
   ament_lint_cmake()
   ament_xmllint()
 
-  ament_add_gtest(test_identify_gesture
-    test/test_identify_gesture.cpp
-    src/identify_gesture.cpp
+  ament_add_gtest(node_controller_test
+    test/node_controller_test.cpp
   )
-  target_include_directories(test_identify_gesture PRIVATE include)
-  ament_target_dependencies(test_identify_gesture geometry_msgs)
+  target_include_directories(node_controller_test PRIVATE include)
+  ament_target_dependencies(node_controller_test
+    rclcpp
+    go2_msgs
+    tf2_ros
+  )
 endif()
 
 ament_package()

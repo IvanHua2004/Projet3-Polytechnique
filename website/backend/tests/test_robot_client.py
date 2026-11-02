@@ -100,3 +100,10 @@ def test_a_robot_marked_offline_loses_its_position(client, clock):
     client.mark_silent_robots_offline()
 
     assert client.positions() == []
+
+
+def test_record_battery_reports_battery_changes(client):
+    assert client.record_battery("go2_1", {"battery_percent": 95.42}) == 95.4
+    assert client.record_battery("go2_1", {"battery_percent": 95.41}) is None
+    assert client.record_battery("go2_1", {"battery_percent": 95.28}) == 95.3
+    assert client.record_battery("go2_1", {}) is None

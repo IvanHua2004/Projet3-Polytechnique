@@ -73,12 +73,7 @@ def _controller_spawner(controller, controller_manager, namespace,
         package="controller_manager",
         executable="spawner",
         output="screen",
-        # Set here rather than inherited from the group: a retry runs from an
-        # event handler, after the group's namespace and parameters are gone.
         namespace="/" + namespace if namespace else "",
-        # Not `parameters=`: that becomes a --params-file, which the spawner
-        # takes for the controller's own and pushes to the controller manager
-        # with a call that has no timeout, hanging with the spawner lock held.
         ros_arguments=["-p", "use_sim_time:=true"],
         arguments=[
             "--controller-manager", controller_manager,
@@ -186,6 +181,24 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    state_manager_node = Node(
+        package="go2_state_manager",
+        executable="state_manager_node",
+        output="screen",
+        parameters=[{"robot_id": robot_name}],
+    )
+
+    exploration_node = Node(
+        package="go2_self_exploration",
+        executable="frontier_explorer_node",
+        name="frontier_explorer_node",
+        output="screen",
+        parameters=[
+            {"use_sim_time": True},
+            {"robot_id": robot_name},
+        ],
+    )
+
     # robot_localization has no frame prefix parameter, so override the three
     # frame names instead of duplicating the yaml per robot.
     base_to_footprint_ekf = Node(
@@ -264,13 +277,13 @@ def launch_setup(context, *args, **kwargs):
     controller_manager = "/" + prefix + "controller_manager"
 
     controller_spawner_js = TimerAction(
-        period=10.0,
+        period=15.0,
         actions=_controller_spawner(
             "joint_states_controller", controller_manager, namespace),
     )
 
     controller_spawner_effort = TimerAction(
-        period=12.0,
+        period=25.0,
         actions=_controller_spawner(
             "joint_group_effort_controller", controller_manager, namespace),
     )
@@ -283,6 +296,8 @@ def launch_setup(context, *args, **kwargs):
         quadruped_controller_node,
         foot_contacts_bridge_node,
         state_estimator_node,
+        state_manager_node,
+        exploration_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         map_to_odom_tf_node,

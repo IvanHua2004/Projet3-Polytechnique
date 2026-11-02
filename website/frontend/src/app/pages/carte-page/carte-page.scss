@@ -217,4 +217,21 @@
   .marker-zone {
     font-size: 0.62rem;
   }
+
+  .marker.obstacle {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .marker.obstacle .marker-label {
+    font-size: 0.5rem;
+  }
+}
+
+/* Touch screens: give the robot markers a finger-sized hit area. */
+@media (pointer: coarse) {
+  .robot-marker {
+    min-height: 2.75rem;
+    padding: 0.35rem 0.6rem;
+  }
 }

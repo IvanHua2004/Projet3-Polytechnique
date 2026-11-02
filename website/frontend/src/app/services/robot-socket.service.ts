@@ -4,6 +4,7 @@ import { SocketEvent } from '@app/constants/const/api.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
+import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
 import { MapDataService } from '@app/services/map-data.service';
 import { RobotDataService } from '@app/services/robot-data.service';
@@ -24,5 +25,9 @@ export class RobotSocketService {
     });
     this.socket.on(SocketEvent.MapUpdate, (map: MapUpdate) => this.mapData.setMap(map));
     this.socket.on(SocketEvent.RobotPositions, (positions: RobotPosition[]) => this.robotData.setPositions(positions));
+
+    this.socket.on(SocketEvent.BatteryUpdate, (update: BatteryUpdate) => {
+      this.robotData.setBattery(update.id, update.battery);
+    });
   }
 }

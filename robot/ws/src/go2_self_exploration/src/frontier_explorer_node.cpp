@@ -6,8 +6,8 @@
 
 namespace go2_self_exploration
 {
-FrontierExplorerNode::FrontierExplorerNode()
-: Node("frontier_explorer_node"),
+FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
+: Node("frontier_explorer_node", options),
   tf_buffer_(this->get_clock()),
   tf_listener_(tf_buffer_)
 {
@@ -25,8 +25,8 @@ FrontierExplorerNode::FrontierExplorerNode()
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
-  state_publisher_ = this->create_publisher<go2_msgs::msg::RobotState>(
-    "algorithm_state", TOPIC_QUEUE_DEPTH);
+  status_publisher_ = this->create_publisher<go2_msgs::msg::ExplorationStatus>(
+    "exploration_status", TOPIC_QUEUE_DEPTH);
 
   goal_announcer_ = this->create_publisher<ExplorationGoal>(
     "/exploration_goals", TOPIC_QUEUE_DEPTH);
@@ -38,17 +38,40 @@ FrontierExplorerNode::FrontierExplorerNode()
     STATE_PUBLISH_PERIOD,
     std::bind(&FrontierExplorerNode::publishCurrentState, this));
 
+  start_service_ = this->create_service<go2_msgs::srv::StartExploration>(
+    "exploration/start",
+    std::bind(&FrontierExplorerNode::startExploration, this,
+      std::placeholders::_1, std::placeholders::_2));
+  stop_service_ = this->create_service<go2_msgs::srv::StopExploration>(
+    "exploration/stop",
+    std::bind(&FrontierExplorerNode::stopExploration, this,
+      std::placeholders::_1, std::placeholders::_2));
+
   exploration_timer_ = this->create_wall_timer(
     EXPLORATION_PERIOD,
     std::bind(&FrontierExplorerNode::explorationLoop, this));
 
-  setState(go2_msgs::msg::RobotState::EXPLORING);
-  RCLCPP_INFO(this->get_logger(), "Frontier exploration started.");
+  RCLCPP_INFO(this->get_logger(), "Frontier exploration ready.");
 }
 
 bool FrontierExplorerNode::explorationFinished() const
 {
+  return is_exploration_finished();
+}
+
+bool FrontierExplorerNode::is_exploration_finished() const
+{
   return exploration_finished_;
+}
+
+uint8_t FrontierExplorerNode::get_current_status() const
+{
+  return current_status_;
+}
+
+bool FrontierExplorerNode::is_exploration_active() const
+{
+  return exploration_active_;
 }
 
 void FrontierExplorerNode::mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg)
@@ -56,31 +79,78 @@ void FrontierExplorerNode::mapCallback(const nav_msgs::msg::OccupancyGrid::Share
   latest_map_ = msg;
 }
 
-void FrontierExplorerNode::setState(uint8_t state)
+void FrontierExplorerNode::setStatus(uint8_t status)
 {
-  current_state_ = state;
+  current_status_ = status;
   publishCurrentState();
 }
 
 void FrontierExplorerNode::publishCurrentState()
 {
-  go2_msgs::msg::RobotState msg;
+  go2_msgs::msg::ExplorationStatus msg;
   msg.robot_id = robot_id_;
-  msg.state = current_state_;
-  getRobotPose(msg.pose);
-  state_publisher_->publish(msg);
+  msg.status = current_status_;
+  status_publisher_->publish(msg);
+}
+
+void FrontierExplorerNode::startExploration(
+  const std::shared_ptr<go2_msgs::srv::StartExploration::Request> request,
+  std::shared_ptr<go2_msgs::srv::StartExploration::Response> response)
+{
+  if (!request->robot_id.empty() && request->robot_id != robot_id_) {
+    response->success = false;
+    response->message = "Robot ID does not match";
+    return;
+  }
+  if (exploration_active_) {
+    response->success = false;
+    response->message = "Exploration is already active";
+    return;
+  }
+
+  exploration_active_ = true;
+  exploration_finished_ = false;
+  consecutive_empty_goals_ = 0;
+  consecutive_goal_failures_ = 0;
+  setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
+  response->success = true;
+  response->message = "Exploration started";
+}
+
+void FrontierExplorerNode::stopExploration(
+  const std::shared_ptr<go2_msgs::srv::StopExploration::Request> request,
+  std::shared_ptr<go2_msgs::srv::StopExploration::Response> response)
+{
+  if (!request->robot_id.empty() && request->robot_id != robot_id_) {
+    response->success = false;
+    response->message = "Robot ID does not match";
+    return;
+  }
+
+  exploration_active_ = false;
+  if (active_goal_handle_) {
+    nav_client_->async_cancel_goal(active_goal_handle_);
+    active_goal_handle_.reset();
+  }
+  goal_active_ = false;
+  exploration_finished_ = false;
+  consecutive_goal_failures_ = 0;
+  setStatus(go2_msgs::msg::ExplorationStatus::CANCELED);
+  response->success = true;
+  response->message = "Exploration stopped";
 }
 
 void FrontierExplorerNode::finishExploration()
 {
   RCLCPP_INFO(this->get_logger(), "Exploration complete, no reachable frontier remains.");
-  setState(go2_msgs::msg::RobotState::IDLE);
+  setStatus(go2_msgs::msg::ExplorationStatus::SUCCEEDED);
+  exploration_active_ = false;
   exploration_finished_ = true;
 }
 
 void FrontierExplorerNode::explorationLoop()
 {
-  if (exploration_finished_) {
+  if (!exploration_active_ || exploration_finished_) {
     return;
   }
 
@@ -140,7 +210,9 @@ void FrontierExplorerNode::purgeExpiredBans()
   banned_goals_.erase(
     std::remove_if(
       banned_goals_.begin(), banned_goals_.end(),
-      [&](const BannedGoal & banned_goal) {return banned_goal.expires_at <= now;}),
+      [&](const BannedGoal & banned_goal) {
+        return banned_goal.expires_at <= now;
+      }),
     banned_goals_.end());
 }
 
@@ -258,16 +330,24 @@ void FrontierExplorerNode::goalResponseCallback(
   if (!goal_handle) {
     RCLCPP_WARN(this->get_logger(), "Nav2 rejected the exploration goal.");
     goal_active_ = false;
+    ++consecutive_goal_failures_;
+    if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
+      exploration_active_ = false;
+      exploration_finished_ = true;
+      setStatus(go2_msgs::msg::ExplorationStatus::FAILED);
+    }
     return;
   }
 
   RCLCPP_INFO(this->get_logger(), "Nav2 accepted the exploration goal.");
+  active_goal_handle_ = goal_handle;
 }
 
 void FrontierExplorerNode::resultCallback(
   const GoalHandleNavigateToPose::WrappedResult & result)
 {
   goal_active_ = false;
+  active_goal_handle_.reset();
 
   if (giving_way_) {
     giving_way_ = false;
@@ -277,16 +357,32 @@ void FrontierExplorerNode::resultCallback(
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
+      consecutive_goal_failures_ = 0;
+      // A frontier still there once its goal is reached cannot be seen from
+      // there. Nav2 can even report success without moving, when the planner's
+      // tolerance ends the path short of a blocked goal. Set the goal aside
+      // like a failed one, but without counting a failure, or it is sent
+      // again forever; a frontier that did get explored has gone anyway.
+      banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
       break;
 
     case rclcpp_action::ResultCode::ABORTED:
-    case rclcpp_action::ResultCode::CANCELED:
       RCLCPP_WARN(
         this->get_logger(),
         "Exploration goal failed (x=%.2f, y=%.2f), banning for %lds.",
         last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
       banned_goals_.push_back(
         {last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      ++consecutive_goal_failures_;
+      if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
+        exploration_active_ = false;
+        exploration_finished_ = true;
+        setStatus(go2_msgs::msg::ExplorationStatus::FAILED);
+      }
+      break;
+
+    case rclcpp_action::ResultCode::CANCELED:
+      RCLCPP_INFO(this->get_logger(), "Exploration goal canceled.");
       break;
 
     default:
@@ -297,6 +393,7 @@ void FrontierExplorerNode::resultCallback(
 
 }  // namespace go2_self_exploration
 
+#ifndef FRONTIER_EXPLORER_NODE_NO_MAIN
 int main(int argc, char ** argv)
 {
   constexpr auto SPIN_PERIOD = std::chrono::milliseconds(100);
@@ -307,7 +404,7 @@ int main(int argc, char ** argv)
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node);
 
-  while (rclcpp::ok() && !node->explorationFinished()) {
+  while (rclcpp::ok()) {
     executor.spin_once(SPIN_PERIOD);
   }
 
@@ -315,3 +412,4 @@ int main(int argc, char ** argv)
   rclcpp::shutdown();
   return 0;
 }
+#endif

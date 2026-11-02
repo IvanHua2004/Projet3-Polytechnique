@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-magic-numbers */
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -45,6 +46,15 @@ describe('RobotDataService', () => {
 
     service.setStatus('go2_1', RobotStatus.Mission);
     expect(service.getById('go2_1')?.status).toBe(RobotStatus.Mission);
+  });
+
+  it('should update the battery level dynamically', () => {
+    answerRobots([{ id: 'go2', state: ContractState.Idle, battery: 80 }]);
+
+    service.setBattery('go2', 74.6);
+    expect(service.getById('go2')?.battery).toBe(75);
+    service.setBattery('go2', null);
+    expect(service.getById('go2')?.battery).toBe(0);
   });
 
   it('should ignore a robot it does not know', () => {

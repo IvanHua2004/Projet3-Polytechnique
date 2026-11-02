@@ -57,6 +57,14 @@ export class RobotDataService {
     );
   }
 
+  setBattery(id: string, battery: number | null): void {
+    this.robots.update((current) =>
+      current.map((robot) =>
+        robot.id === id ? { ...robot, battery: battery !== null ? Math.round(battery) : 0 } : robot,
+      ),
+    );
+  }
+
   isSelectable(robot: RobotStat): boolean {
     return !this.missionInProgress() && SELECTABLE_STATUSES.includes(robot.status);
   }

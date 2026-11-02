@@ -58,13 +58,26 @@ def launch_setup(context, *args, **kwargs):
     if startup_stagger < 0 or nav_startup_delay < 0:
         raise ValueError("Startup delays must be non-negative")
 
+    world_path = LaunchConfiguration("world").perform(context)
+    seed = LaunchConfiguration("seed").perform(context)
+    randomize = (
+        not world_path
+        or bool(seed)
+        or LaunchConfiguration("randomize").perform(context).lower() in ("true", "1", "yes")
+    )
+    start_y = LaunchConfiguration("world_init_y").perform(context)
+    spawns = ";".join(f"{start_x + index * spacing},{start_y}" for index in range(num_robots))
     world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name)
-            for name in ("world", "gui", "randomize", "seed")
+            "world": world_path,
+            "randomize": "true" if randomize else "false",
+            "seed": seed,
+            "spawns": spawns,
+            "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
         }.items(),
     )
 
@@ -201,15 +214,37 @@ def generate_launch_description():
             default_value="15.0",
             description="Delay between spawning a robot and starting its SLAM/Nav2 stack.",
         ),
-        DeclareLaunchArgument("world", default_value=default_world),
+        DeclareLaunchArgument(
+            "world",
+            default_value="",
+            description="Gazebo world file to explore. Empty, the default, "
+                        "generates a fresh random world, with every robot's "
+                        "spawn kept clear. For the hand-written arena: "
+                        f"world:={default_world}",
+        ),
         DeclareLaunchArgument(
             "gui",
             default_value="true",
             description="Open the Gazebo GUI. Set false to run headless, for "
                         "example when no display is reachable.",
         ),
-        DeclareLaunchArgument("randomize", default_value="false"),
-        DeclareLaunchArgument("seed", default_value=""),
+        DeclareLaunchArgument(
+            "headless_rendering",
+            default_value="false",
+            description="With gui false, render the lidar through EGL instead of "
+                        "the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
+            "randomize",
+            default_value="false",
+            description="Generate a random world even though world is given.",
+        ),
+        DeclareLaunchArgument(
+            "seed",
+            default_value="",
+            description="Rebuild one particular random world, byte for byte. "
+                        "Implies a random world.",
+        ),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument("world_init_z", default_value="0.25"),

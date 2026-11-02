@@ -16,7 +16,7 @@ latest_map = None
 
 
 def emit_state_update(robot_id, state):
-    logger.debug("State update from %s: %s", robot_id, state)
+    logger.info("Dashboard state_update emitted for %s: %s", robot_id, state)
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
 
 
@@ -32,11 +32,17 @@ def send_latest_map():
         emit(SocketEvent.MAP_UPDATE, latest_map)
 
 
+def emit_battery_update(robot_id, battery):
+    logger.debug("Dashboard battery_update emitted for %s: %s", robot_id, battery)
+    socketio.emit(SocketEvent.BATTERY_UPDATE, {"id": robot_id, "battery": battery})
+
+
 def watch_for_offline_robots():
     """Background task: tell the dashboard when a robot stops sending robot_state."""
     while True:
         for robot_id in robot_client.mark_silent_robots_offline():
             emit_state_update(robot_id, RobotState.OFFLINE)
+            emit_battery_update(robot_id, None)
         socketio.sleep(OFFLINE_CHECK_PERIOD_SEC)
 
 

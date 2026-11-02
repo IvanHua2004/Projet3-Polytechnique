@@ -98,6 +98,25 @@ if(BUILD_TESTING)
           nav_msgs
   )
 
+  ament_add_gtest(test_frontier_explorer_node
+          test/test_frontier_explorer_node.cpp
+          src/frontier_explorer_node.cpp
+  )
+  target_compile_definitions(test_frontier_explorer_node PRIVATE FRONTIER_EXPLORER_NODE_NO_MAIN)
+  target_link_libraries(test_frontier_explorer_node
+          frontier_explorer
+  )
+  ament_target_dependencies(test_frontier_explorer_node
+          rclcpp
+          rclcpp_action
+          nav_msgs
+          geometry_msgs
+          tf2
+          tf2_ros
+          nav2_msgs
+          go2_msgs
+  )
+
 endif()
 
 
