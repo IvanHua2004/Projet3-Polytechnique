@@ -28,6 +28,20 @@ void for_each_known_cell(const PlacedGrid & grid, Visit visit)
       grid.cells[index]);
   }
 }
+
+int8_t cell_under(
+  const PlacedGrid & grid, double cos_yaw, double sin_yaw, double x, double y)
+{
+  const double dx = x - grid.x;
+  const double dy = y - grid.y;
+  const int column = static_cast<int>(std::floor((cos_yaw * dx + sin_yaw * dy) / grid.resolution));
+  const int row = static_cast<int>(std::floor((cos_yaw * dy - sin_yaw * dx) / grid.resolution));
+  if (column < 0 || column >= grid.width || row < 0) {
+    return UNKNOWN_CELL;
+  }
+  const size_t index = static_cast<size_t>(row) * grid.width + column;
+  return index < grid.cells.size() ? grid.cells[index] : UNKNOWN_CELL;
+}
 }  // namespace
 
 bool MergedGrid::operator==(const MergedGrid & other) const
@@ -96,6 +110,20 @@ std::optional<MergedGrid> merge_grids(const std::vector<PlacedGrid> & grids, dou
         int8_t & cell = merged.cells[static_cast<size_t>(row) * width + column];
         cell = std::max(cell, value);
       });
+    if (grid.yaw == 0.0) {
+      continue;
+    }
+    const double cos_yaw = std::cos(grid.yaw);
+    const double sin_yaw = std::sin(grid.yaw);
+    for (int row = 0; row < height; ++row) {
+      for (int column = 0; column < width; ++column) {
+        int8_t & cell = merged.cells[static_cast<size_t>(row) * width + column];
+        cell = std::max(
+          cell, cell_under(
+            grid, cos_yaw, sin_yaw,
+            origin_x + (column + 0.5) * resolution, origin_y + (row + 0.5) * resolution));
+      }
+    }
   }
   return merged;
 }

@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -111,4 +112,58 @@ TEST(YawOf, reads_the_heading_from_a_quaternion)
 {
   EXPECT_NEAR(go2_nav::yaw_of(0.0, 0.0, 0.0, 1.0), 0.0, 1e-9);
   EXPECT_NEAR(go2_nav::yaw_of(0.0, 0.0, std::sqrt(0.5), std::sqrt(0.5)), M_PI / 2, 1e-9);
+}
+
+namespace
+{
+constexpr double TURN = M_PI / 6;
+constexpr int SIDE = 40;
+
+bool inside_source(double x, double y, double margin)
+{
+  const double local_x = std::cos(TURN) * x + std::sin(TURN) * y;
+  const double local_y = -std::sin(TURN) * x + std::cos(TURN) * y;
+  return local_x > margin && local_x < SIDE - margin && local_y > margin && local_y < SIDE - margin;
+}
+
+int8_t cell_at(const go2_nav::MergedGrid & merged, double x, double y)
+{
+  const int column = static_cast<int>(std::floor(x - merged.x));
+  const int row = static_cast<int>(std::floor(y - merged.y));
+  return merged.cells[static_cast<size_t>(row) * merged.width + column];
+}
+}  // namespace
+
+TEST(MergeGrids, a_map_turned_at_any_angle_keeps_no_holes)
+{
+  const auto merged = merge_grids({grid(Cells(SIDE * SIDE, FREE), SIDE, 0.0, 0.0, TURN)}, 1.0);
+  ASSERT_TRUE(merged);
+  int holes = 0;
+  for (int row = 0; row < merged->height; ++row) {
+    for (int column = 0; column < merged->width; ++column) {
+      const double x = merged->x + column + 0.5;
+      const double y = merged->y + row + 0.5;
+      if (inside_source(x, y, 1.0) && cell_at(*merged, x, y) == UNKNOWN) {
+        ++holes;
+      }
+    }
+  }
+  EXPECT_EQ(holes, 0);
+}
+
+TEST(MergeGrids, a_wall_in_a_turned_map_loses_no_cell)
+{
+  Cells cells(SIDE * SIDE, FREE);
+  for (int column = 0; column < SIDE; ++column) {
+    cells[20 * SIDE + column] = OCCUPIED;
+  }
+  const auto merged = merge_grids({grid(cells, SIDE, 0.0, 0.0, TURN)}, 1.0);
+  ASSERT_TRUE(merged);
+  for (int column = 0; column < SIDE; ++column) {
+    const double local_x = column + 0.5;
+    const double local_y = 20.5;
+    const double x = std::cos(TURN) * local_x - std::sin(TURN) * local_y;
+    const double y = std::sin(TURN) * local_x + std::cos(TURN) * local_y;
+    EXPECT_EQ(cell_at(*merged, x, y), OCCUPIED) << "wall cell " << column;
+  }
 }
