@@ -13,17 +13,21 @@ from launch_ros.actions import Node
 GENERATED_WORLD = "/home/ws/worlds_generated/generated.sdf"
 
 
-def _generate(seed):
+def _generate(seed, spawns):
     """Run the generator to completion and return the world it wrote.
 
     Called synchronously rather than as an ExecuteProcess action, so there is no
     window in which Gazebo could open a file that is still being written.
+    spawns is "X,Y;X,Y", every point the generator must keep clear for a
+    robot; empty keeps the generator's own default, the origin alone.
     """
     script = os.path.join(get_package_prefix("go2_sim_world"),
                           "lib", "go2_sim_world", "generate_world.py")
     command = [sys.executable, script, "--output", GENERATED_WORLD]
     if seed:
         command += ["--seed", seed]
+    for spawn in filter(None, spawns.split(";")):
+        command += ["--spawn", spawn]
     subprocess.run(command, check=True)
     return GENERATED_WORLD
 
@@ -34,13 +38,18 @@ def launch_setup(context, *args, **kwargs):
 
     randomize = LaunchConfiguration("randomize").perform(context)
     if randomize.lower() in ("true", "1", "yes"):
-        world = _generate(LaunchConfiguration("seed").perform(context))
+        world = _generate(LaunchConfiguration("seed").perform(context),
+                          LaunchConfiguration("spawns").perform(context))
     else:
         world = LaunchConfiguration("world").perform(context)
 
     gui = LaunchConfiguration("gui").perform(context).lower() in ("true", "1", "yes")
+    headless = LaunchConfiguration("headless_rendering").perform(context).lower() in (
+        "true", "1", "yes")
 
     gz_args = f"{world} -r" if gui else f"{world} -r -s"
+    if headless and not gui:
+        gz_args += " --headless-rendering"
 
     gz_sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -84,11 +93,24 @@ def generate_launch_description():
                         "randomize is true; empty means a new world each time.",
         ),
         DeclareLaunchArgument(
+            "spawns", default_value="",
+            description="Points the random generator keeps clear for robots, as "
+                        "X,Y;X,Y. Empty keeps only the origin clear. Only read "
+                        "when randomize is true.",
+        ),
+        DeclareLaunchArgument(
             "gui", default_value="true",
             description="Open the Gazebo window. Set false to run the physics "
                         "server on its own. With no display reachable the GUI "
                         "aborts and takes the server down with it, so set this "
                         "rather than unsetting DISPLAY.",
+        ),
+        DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the sensors through EGL instead "
+                        "of the X display, so the lidar works where X is not "
+                        "reachable: over SSH, or with xhost not opened to the "
+                        "container.",
         ),
     ]
 

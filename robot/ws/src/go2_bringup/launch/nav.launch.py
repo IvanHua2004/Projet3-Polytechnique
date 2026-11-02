@@ -29,7 +29,7 @@ def check_map_matches_world(context, *args, **kwargs):
             f"{map_yaml} was made on {recorded}, but this launch is starting "
             f"{world}. AMCL would localise against the wrong map and say "
             f"nothing. Pass world:={recorded}, or map a new world with "
-            f"go2_nav/scripts/map_world.py.")
+            f"ros2 run go2_nav map_world.")
     return []
 
 
@@ -54,6 +54,11 @@ def generate_launch_description():
             description="Open the Gazebo window. Set false to run headless.",
         ),
         DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the lidar through EGL instead of "
+                        "the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
             "world", default_value=default_world,
             description="Path to the Gazebo world file. Should be the same "
                         "world the map was recorded in.",
@@ -69,6 +74,7 @@ def generate_launch_description():
             "rviz": "false",
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": "false",
         }.items(),
     )
