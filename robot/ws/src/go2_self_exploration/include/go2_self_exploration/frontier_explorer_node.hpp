@@ -105,6 +105,9 @@ private:
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();
+  void handleNoGoal(
+    const robot_utils::Point2D & robot_position,
+    const std::vector<robot_utils::Point2D> & banned_positions);
   void purgeExpiredBans();
   void announceGoal();
   void onGoalAnnounced(const ExplorationGoal & announcement);

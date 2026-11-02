@@ -148,6 +148,28 @@ void FrontierExplorerNode::finishExploration()
   exploration_finished_ = true;
 }
 
+void FrontierExplorerNode::handleNoGoal(
+  const robot_utils::Point2D & robot_position,
+  const std::vector<robot_utils::Point2D> & banned_positions)
+{
+  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions)) {
+    consecutive_empty_goals_ = 0;
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
+      "Every frontier left is near another robot's goal, waiting.");
+    return;
+  }
+
+  ++consecutive_empty_goals_;
+  RCLCPP_WARN(
+    this->get_logger(), "No valid exploration goal found (%d/%d).",
+    consecutive_empty_goals_, EMPTY_GOALS_BEFORE_DONE);
+
+  if (consecutive_empty_goals_ >= EMPTY_GOALS_BEFORE_DONE) {
+    finishExploration();
+  }
+}
+
 void FrontierExplorerNode::explorationLoop()
 {
   if (!exploration_active_ || exploration_finished_) {
@@ -189,14 +211,7 @@ void FrontierExplorerNode::explorationLoop()
     *latest_map_, robot_position, banned_positions, otherRobotGoals());
 
   if (!goal) {
-    ++consecutive_empty_goals_;
-    RCLCPP_WARN(
-      this->get_logger(), "No valid exploration goal found (%d/%d).",
-      consecutive_empty_goals_, EMPTY_GOALS_BEFORE_DONE);
-
-    if (consecutive_empty_goals_ >= EMPTY_GOALS_BEFORE_DONE) {
-      finishExploration();
-    }
+    handleNoGoal(robot_position, banned_positions);
     return;
   }
 
