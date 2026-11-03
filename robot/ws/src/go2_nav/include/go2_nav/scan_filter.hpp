@@ -15,12 +15,14 @@
 // Positions are in the scan's own frame, angles as the LaserScan gives them.
 #pragma once
 
+#include <utility>
 #include <vector>
-
-#include "go2_nav/world_geometry.hpp"
 
 namespace go2_nav
 {
+// An (x, y) position, in metres.
+using Point = std::pair<double, double>;
+
 std::vector<float> mask_ranges(
   const std::vector<float> & ranges, double angle_min, double angle_increment,
   const std::vector<Point> & centres, double radius);
@@ -28,4 +30,4 @@ std::vector<float> mask_ranges(
 std::vector<float> paint_ranges(
   const std::vector<float> & ranges, double angle_min, double angle_increment,
   const std::vector<Point> & centres, double radius, double range_min);
-}
+}  // namespace go2_nav

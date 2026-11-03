@@ -125,12 +125,26 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
 ```bash
-ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map
-ros2 run nav2_map_server map_saver_cli -f /home/ws/trials/maps/go2_1 --ros-args -r map:=/go2_1/map
+# one robot (slam.launch.py): its map is on /map
+ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map --ros-args -p save_map_timeout:=10.0
+
+# exploration.launch.py: every robot is namespaced, go2_1 even when alone, so
+# there is no /map, one map per robot
+ros2 run nav2_map_server map_saver_cli -t /go2_1/map -f /home/ws/trials/maps/go2_1 --ros-args -p save_map_timeout:=10.0
+ros2 run nav2_map_server map_saver_cli -t /go2_2/map -f /home/ws/trials/maps/go2_2 --ros-args -p save_map_timeout:=10.0
 ```
 
-That writes `my_map.pgm` and `my_map.yaml`. Commit both, then rebuild `go2_nav`
-so the new files are installed, and navigate on it:
+| Argument | Meaning |
+|---|---|
+| `-t /go2_1/map` | The map topic, `map` by default. With two robots there is no `/map`, only one per namespace |
+| `-f <path>` | Where to write, without extension, relative to the current directory: `<path>.pgm` (the image) and `<path>.yaml` (resolution, origin, thresholds) |
+| `--ros-args -p save_map_timeout:=10.0` | Seconds to wait for the map, 2 by default. In a two-robot simulation a new process takes longer than that to find the map's publisher |
+| `--fmt png` | Image format, `pgm` by default |
+| `--mode trinary` | `trinary` (free, occupied, unknown; the default), `scale` or `raw` |
+| `--free 0.25` `--occ 0.65` | Occupancy below which a cell is free, above which it is occupied. The two warnings `map_saver` prints are these defaults being applied |
+
+The first command writes `my_map.pgm` and `my_map.yaml`. Commit both, then
+rebuild `go2_nav` so the new files are installed, and navigate on it:
 
 ```bash
 colcon build --packages-select go2_nav
@@ -142,9 +156,8 @@ have to do any of this to try navigation. Redo it when the world changes.
 
 AMCL is seeded at the spawn pose by `set_initial_pose` in `nav2_params.yaml`, so
 you can send a goal straight away. Use RViz's "2D Pose Estimate" only to correct
-it, not to start it. See ["Settings that navigation depends on, and
-why"](navigation.md#settings-that-navigation-depends-on-and-why) for what
-happens without that parameter.
+it, not to start it. The comment above that parameter in `nav2_params.yaml` says
+what happens without it.
 
 **Two traps when saving.** The `colcon build` above is not optional:
 `--symlink-install` links the files that existed when the package was last
@@ -153,6 +166,13 @@ built, so a map written afterwards sits in `src/` and is invisible to
 works either way. And check the `image:` field in the saved `.yaml` is the bare
 filename, not an absolute container path, or the map breaks on every other
 machine.
+
+`Failed to spin map subscription` means no map arrived in time. Check the topic
+first: `ros2 topic list | grep map`. If the robot's map is missing from that list
+while its SLAM runs, the session no longer lets new processes find the running
+ones, which happened after hours of a two-robot run. `ros2 daemon stop` and try
+again; if the map topic is still missing, relaunch the simulation. Save the
+maps as soon as exploration ends.
 
 ## Looking at a saved map
 
