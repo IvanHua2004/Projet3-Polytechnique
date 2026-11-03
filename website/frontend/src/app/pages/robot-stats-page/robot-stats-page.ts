@@ -78,8 +78,7 @@ export class RobotStatsPage {
   protected canReturnHome(robot: RobotStat): boolean {
     return (
       robot.status === RobotStatus.Mission ||
-      robot.status === RobotStatus.Starting ||
-      robot.status === RobotStatus.Online
+      robot.status === RobotStatus.Starting
     );
   }
 
