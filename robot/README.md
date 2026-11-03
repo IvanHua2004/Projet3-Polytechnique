@@ -132,7 +132,16 @@ Launch arguments go through `LAUNCH_ARGS`. The website lists the robots named in
 
 ```bash
 LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
+LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d   # no Gazebo or RViz window
 ```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LAUNCH_ARGS` | *empty*: two robots, a new random world, the Gazebo window and RViz | Any `exploration.launch.py` argument, listed under [Running](#running) |
+| `ROBOT_IDS` | `go2_1,go2_2` | Robots the website lists |
+
+The website's images are rebuilt at each `up`, so its code and dependencies
+always match the checkout. `docker compose logs -f robot` follows the launch.
 
 It is the same `go2_robot` container as the one below, launching instead of
 idling, so only one of the two runs at a time: `docker compose down` in one

@@ -4,6 +4,7 @@
 | Problem | Fix |
 |---|---|
 | RViz or Gazebo cannot connect to the display | The container holds an old session's X cookie. Run `docker compose up -d` on the host to recreate it, or `xhost +local:` |
+| The website shows no robot, and `curl localhost:8080/api/robots` answers 502 | The backend stopped. `docker compose logs backend` at the repository root says why |
 | `docker compose up` says the container name `/go2_robot` is already in use | The development container (`robot/`) and the whole system (repository root) are the same container. `docker compose down` in the other directory first |
 | Files in `ws/build` are owned by root | Create `robot/.env` as shown in setup, rebuild, then `sudo chown -R $USER:$USER ws` |
 | `ros2: command not found` in a container shell | You are in a shell that skipped the setup scripts. Use `docker compose exec robot bash` |

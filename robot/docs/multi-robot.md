@@ -18,7 +18,7 @@ namespaces and Gazebo model names are `go2_1`, `go2_2`, and so on. Robots start
 overridden:
 
 ```bash
-ros2 launch go2_bringup multi_robot.launch.py num_robots:=3
+ros2 launch go2_bringup multi_robot.launch.py num_robots:=2
 ros2 launch go2_bringup multi_robot.launch.py num_robots:=2 robot_spacing:=3.0
 ```
 

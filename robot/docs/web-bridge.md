@@ -35,11 +35,11 @@ refused, 503 when rosbridge could not be reached.
 
 `docker compose up` at the repository root starts all of it: the website, and
 the simulation through `exploration.launch.py`, which brings up the map, Nav2
-and rosbridge. The website lists `go2_1` and `go2_2` by default. For another
-count, change both together:
+and rosbridge. The website lists `go2_1` and `go2_2` by default. For one robot,
+change both together:
 
 ```bash
-LAUNCH_ARGS="num_robots:=3" ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up
+LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
 ```
 
 To run the halves yourself, launch `exploration.launch.py` in the robot
