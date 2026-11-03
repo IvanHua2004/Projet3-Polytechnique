@@ -1,4 +1,3 @@
-import { MapMarker } from '@app/constants/interfaces/map-marker.interface';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 
@@ -28,6 +27,3 @@ export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
   [ContractState.Error, RobotStatus.Maintenance],
   [ContractState.Offline, RobotStatus.Offline],
 ]);
-
-// The backend does not report positions yet, so every robot sits at the centre of the map.
-export const DEFAULT_POSITION: Omit<MapMarker, 'label'> = { x: 50, y: 50 };

@@ -12,23 +12,27 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   tf_listener_(tf_buffer_)
 {
   robot_id_ = this->declare_parameter<std::string>("robot_id", "go2_1");
-  // Each robot's SLAM owns <namespace>/map, so the pose must be read in that
-  // frame, the one the map it explores is expressed in.
   std::string frame_prefix = get_namespace();
   frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
   if (!frame_prefix.empty()) {
     frame_prefix += "/";
   }
   robot_frame_ = frame_prefix + "base_footprint";
-  map_frame_ = frame_prefix + "map";
+  map_frame_ = "map";
 
   map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
-    "map", TOPIC_QUEUE_DEPTH,
+    "/map", rclcpp::QoS(1).transient_local(),
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
   status_publisher_ = this->create_publisher<go2_msgs::msg::ExplorationStatus>(
     "exploration_status", TOPIC_QUEUE_DEPTH);
+
+  goal_announcer_ = this->create_publisher<ExplorationGoal>(
+    "/exploration_goals", TOPIC_QUEUE_DEPTH);
+  goal_announcements_ = this->create_subscription<ExplorationGoal>(
+    "/exploration_goals", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onGoalAnnounced, this, std::placeholders::_1));
 
   state_publish_timer_ = this->create_wall_timer(
     STATE_PUBLISH_PERIOD,
@@ -144,6 +148,28 @@ void FrontierExplorerNode::finishExploration()
   exploration_finished_ = true;
 }
 
+void FrontierExplorerNode::handleNoGoal(
+  const robot_utils::Point2D & robot_position,
+  const std::vector<robot_utils::Point2D> & banned_positions)
+{
+  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions)) {
+    consecutive_empty_goals_ = 0;
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
+      "Every frontier left is near another robot's goal, waiting.");
+    return;
+  }
+
+  ++consecutive_empty_goals_;
+  RCLCPP_WARN(
+    this->get_logger(), "No valid exploration goal found (%d/%d).",
+    consecutive_empty_goals_, EMPTY_GOALS_BEFORE_DONE);
+
+  if (consecutive_empty_goals_ >= EMPTY_GOALS_BEFORE_DONE) {
+    finishExploration();
+  }
+}
+
 void FrontierExplorerNode::explorationLoop()
 {
   if (!exploration_active_ || exploration_finished_) {
@@ -156,6 +182,8 @@ void FrontierExplorerNode::explorationLoop()
   }
 
   if (goal_active_) {
+    announceGoal();
+    giveWayIfGoalTaken();
     return;
   }
 
@@ -179,17 +207,11 @@ void FrontierExplorerNode::explorationLoop()
     banned_positions.push_back(banned_goal.position);
   }
 
-  const auto goal = explorer_.findNextGoal(*latest_map_, robot_position, banned_positions);
+  const auto goal = explorer_.findNextGoal(
+    *latest_map_, robot_position, banned_positions, otherRobotGoals());
 
   if (!goal) {
-    ++consecutive_empty_goals_;
-    RCLCPP_WARN(
-      this->get_logger(), "No valid exploration goal found (%d/%d).",
-      consecutive_empty_goals_, EMPTY_GOALS_BEFORE_DONE);
-
-    if (consecutive_empty_goals_ >= EMPTY_GOALS_BEFORE_DONE) {
-      finishExploration();
-    }
+    handleNoGoal(robot_position, banned_positions);
     return;
   }
 
@@ -207,6 +229,61 @@ void FrontierExplorerNode::purgeExpiredBans()
         return banned_goal.expires_at <= now;
       }),
     banned_goals_.end());
+}
+
+void FrontierExplorerNode::announceGoal()
+{
+  ExplorationGoal announcement;
+  announcement.robot_id = robot_id_;
+  announcement.position.x = last_goal_position_.x;
+  announcement.position.y = last_goal_position_.y;
+  goal_announcer_->publish(announcement);
+}
+
+void FrontierExplorerNode::onGoalAnnounced(const ExplorationGoal & announcement)
+{
+  if (announcement.robot_id == robot_id_) {
+    return;
+  }
+  other_robot_goals_[announcement.robot_id] = {
+    {announcement.position.x, announcement.position.y}, this->get_clock()->now()};
+}
+
+bool FrontierExplorerNode::isRecent(const AnnouncedGoal & goal)
+{
+  return this->get_clock()->now() - goal.received_at < ANNOUNCEMENT_TIMEOUT;
+}
+
+std::vector<robot_utils::Point2D> FrontierExplorerNode::otherRobotGoals()
+{
+  std::vector<robot_utils::Point2D> positions;
+  for (const auto & [robot_id, goal] : other_robot_goals_) {
+    if (isRecent(goal)) {
+      positions.push_back(goal.position);
+    }
+  }
+  return positions;
+}
+
+void FrontierExplorerNode::giveWayIfGoalTaken()
+{
+  if (giving_way_) {
+    return;
+  }
+  for (const auto & [robot_id, goal] : other_robot_goals_) {
+    const bool has_priority = robot_id < robot_id_;
+    if (has_priority && isRecent(goal) &&
+      FrontierExplorer::isNearAny(
+        last_goal_position_, {goal.position}, FrontierExplorer::OTHER_ROBOT_GOAL_RADIUS))
+    {
+      RCLCPP_INFO(
+        this->get_logger(), "%s is already going near (x=%.2f, y=%.2f), choosing another goal.",
+        robot_id.c_str(), last_goal_position_.x, last_goal_position_.y);
+      giving_way_ = true;
+      nav_client_->async_cancel_all_goals();
+      return;
+    }
+  }
 }
 
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
@@ -245,7 +322,9 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   goal_msg.pose = pose;
 
   goal_active_ = true;
+  giving_way_ = false;
   last_goal_position_ = {pose.pose.position.x, pose.pose.position.y};
+  announceGoal();
 
   RCLCPP_INFO(
     this->get_logger(), "Sending exploration goal: x=%.2f, y=%.2f",
@@ -284,6 +363,11 @@ void FrontierExplorerNode::resultCallback(
 {
   goal_active_ = false;
   active_goal_handle_.reset();
+
+  if (giving_way_) {
+    giving_way_ = false;
+    return;
+  }
 
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:

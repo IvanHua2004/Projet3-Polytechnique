@@ -17,6 +17,8 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(tf2_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 
 # The scan split around the other robots. Free of ROS, so it is unit tested.
 add_library(go2_nav_scan_filter STATIC src/scan_filter.cpp)
@@ -32,6 +34,21 @@ target_link_libraries(robot_scan_filter
   tf2::tf2
   tf2_ros::tf2_ros
   ${sensor_msgs_TARGETS}
+)
+
+add_library(go2_nav_map_merge STATIC src/map_merge.cpp)
+target_include_directories(go2_nav_map_merge PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+add_executable(map_merger src/map_merger.cpp)
+target_link_libraries(map_merger
+  go2_nav_map_merge
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${nav_msgs_TARGETS}
+  ${tf2_msgs_TARGETS}
 )
 
 # Where the escape recovery drives. It reads Nav2 costmaps but needs no
@@ -67,7 +84,7 @@ target_link_libraries(go2_nav_escape
 )
 pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
 
-install(TARGETS robot_scan_filter
+install(TARGETS map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 install(TARGETS go2_nav_escape
@@ -89,6 +106,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
+
+  ament_add_gtest(test_map_merge test/test_map_merge.cpp)
+  target_link_libraries(test_map_merge go2_nav_map_merge)
 
   ament_add_gtest(test_scan_filter test/test_scan_filter.cpp)
   target_link_libraries(test_scan_filter go2_nav_scan_filter)
