@@ -6,14 +6,20 @@ add_compile_options(-std=c++17)
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(controller_interface REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+set(CMAKE_WARN_DEPRECATED OFF)
 find_package(joint_trajectory_controller REQUIRED)
+unset(CMAKE_WARN_DEPRECATED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(tf2_ros REQUIRED)
 
 set(dependencies
   rclcpp
+  geometry_msgs
   go2_msgs
+  tf2_ros
 )
 
 add_executable(node_controller
@@ -57,6 +63,7 @@ if(BUILD_TESTING)
   ament_target_dependencies(node_controller_test
     rclcpp
     go2_msgs
+    tf2_ros
   )
 endif()
 

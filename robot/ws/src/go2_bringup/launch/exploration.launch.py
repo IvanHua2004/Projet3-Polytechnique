@@ -140,6 +140,14 @@ def launch_setup(context, *args, **kwargs):
             )
         )
 
+    map_merger = Node(
+        package="go2_nav",
+        executable="map_merger",
+        name="map_merger",
+        output="screen",
+        parameters=[{"use_sim_time": True, "robots": ",".join(robot_ids)}],
+    )
+
     rviz_config = os.path.join(
         get_package_share_directory("nav2_bringup"),
         "rviz",
@@ -184,6 +192,7 @@ def launch_setup(context, *args, **kwargs):
         *robot_launches,
         *navigation_launches,
         *mission_controllers,
+        map_merger,
         rviz,
         readiness_monitor,
     ]
@@ -297,7 +306,7 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home]'",
-            "topics_sub_glob": "'[/*/robot_state]'",
+            "topics_sub_glob": "'[/*/robot_state, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

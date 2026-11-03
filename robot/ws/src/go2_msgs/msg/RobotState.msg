@@ -15,3 +15,4 @@ uint8 state 0
 float32 battery_percent
 
 geometry_msgs/Pose pose
+bool has_pose

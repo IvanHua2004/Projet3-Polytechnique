@@ -53,6 +53,31 @@ protected:
     node->resultCallback(result);
   }
 
+  void setMap(bool frontier_left)
+  {
+    auto map = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+    map->info.width = 5;
+    map->info.height = 4;
+    map->info.resolution = 0.05;
+    map->data.assign(20, 0);
+    if (frontier_left) {
+      for (const int cell : {4, 9, 14, 19}) {
+        map->data[cell] = -1;
+      }
+    }
+    node->latest_map_ = map;
+  }
+
+  void findNoGoal(int times)
+  {
+    for (int i = 0; i < times; ++i) {
+      node->handleNoGoal(robot_utils::Point2D{1.0, 1.0}, {});
+    }
+  }
+
+  int emptyGoals() const {return node->consecutive_empty_goals_;}
+  static constexpr int goalsBeforeDone() {return FrontierExplorerNode::EMPTY_GOALS_BEFORE_DONE;}
+
   std::size_t bans() const {return node->banned_goals_.size();}
   int failures() const {return node->consecutive_goal_failures_;}
 
@@ -147,4 +172,19 @@ TEST_F(FrontierExplorerNodeTest, SetsAReachedGoalAsideWithoutCountingAFailure)
   finishGoal({3.0, 4.0}, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(bans(), 2u);
   EXPECT_EQ(failures(), 1);
+}
+
+TEST_F(FrontierExplorerNodeTest, WaitsWhenAFrontierIsLeftOnlyForAnotherRobot)
+{
+  setMap(true);
+  findNoGoal(goalsBeforeDone() * 2);
+  EXPECT_FALSE(node->is_exploration_finished());
+  EXPECT_EQ(emptyGoals(), 0);
+}
+
+TEST_F(FrontierExplorerNodeTest, FinishesWhenNoFrontierIsLeftAtAll)
+{
+  setMap(false);
+  findNoGoal(goalsBeforeDone());
+  EXPECT_TRUE(node->is_exploration_finished());
 }
