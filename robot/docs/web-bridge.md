@@ -93,7 +93,7 @@ comma separated).
 | Call | Answer |
 |---|---|
 | start, all fine | `success: true`, "Mission 'frontier_exploration' started", once launched |
-| start, robot never ready (60 s) | `success: false`, saying what to check |
+| start, robot not ready | `success: false`, "The robot is not ready: its Nav2 is not active yet" |
 | start, then stop before it launched | `success: false`, "Mission cancelled before the robot was ready" |
 | start, unknown algorithm | `success: false`, with the ids it knows |
 | start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
@@ -103,21 +103,14 @@ comma separated).
 | identify, robot idle | `success: true`, "Identifying", at once |
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
-| identify, joint controller not active yet (just after launch) | `success: false`, "The robot is not ready yet" |
 
-Until `joint_group_effort_controller` is active, `robot_state` says `NOT_READY`
-instead of `IDLE`: the robot is there but its legs are not driven. The
-dashboard shows it as "Pas prêt" and keeps it unselectable, so neither button
-can be pressed too early.
-
-`start_mission` answers only once the mission is launched. The robot's legs
-have no controller until `joint_group_effort_controller` is spawned, and a gait
-nothing executes throws the robot over once it catches up. So a mission is held
-until that controller is active and, for an algorithm that uses Nav2, until
-Nav2's `navigate_to_pose` server is up. While it waits, `robot_state` says
-`STARTING`. After `ready_timeout` (60 s) it gives up, answers with the reason
-and goes back to `IDLE`. rosbridge's `default_call_service_timeout` is raised
-to 70 s in `sim.launch.py` so the call survives that wait.
+When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
+`NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
+(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
+"Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
+refuse it. A robot stuck there had its Nav2 abort its own bringup, which
+leaves the servers up but inactive: relaunch, as in
+[troubleshooting.md](troubleshooting.md).
 
 ## Identify (R.F.1)
 

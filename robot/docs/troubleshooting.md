@@ -4,7 +4,7 @@
 | Problem | Fix |
 |---|---|
 | RViz or Gazebo cannot connect to the display | The container holds an old session's X cookie. Run `docker compose up -d` on the host to recreate it, or `xhost +local:` |
-| A robot accepts a mission, does not move, and is back to idle about 10 s later. Its `bt_navigator` logs "Action server is inactive" | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again |
+| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again |
 | The website shows no robot, and `curl localhost:8080/api/robots` answers 502 | The backend stopped. `docker compose logs backend` at the repository root says why |
 | `docker compose up` says the container name `/go2_robot` is already in use | The development container (`robot/`) and the whole system (repository root) are the same container. `docker compose down` in the other directory first |
 | Files in `ws/build` are owned by root | Create `robot/.env` as shown in setup, rebuild, then `sudo chown -R $USER:$USER ws` |

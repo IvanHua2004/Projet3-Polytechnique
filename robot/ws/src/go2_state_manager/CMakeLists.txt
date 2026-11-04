@@ -12,6 +12,7 @@ find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(std_srvs REQUIRED)
 
 add_executable(state_manager_node
   src/state_manager_node.cpp
@@ -26,6 +27,7 @@ ament_target_dependencies(state_manager_node
   nav_msgs
   rclcpp
   rclcpp_action
+  std_srvs
 )
 
 install(TARGETS state_manager_node
@@ -57,6 +59,7 @@ if(BUILD_TESTING)
     nav_msgs
     rclcpp
     rclcpp_action
+    std_srvs
   )
 
   ament_add_gtest(test_identify_gesture
