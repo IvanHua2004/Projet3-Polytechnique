@@ -2,11 +2,11 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import {
-  DEFAULT_POSITION,
   MISSION_STATUSES,
   SELECTABLE_STATUSES,
   STATUS_FOR_STATE,
 } from '@app/constants/const/robot.const';
+import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotSummary } from '@app/constants/interfaces/robot-summary.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
@@ -48,6 +48,12 @@ export class RobotDataService {
   setStatus(id: string, status: RobotStatus): void {
     this.robots.update((current) =>
       current.map((robot) => (robot.id === id ? { ...robot, status } : robot)),
+    );
+  }
+
+  setPositions(positions: RobotPosition[]): void {
+    this.robots.update((current) =>
+      current.map((robot) => ({ ...robot, position: positions.find((position) => position.id === robot.id) ?? null })),
     );
   }
 
@@ -95,7 +101,7 @@ export class RobotDataService {
       zone: '-',
       mission: null,
       timeRemainingMin: null,
-      position: { ...DEFAULT_POSITION, label: robot.id },
+      position: null,
       obstacles: [],
     };
   }

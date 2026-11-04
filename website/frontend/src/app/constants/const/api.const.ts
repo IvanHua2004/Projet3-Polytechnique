@@ -1,5 +1,7 @@
 export enum SocketEvent {
   StateUpdate = 'state_update',
+  MapUpdate = 'map_update',
+  RobotPositions = 'robot_positions',
   BatteryUpdate = 'battery_update',
 }
 

@@ -25,6 +25,7 @@ class MissionLogger:
         self._running_robots = set()
         # Robots report their first states just before their answer to the start: start() copies them from here.
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
+        self._latest_map = None
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
@@ -44,6 +45,11 @@ class MissionLogger:
             self._recent.append((time.monotonic(), entry))
             self._record(entry)
 
+    def update_map(self, latest_map):
+        """Keep the last map the robots sent: a mission saves it when it ends."""
+        with self._lock:
+            self._latest_map = latest_map
+
     def _record(self, entry):
         if self._current_id is None or entry["robot"] not in self._running_robots:
             return
@@ -52,6 +58,8 @@ class MissionLogger:
         if entry["event"] in MISSION_END_STATES:
             self._running_robots.discard(entry["robot"])
             if not self._running_robots:
+                if self._latest_map is not None:
+                    self._missions.update({"map": self._latest_map}, doc_ids=[self._current_id])
                 self._current_id = None
 
     def missions(self, limit=None):
@@ -75,3 +83,9 @@ class MissionLogger:
         if document is None:
             return None
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"]}
+
+    def mission_map(self, mission_id):
+        """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""
+        with self._lock:
+            document = self._missions.get(doc_id=mission_id)
+        return None if document is None else document.get("map")

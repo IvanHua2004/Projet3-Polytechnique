@@ -112,9 +112,12 @@ def get_mission_logs(mission_id):
     return jsonify(mission)
 
 
-@api.route("/api/missions/<mission_id>/map", methods=["GET"])
+@api.route("/api/missions/<int:mission_id>/map", methods=["GET"])
 def get_mission_map(mission_id):
-    return _not_implemented()
+    mission_map = mission_logger.mission_map(mission_id)
+    if mission_map is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+    return jsonify(mission_map)
 
 
 # --- Config ---

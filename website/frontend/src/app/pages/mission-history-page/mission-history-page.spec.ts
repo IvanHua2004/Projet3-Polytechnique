@@ -14,6 +14,13 @@ const MISSIONS = [
   { id: 1, startedAt: '2026-10-29T09:00:00+00:00', eventCount: 1 },
 ];
 const EVENT_AT = '2026-10-30T18:02:15+00:00';
+const MAP = {
+  image: 'data:image/png;base64,iVBORw0KGgo=',
+  width: 2,
+  height: 1,
+  resolution: 0.05,
+  origin: { x: -6.1, y: -5.1 },
+};
 
 describe('MissionHistoryPage', () => {
   let fixture: ComponentFixture<MissionHistoryPage>;
@@ -56,6 +63,24 @@ describe('MissionHistoryPage', () => {
     await answer(url, { missions: MISSIONS, total: 37 });
   }
 
+  // null: the mission has no map, which the backend answers with a 404.
+  function flushMap(id: number, map: object | null): void {
+    const request = http.expectOne(`${MISSIONS_URL}/${id}/map`);
+    if (map === null) {
+      request.flush({ status: 'error' }, { status: 404, statusText: 'Not Found' });
+    } else {
+      request.flush(map);
+    }
+  }
+
+  // An opened mission asks for its log and its map at once, and is stable only once both have answered.
+  async function answerMission(id: number, events: object[], map: object | null = null): Promise<void> {
+    const startedAt = MISSIONS.filter((mission) => mission.id === id)[0].startedAt;
+    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events });
+    flushMap(id, map);
+    await fixture.whenStable();
+  }
+
   async function click(button: HTMLButtonElement): Promise<void> {
     button.click();
     TestBed.tick();
@@ -88,14 +113,10 @@ describe('MissionHistoryPage', () => {
     await answerList();
 
     await click(missionRow(0));
-    await answer(`${MISSIONS_URL}/2/logs`, {
-      id: 2,
-      startedAt: MISSIONS[0].startedAt,
-      events: [
-        { robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT },
-        { robot: 'go2_2', event: ContractState.Returning, at: EVENT_AT },
-      ],
-    });
+    await answerMission(2, [
+      { robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT },
+      { robot: 'go2_2', event: ContractState.Returning, at: EVENT_AT },
+    ]);
 
     expect(missionRow(0).getAttribute('aria-expanded')).toBe('true');
     const lines = [...page().querySelectorAll('.event-log li')].map((line) => line.textContent?.trim().replace(/\s+/g, ' ') ?? '');
@@ -110,47 +131,77 @@ describe('MissionHistoryPage', () => {
     await answerList();
 
     await click(missionRow(0));
-    await answer(`${MISSIONS_URL}/2/logs`, {
-      id: 2,
-      startedAt: MISSIONS[0].startedAt,
-      events: [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }],
-    });
+    await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
     expect(page().querySelector('.event-log .status-maintenance')?.textContent).toBe(ContractState.Error);
   });
 
-  it('should close an opened mission, and fetch its events again when it is reopened', async () => {
+  it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
     await answerList();
-    const log = { id: 2, startedAt: MISSIONS[0].startedAt, events: [] };
 
     await click(missionRow(0));
-    await answer(`${MISSIONS_URL}/2/logs`, log);
+    await answerMission(2, []);
     expect(page().querySelector('.mission-log')).not.toBeNull();
 
     await click(missionRow(0));
     await fixture.whenStable();
     expect(page().querySelector('.mission-log')).toBeNull();
 
+    // Still running the first time, over the second: its map is there now.
     await click(missionRow(0));
-    await answer(`${MISSIONS_URL}/2/logs`, log);
-    expect(text('.mission-log')).toBe('Aucun événement enregistré pour cette mission.');
+    await answerMission(2, [], MAP);
+    expect(text('.mission-events')).toBe('Aucun événement enregistré pour cette mission.');
+    expect(page().querySelector<HTMLImageElement>('.mission-map-image')?.src).toBe(MAP.image);
   });
 
   it('should not show the events of the previous mission while the next one loads', async () => {
     await answerList();
 
     await click(missionRow(0));
-    await answer(`${MISSIONS_URL}/2/logs`, {
-      id: 2,
-      startedAt: MISSIONS[0].startedAt,
-      events: [{ robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT }],
-    });
+    await answerMission(2, [{ robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT }], MAP);
 
     await click(missionRow(1));
     expect(page().querySelectorAll('.mission-log').length).toBe(1);
     expect(page().querySelector('.event-log')).toBeNull();
-    expect(text('.mission-log')).toBe('Chargement…');
-    await answer(`${MISSIONS_URL}/1/logs`, { id: 1, startedAt: MISSIONS[1].startedAt, events: [] });
+    expect(page().querySelector('.mission-map-image')).toBeNull();
+    expect(text('.mission-events')).toBe('Chargement…');
+    expect(text('.mission-map')).toBe('Chargement de la carte…');
+    await answerMission(1, []);
+  });
+
+  it('should show the map saved at the end of an opened mission', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [], MAP);
+
+    expect(page().querySelector<HTMLImageElement>('.mission-map-image')?.src).toBe(MAP.image);
+  });
+
+  it('should say so when a mission has no map saved', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('.mission-map-image')).toBeNull();
+    expect(text('.mission-map')).toBe('Aucune carte enregistrée pour cette mission.');
+  });
+
+  it('should say so when the map of a mission cannot be fetched, and still show its events', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    http.expectOne(`${MISSIONS_URL}/2/logs`).flush({
+      id: 2,
+      startedAt: MISSIONS[0].startedAt,
+      events: [{ robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT }],
+    });
+    http.expectOne(`${MISSIONS_URL}/2/map`).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+
+    expect(text('.mission-map')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+    expect(page().querySelectorAll('.event-log li').length).toBe(1);
   });
 
   it('should keep only the answer to the latest filter', async () => {
@@ -184,8 +235,9 @@ describe('MissionHistoryPage', () => {
 
     await click(missionRow(0));
     http.expectOne(`${MISSIONS_URL}/2/logs`).error(new ProgressEvent('error'));
+    flushMap(2, null);
     await fixture.whenStable();
 
-    expect(text('.mission-log')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+    expect(text('.mission-events')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
 });

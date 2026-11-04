@@ -36,22 +36,38 @@
 
           @if (openedId() === mission.id) {
             <div class="mission-log">
-              @if (openedLog.hasValue()) {
-                <ol class="event-log">
-                  @for (event of openedLog.value().events; track $index) {
-                    <li>
-                      <span class="event-robot">{{ event.robot }}</span> :
-                      <span [class]="'status-' + statusForState.get(event.event)">{{ event.event }}</span>&ngsp;<time class="event-time">{{ event.at | date: eventTimeFormat }}</time>
-                    </li>
-                  } @empty {
-                    <li class="message">Aucun événement enregistré pour cette mission.</li>
+              <div class="mission-events">
+                @if (openedLog.hasValue()) {
+                  <ol class="event-log">
+                    @for (event of openedLog.value().events; track $index) {
+                      <li>
+                        <span class="event-robot">{{ event.robot }}</span> :
+                        <span [class]="'status-' + statusForState.get(event.event)">{{ event.event }}</span>&ngsp;<time class="event-time">{{ event.at | date: eventTimeFormat }}</time>
+                      </li>
+                    } @empty {
+                      <li class="message">Aucun événement enregistré pour cette mission.</li>
+                    }
+                  </ol>
+                } @else if (openedLog.error()) {
+                  <p class="message message-error">{{ unreachableMessage }}</p>
+                } @else {
+                  <p class="message">Chargement…</p>
+                }
+              </div>
+
+              <div class="mission-map">
+                @if (openedMap.hasValue()) {
+                  @if (openedMap.value(); as map) {
+                    <img class="mission-map-image" [src]="map.image" alt="Carte des zones explorées à la fin de la mission" />
+                  } @else {
+                    <p class="message">Aucune carte enregistrée pour cette mission.</p>
                   }
-                </ol>
-              } @else if (openedLog.error()) {
-                <p class="message message-error">{{ unreachableMessage }}</p>
-              } @else {
-                <p class="message">Chargement…</p>
-              }
+                } @else if (openedMap.error()) {
+                  <p class="message message-error">{{ unreachableMessage }}</p>
+                } @else {
+                  <p class="message">Chargement de la carte…</p>
+                }
+              </div>
             </div>
           }
         </li>

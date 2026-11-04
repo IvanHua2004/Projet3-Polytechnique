@@ -6,3 +6,4 @@ roslibpy==2.1.0
 tinydb==4.9.0
 pytest==8.3.4
 ruff==0.13.0
+pillow==11.3.0

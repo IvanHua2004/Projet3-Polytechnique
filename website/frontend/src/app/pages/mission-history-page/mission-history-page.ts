@@ -43,6 +43,11 @@ export class MissionHistoryPage {
     stream: ({ params }) => this.missionHistory.logs(params),
   });
 
+  protected readonly openedMap = rxResource({
+    params: () => this.openedId(),
+    stream: ({ params }) => this.missionHistory.map(params),
+  });
+
   protected toggle(id: number): void {
     this.openedId.update((current) => (current === id ? undefined : id));
   }

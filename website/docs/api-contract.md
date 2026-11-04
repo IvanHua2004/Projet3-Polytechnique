@@ -99,6 +99,12 @@ the frontend receives.
 // GET missions/3/logs: 404 if there is no such mission
 // → 200 { "id": 3, "startedAt": "2026-10-30T18:02:11+00:00",
 //         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }] }
+
+// GET missions/3/map: the map the dashboard last received before the mission ended,
+// in the shape of map_update. 404 if there is no such mission, or it has no map:
+// still running, or over before the robots sent one.
+// → 200 { "image": "data:image/png;base64,...", "width": 244, "height": 205,
+//         "resolution": 0.05, "origin": { "x": -6.1, "y": -5.1 } }
 ```
 
 ### Config
@@ -182,6 +188,7 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions?limit=` | none → `{ missions, total }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -218,6 +225,9 @@ changes of the robots that accepted `POST /api/mission/start`, counted from the
 request, because a robot can report its first states before its answer arrives. A
 robot leaves the mission when it reports `IDLE` or `ERROR`, whether it was stopped
 or finished on its own, and recording ends once the last one has. `OFFLINE` does
-not count: the link can come back with the robot still exploring. Dates are in UTC with their
+not count: the link can come back with the robot still exploring. When recording
+ends, the mission also keeps the last map the backend received on `/map`, as the
+same PNG it sends in `map_update`; the "Historique" page shows it next to the
+events. Dates are in UTC with their
 offset; the dashboard shows them in local time. `GET /api/missions` sorts by most
 recent only for now, not by any attribute as R.F.12 asks.

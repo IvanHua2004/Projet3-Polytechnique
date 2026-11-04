@@ -2,6 +2,7 @@
 #pragma once
 
 #include <chrono>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@
 
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
+#include "go2_msgs/msg/exploration_goal.hpp"
 
 class FrontierExplorerNodeTest;
 
@@ -30,6 +32,7 @@ public:
 
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
+  using ExplorationGoal = go2_msgs::msg::ExplorationGoal;
 
   explicit FrontierExplorerNode(
     const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
@@ -52,6 +55,12 @@ private:
     rclcpp::Time expires_at;
   };
 
+  struct AnnouncedGoal
+  {
+    robot_utils::Point2D position;
+    rclcpp::Time received_at;
+  };
+
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
   static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
@@ -60,6 +69,7 @@ private:
   static constexpr std::chrono::seconds EXPLORATION_PERIOD{1};
   static constexpr std::chrono::milliseconds ACTION_SERVER_WAIT{100};
   static constexpr std::chrono::milliseconds WARNING_THROTTLE_PERIOD{5000};
+  static constexpr std::chrono::seconds ANNOUNCEMENT_TIMEOUT{5};
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -68,6 +78,8 @@ private:
   rclcpp::TimerBase::SharedPtr exploration_timer_;
   rclcpp::Publisher<go2_msgs::msg::ExplorationStatus>::SharedPtr status_publisher_;
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
+  rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
+  rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -83,15 +95,25 @@ private:
   int consecutive_empty_goals_{0};
   int consecutive_goal_failures_{0};
   bool goal_active_{false};
+  bool giving_way_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   std::vector<BannedGoal> banned_goals_;
+  std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
   void publishCurrentState();
   void setStatus(uint8_t status);
   void finishExploration();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();
+  void handleNoGoal(
+    const robot_utils::Point2D & robot_position,
+    const std::vector<robot_utils::Point2D> & banned_positions);
   void purgeExpiredBans();
+  void announceGoal();
+  void onGoalAnnounced(const ExplorationGoal & announcement);
+  bool isRecent(const AnnouncedGoal & goal);
+  std::vector<robot_utils::Point2D> otherRobotGoals();
+  void giveWayIfGoalTaken();
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);

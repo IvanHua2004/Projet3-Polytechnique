@@ -10,9 +10,15 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.robot_state import RobotState
-from socket_events import emit_state_update
+import socket_events
+from map_image import map_update
+from socket_events import emit_map_update, emit_state_update
 
 ROBOTS = {"robots": ["go2_1"]}
+GRID = {
+    "info": {"width": 2, "height": 1, "resolution": 0.05, "origin": {"position": {"x": -6.1, "y": -5.1, "z": 0.0}}},
+    "data": [0, 100],
+}
 
 
 def test_unimplemented_route_is_registered(client):
@@ -331,3 +337,27 @@ def test_early_states_of_a_robot_that_refused_are_not_recorded(client, monkeypat
 
     events = client.get("/api/missions/1/logs").get_json()["events"]
     assert [event["robot"] for event in events] == ["go2_1"]
+
+
+def test_a_mission_map_is_the_map_the_dashboard_last_got_before_the_mission_ended(client, monkeypatch):
+    monkeypatch.setattr(socket_events, "latest_map", None)
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_map_update(GRID)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    response = client.get("/api/missions/1/map")
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == map_update(GRID)
+
+
+def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
+    monkeypatch.setattr(socket_events, "latest_map", None)
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_map_update(GRID)
+
+    assert client.get("/api/missions/1/map").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/999/map").status_code == NOT_FOUND_CODE

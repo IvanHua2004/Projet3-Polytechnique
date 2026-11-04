@@ -20,7 +20,10 @@ GRID_RESOLUTION = 0.05
 
 MIN_CORRIDOR = 1.2
 
-MIN_WALL_SEPARATION = 0.8
+
+MIN_WALL_SEPARATION = 1.1
+
+WALL_MARGIN = MIN_WALL_SEPARATION + WALL_THICKNESS / 2
 
 SPAWN = (0.0, 0.0)
 MIN_SPAWN_CLEARANCE = 1.5
@@ -195,13 +198,13 @@ def random_interior_walls(rng, count, spawns):
             side = rng.choice(("north", "south", "east", "west"))
             if side in ("north", "south"):
                 length = rng.uniform(2.5, 2 * HALF_HEIGHT - MIN_CORRIDOR - 0.5)
-                x = rng.uniform(-HALF_WIDTH + 1.0, HALF_WIDTH - 1.0)
+                x = rng.uniform(-HALF_WIDTH + WALL_MARGIN, HALF_WIDTH - WALL_MARGIN)
                 y = (HALF_HEIGHT - length / 2 if side == "north"
                      else -HALF_HEIGHT + length / 2)
                 return Box(f"wall_inner_{index + 1}", x, y,
                            WALL_THICKNESS, length, WALL_HEIGHT)
             length = rng.uniform(2.5, 2 * HALF_WIDTH - MIN_CORRIDOR - 0.5)
-            y = rng.uniform(-HALF_HEIGHT + 1.0, HALF_HEIGHT - 1.0)
+            y = rng.uniform(-HALF_HEIGHT + WALL_MARGIN, HALF_HEIGHT - WALL_MARGIN)
             x = (HALF_WIDTH - length / 2 if side == "east"
                  else -HALF_WIDTH + length / 2)
             return Box(f"wall_inner_{index + 1}", x, y,

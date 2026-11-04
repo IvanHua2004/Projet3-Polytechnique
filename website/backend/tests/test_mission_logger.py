@@ -5,6 +5,11 @@ import pytest
 from constants.robot_state import RobotState
 from mission_logger import MissionLogger
 
+MAP = {"image": "data:image/png;base64,iVBORw0KGgo=", "width": 2, "height": 1, "resolution": 0.05,
+       "origin": {"x": -6.1, "y": -5.1}}
+OLDER_MAP = {**MAP, "width": 1}
+NEWER_MAP = {**MAP, "width": 3}
+
 
 @pytest.fixture
 def db_path(tmp_path):
@@ -126,3 +131,55 @@ def test_a_robot_outside_the_mission_is_ignored(logger):
     logger.log("go2_1", RobotState.EXPLORING)
 
     assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_1", "EXPLORING")]
+
+
+def test_a_mission_saves_the_last_map_it_got_before_it_ended(logger):
+    logger.update_map(OLDER_MAP)
+    logger.start(["go2_1"])
+    logger.update_map(MAP)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.update_map(NEWER_MAP)
+
+    assert logger.mission_map(1) == MAP
+
+
+def test_a_mission_still_running_has_no_map_yet(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.update_map(MAP)
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission_map(1) is None
+
+
+def test_a_mission_over_before_the_first_map_has_none(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.ERROR)
+
+    assert logger.mission_map(1) is None
+    assert logger.mission_map(999) is None
+
+
+def test_each_mission_keeps_its_own_map(logger):
+    for mission_map in (MAP, NEWER_MAP):
+        logger.start(["go2_1"])
+        logger.update_map(mission_map)
+        logger.log("go2_1", RobotState.IDLE)
+
+    assert (logger.mission_map(1), logger.mission_map(2)) == (MAP, NEWER_MAP)
+
+
+def test_the_map_is_neither_in_the_log_nor_in_the_list(logger):
+    logger.start(["go2_1"])
+    logger.update_map(MAP)
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert set(logger.mission(1)) == {"id", "startedAt", "events"}
+    assert set(logger.missions()[0]) == {"id", "startedAt", "eventCount"}
+
+
+def test_a_saved_map_survives_a_backend_restart(logger, db_path):
+    logger.start(["go2_1"])
+    logger.update_map(MAP)
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert MissionLogger(db_path).mission_map(1) == MAP

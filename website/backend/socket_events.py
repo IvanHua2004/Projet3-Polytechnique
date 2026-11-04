@@ -2,18 +2,37 @@
 
 import logging
 
+from flask_socketio import emit
+
 from constants.robot_state import RobotState
-from constants.server import OFFLINE_CHECK_PERIOD_SEC
+from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
 from extensions import mission_logger, socketio, robot_client
 
+from map_image import map_update
 
 logger = logging.getLogger(__name__)
+
+latest_map = None
+
 
 def emit_state_update(robot_id, state):
     logger.debug("State update from %s: %s", robot_id, state)
     mission_logger.log(robot_id, state)
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
+
+
+def emit_map_update(grid):
+    global latest_map
+    latest_map = map_update(grid)
+    mission_logger.update_map(latest_map)
+    socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
+
+
+@socketio.on("connect")
+def send_latest_map():
+    if latest_map is not None:
+        emit(SocketEvent.MAP_UPDATE, latest_map)
 
 
 def emit_battery_update(robot_id, battery):
@@ -28,3 +47,9 @@ def watch_for_offline_robots():
             emit_state_update(robot_id, RobotState.OFFLINE)
             emit_battery_update(robot_id, None)
         socketio.sleep(OFFLINE_CHECK_PERIOD_SEC)
+
+
+def broadcast_robot_positions():
+    while True:
+        socketio.emit(SocketEvent.ROBOT_POSITIONS, robot_client.positions())
+        socketio.sleep(POSITIONS_PERIOD_SEC)
