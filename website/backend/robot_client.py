@@ -33,6 +33,7 @@ class _RobotInterface(NamedTuple):
     start: roslibpy.Service
     stop: roslibpy.Service
     identify: roslibpy.Service
+    return_home: roslibpy.Service
     state: roslibpy.Topic
 
 
@@ -163,6 +164,10 @@ class RobotClient:
         return self._call(self._robot(robot_id).identify, {"robot_id": robot_id},
                           SERVICE_TIMEOUT_SEC)
 
+    def return_home(self, robot_id):
+        return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
+                          SERVICE_TIMEOUT_SEC)
+
     def _interface(self, robot_id):
         return _RobotInterface(
             start=roslibpy.Service(
@@ -171,6 +176,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/stop_mission", "go2_msgs/srv/StopMission"),
             identify=roslibpy.Service(
                 self._ros, f"/{robot_id}/identify", "go2_msgs/srv/SelfIdentify"),
+            return_home=roslibpy.Service(
+                self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
         )
