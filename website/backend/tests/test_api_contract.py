@@ -361,3 +361,31 @@ def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
 
     assert client.get("/api/missions/1/map").status_code == NOT_FOUND_CODE
     assert client.get("/api/missions/999/map").status_code == NOT_FOUND_CODE
+def test_return_to_base_accepted(client, monkeypatch):
+    returned = []
+
+    def return_home(robot_id):
+        returned.append(robot_id)
+        return True, "Return-home started"
+
+    monkeypatch.setattr(extensions.robot_client, "return_home", return_home)
+    response = client.post("/api/missions/return-to-base", json=ROBOTS)
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json()["status"] == "returning"
+    assert returned == ["go2_1"]
+
+
+def test_return_to_base_without_a_robot_answers_503(client):
+    response = client.post("/api/missions/return-to-base", json=ROBOTS)
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
+
+
+def test_robot_return_home_accepted(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "return_home",
+                        lambda robot_id: (True, "Return-home started"))
+    response = client.post("/api/robots/go2_1/return_home")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}

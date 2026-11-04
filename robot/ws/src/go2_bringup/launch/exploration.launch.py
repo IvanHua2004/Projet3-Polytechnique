@@ -176,6 +176,17 @@ def launch_setup(context, *args, **kwargs):
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
+    readiness_monitor = Node(
+        package="go2_bringup",
+        executable="exploration_readiness_node.py",
+        name="exploration_readiness_node",
+        output="screen",
+        parameters=[{
+            "use_sim_time": True,
+            "robot_ids": robot_ids,
+        }],
+    )
+
     return [
         world,
         *robot_launches,
@@ -183,6 +194,7 @@ def launch_setup(context, *args, **kwargs):
         *mission_controllers,
         map_merger,
         rviz,
+        readiness_monitor,
     ]
 
 
@@ -293,7 +305,7 @@ def generate_launch_description():
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
-                             "/spawn_obstacle, /remove_obstacle]'",
+                             "/spawn_obstacle, /remove_obstacle, /*/return_home]'",
             "topics_sub_glob": "'[/*/robot_state, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
