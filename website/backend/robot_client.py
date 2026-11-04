@@ -1,12 +1,14 @@
 # The backend's only link to the robots: their rosbridge server, through roslibpy
 
 import logging
+import math
 import threading
 import time
 from typing import NamedTuple
 
 import roslibpy
 
+from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
 from constants.robot_state import STATE_NAMES, RobotState
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
@@ -46,8 +48,11 @@ class RobotClient:
         self._status = {robot_id: {"state": RobotState.OFFLINE, "battery": None}
                         for robot_id in robot_ids}
         self._last_seen = {}
+        self._positions = {}
         self._last_emitted_battery = {}
         self._status_lock = threading.Lock()
+        self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
+                                         throttle_rate=MAP_THROTTLE_MS, queue_length=1)
 
     @property
     def robot_ids(self):
@@ -56,6 +61,10 @@ class RobotClient:
     def robots(self):
         with self._status_lock:
             return [{"id": robot_id, **status} for robot_id, status in self._status.items()]
+
+    def positions(self):
+        with self._status_lock:
+            return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
     def record_state(self, robot_id, message):
         """Store a robot_state message; return its state name, or None if it did not change."""
@@ -66,6 +75,10 @@ class RobotClient:
             changed = previous_state != state
             self._status[robot_id] = {"state": state, "battery": raw_battery}
             self._last_seen[robot_id] = time.monotonic()
+            if message.get("has_pose"):
+                self._positions[robot_id] = self._position(message["pose"])
+            else:
+                self._positions.pop(robot_id, None)
 
         if changed:
             logger.info(
@@ -107,6 +120,7 @@ class RobotClient:
                 status = self._status[robot_id]
                 if status["state"] != RobotState.OFFLINE and now - last_seen > OFFLINE_TIMEOUT_SEC:
                     self._status[robot_id] = {"state": RobotState.OFFLINE, "battery": None}
+                    self._positions.pop(robot_id, None)
                     self._last_emitted_battery.pop(robot_id, None)
                     silenced.append(robot_id)
         for robot_id in silenced:
@@ -114,7 +128,7 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_battery=None):
+    def connect(self, on_state, on_map=None, on_battery=None):
         def on_message(robot_id, message):
             state = self.record_state(robot_id, message)
             if state is not None:
@@ -127,6 +141,8 @@ class RobotClient:
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(
                 lambda message, robot_id=robot_id: on_message(robot_id, message))
+        if on_map is not None:
+            self._map_topic.subscribe(on_map)
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
             logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)
@@ -172,6 +188,14 @@ class RobotClient:
         except Exception as error:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
         return response["success"], response["message"]
+
+    @staticmethod
+    def _position(pose):
+        orientation = pose["orientation"]
+        yaw = math.atan2(
+            2.0 * (orientation["w"] * orientation["z"] + orientation["x"] * orientation["y"]),
+            1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
+        return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
 
     @staticmethod
     def _state_name(message):

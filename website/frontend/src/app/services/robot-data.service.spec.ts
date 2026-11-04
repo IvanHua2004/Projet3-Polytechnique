@@ -96,6 +96,22 @@ describe('RobotDataService', () => {
     expect(service.isSelectable(idleRobot)).toBe(true);
   });
 
+  it('should place each robot at the position it reports and forget a robot that stops reporting one', () => {
+    answerRobots([
+      { id: 'go2_1', state: ContractState.Idle, battery: REPORTED_BATTERY },
+      { id: 'go2_2', state: ContractState.Idle, battery: REPORTED_BATTERY },
+    ]);
+
+    service.setPositions([{ id: 'go2_2', x: 2.5, y: -1, yaw: 0 }]);
+
+    expect(service.getById('go2_1')?.position).toBeNull();
+    expect(service.getById('go2_2')?.position).toEqual({ id: 'go2_2', x: 2.5, y: -1, yaw: 0 });
+
+    service.setPositions([]);
+
+    expect(service.getById('go2_2')?.position).toBeNull();
+  });
+
   it('should show no robots and report the failure when the backend is unreachable', () => {
     http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).error(new ProgressEvent('error'));
 

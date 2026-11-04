@@ -35,8 +35,8 @@ and refuses a bad point instead of letting Nav2 answer `208` with no reason:
 
 ```bash
 W=/home/ws/worlds_generated/generated.sdf
-ros2 run go2_nav go_to --world $W --suggest      # reachable points
-ros2 run go2_nav go_to --world $W --x -3.1 --y 0.5
+ros2 run go2_sim_tools go_to --world $W --suggest      # reachable points
+ros2 run go2_sim_tools go_to --world $W --x -3.1 --y 0.5
 ```
 
 ```
@@ -63,7 +63,7 @@ The same works on `arena.sdf`, and RViz's *2D Goal Pose* button and a raw
 `nav.launch.py` pins `randomize` off. It loads `arena.yaml`, a map of
 `arena.sdf`, so a random world would leave AMCL matching against somewhere else
 with nothing in the logs to say so. To navigate a random world with a saved map,
-tour it with `ros2 run go2_nav map_world` first; to navigate one right now, use
+tour it with `ros2 run go2_sim_tools map_world` first; to navigate one right now, use
 `slam.launch.py` as above.
 
 **Several robots.** `exploration.launch.py` passes every spawn point to the
@@ -125,6 +125,7 @@ robot radius, then rejected unless:
 | Free area | at least 60 m² (`arena.sdf` has 83.6) |
 | Spawn clearance | 1.5 m at each spawn |
 | Obstacle separation | 1.2 m between any two free-standing obstacles |
+| Wall separation | 1.1 m between parallel walls, the outer ones included |
 
 The last one is not cosmetic. Flood fill walks around a pinch point, so a pair
 of crates 0.4 m apart passes every check above, and the robot meets the problem
@@ -138,6 +139,11 @@ took 13, against a cap of 200. Past the cap it exits non-zero and names the
 constraint that kept failing. The separation costs almost nothing, because a
 rejection re-rolls one shape rather than the layout: mean attempts went from 2.1
 to 2.2. It spreads four obstacles from 3.08 m apart to 3.64 m on average.
+
+Walls keep 1.1 m apart for the same reason: Nav2 keeps the robot's centre
+0.35 m from each wall, and a robot that walked into a 0.9 m dead end could not
+plan its way back out. With two spawns, 300 seeds took 2 attempts at the
+median and 8 at worst.
 
 ## Why only boxes and cylinders
 

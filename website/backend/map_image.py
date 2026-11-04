@@ -1,0 +1,45 @@
+import base64
+import io
+
+from PIL import Image
+
+from constants.map import FREE_COLOR, OCCUPIED_COLOR, OCCUPIED_THRESHOLD, UNKNOWN_COLOR
+
+UNKNOWN_INDEX = 0
+FREE_INDEX = 1
+OCCUPIED_INDEX = 2
+
+
+def _palette_index(value):
+    if value < 0:
+        return UNKNOWN_INDEX
+    if value >= OCCUPIED_THRESHOLD:
+        return OCCUPIED_INDEX
+    return FREE_INDEX
+
+
+PALETTE_INDEX_OF_BYTE = bytes(
+    _palette_index(byte - 256 if byte > 127 else byte) for byte in range(256))
+
+
+def grid_to_png(width, height, cells):
+    indices = bytes(value & 0xFF for value in cells).translate(PALETTE_INDEX_OF_BYTE)
+    image = Image.frombytes("P", (width, height), indices)
+    image.putpalette([channel for color in (UNKNOWN_COLOR, FREE_COLOR, OCCUPIED_COLOR)
+                      for channel in color], rawmode="RGBA")
+    image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def map_update(grid):
+    info = grid["info"]
+    png = grid_to_png(info["width"], info["height"], grid["data"])
+    return {
+        "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
+        "width": info["width"],
+        "height": info["height"],
+        "resolution": info["resolution"],
+        "origin": {"x": info["origin"]["position"]["x"], "y": info["origin"]["position"]["y"]},
+    }

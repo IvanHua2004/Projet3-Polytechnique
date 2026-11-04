@@ -40,6 +40,13 @@ body {
   color: var(--text);
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Notched phones in landscape: keep content clear of the camera cutout and
+   rounded corners (pairs with viewport-fit=cover in index.html). */
+body {
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 /* Shared status color utilities: reused by the robot list, the robot detail

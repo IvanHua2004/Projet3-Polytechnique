@@ -217,8 +217,21 @@ the other robot's disturbance vanish.
 Patch 5 points `ros_control.yaml` at
 `go2_controller/SerializedJointTrajectoryController`, the same controller with
 its `update()` behind a process-wide mutex
-(`go2_controller/src/serialized_joint_trajectory_controller.cpp`). Drop it once
-`ros2_controllers` removes that `static`.
+(`go2_controller/src/serialized_joint_trajectory_controller.cpp`).
+
+It also changes the controller's clock. Gazebo calls `update()` once per 4 ms
+of simulated time, but the `controller_manager` passes it the time of its ROS
+clock, which follows the `/clock` bridge, a separate process. When that bridge
+stalls, on a loaded machine or when a `ros2` command joins the graph, every
+robot's legs keep their last torques while the bodies keep moving. When
+`/clock` catches up, the controller time leaps 100 ms or more and the PID kicks
+the legs. All the robots then fall at the same moment, mostly onto their backs.
+Freezing the bridge for 0.3 s (`kill -STOP`) knocked a walking robot over 5
+times in 6 with the stock time, and never in 21 tries with this one, which
+counts control periods instead.
+
+Drop the class only once `ros2_controllers` removes that `static` and the
+`controller_manager` passes Gazebo's time to its controllers.
 
 ## Parameter files and the namespace trap
 

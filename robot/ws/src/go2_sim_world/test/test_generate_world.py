@@ -212,6 +212,27 @@ def test_obstacles_stay_a_corridor_apart(seed):
                 f"{gw.MIN_CORRIDOR} m apart")
 
 
+@pytest.mark.parametrize("seed", SEEDS + (793676328,))
+def test_walls_never_make_a_corridor_too_narrow_to_leave(seed):
+    """Parallel walls stay MIN_WALL_SEPARATION apart, the outer ones included.
+
+    At 0.9 m a robot that walked into a dead end could not plan its way out.
+    """
+    sdf, _, _ = gw.generate(seed)
+    inner = [s for s in _shapes_from_sdf(sdf) if s.name.startswith("wall_inner")]
+    gap = gw.MIN_WALL_SEPARATION - 0.002   # poses are written to three decimals
+    for wall in inner:
+        if wall.size_x > wall.size_y:   # runs east-west, beside north and south
+            assert gw.HALF_HEIGHT - (abs(wall.y) + wall.size_y / 2) >= gap, wall.name
+        else:
+            assert gw.HALF_WIDTH - (abs(wall.x) + wall.size_x / 2) >= gap, wall.name
+    for index, first in enumerate(inner):
+        for second in inner[index + 1:]:
+            assert not gw._overlaps(first, second, gap), (
+                f"{first.name} and {second.name} are closer than "
+                f"{gw.MIN_WALL_SEPARATION} m")
+
+
 def test_rejects_fewer_than_three_walls():
     """The command line must not be able to undercut the requirement."""
     with pytest.raises(SystemExit):

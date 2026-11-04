@@ -200,6 +200,20 @@ std::optional<robot_utils::Point2D> FrontierExplorer::findValidGoalCell(
   return std::nullopt;
 }
 
+bool FrontierExplorer::isNearAny(
+  const robot_utils::Point2D & point,
+  const std::vector<robot_utils::Point2D> & centers,
+  double radius)
+{
+  return std::any_of(
+    centers.begin(), centers.end(),
+    [&](const robot_utils::Point2D & center) {
+      const double dx = point.x - center.x;
+      const double dy = point.y - center.y;
+      return (dx * dx + dy * dy) < (radius * radius);
+    });
+}
+
 double FrontierExplorer::computeUtility(double distance, std::size_t cluster_size) const
 {
   // A large nearby cluster is highly desirable.
@@ -352,7 +366,8 @@ robot_utils::Point2D FrontierExplorer::fallbackGoalCell(
 std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   const nav_msgs::msg::OccupancyGrid & map,
   const robot_utils::Point2D & robot_position,
-  const std::vector<robot_utils::Point2D> & banned_goals) const
+  const std::vector<robot_utils::Point2D> & banned_goals,
+  const std::vector<robot_utils::Point2D> & other_robot_goals) const
 {
   const auto frontier_cells = findFrontierCells(map);
   if (frontier_cells.empty()) {
@@ -394,6 +409,10 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     // from the frontier's centre; either one matching sets the frontier aside.
     const auto cluster_world_position = cellToWorld(map, cluster.centroid);
     if (is_banned(cluster_world_position) || is_banned(cellToWorld(map, *goal_cell))) {
+      continue;
+    }
+
+    if (isNearAny(cluster_world_position, other_robot_goals, OTHER_ROBOT_GOAL_RADIUS)) {
       continue;
     }
 

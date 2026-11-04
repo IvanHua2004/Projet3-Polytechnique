@@ -12,8 +12,9 @@
       type: joint_state_broadcaster/JointStateBroadcaster
 
     # INF3995-102 patch 5: the stock JointTrajectoryController mixes the joint
-    # targets of two robots sharing one Gazebo process. This one is the same
-    # controller, updated one instance at a time. See
+    # targets of two robots sharing one Gazebo process, and runs on /clock, so
+    # a stalled clock bridge makes the robots fall. This one is the same
+    # controller, updated one instance at a time, on Gazebo's time. See
     # go2_controller/src/serialized_joint_trajectory_controller.cpp.
     joint_group_effort_controller:
       type: go2_controller/SerializedJointTrajectoryController
