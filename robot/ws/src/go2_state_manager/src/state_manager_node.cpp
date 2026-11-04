@@ -390,6 +390,7 @@ private:
       rth_retry_timer_.reset();
     }
     rth_retry_count_ = 0;
+    rth_abort_count_ = 0;
 
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -518,6 +519,16 @@ private:
         "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
         dist, home_tolerance_);
       complete_return_home();
+    } else if (result.code == rclcpp_action::ResultCode::ABORTED &&
+      rth_abort_count_ < abort_limit_)
+    {
+      // Nav2 also aborts on a passing hiccup, such as a late transform under load.
+      ++rth_abort_count_;
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation aborted (dist=%.2f), sending it again (%d/%d).",
+        dist, rth_abort_count_, abort_limit_);
+      send_return_home_goal();
     } else {
       RCLCPP_WARN(
         get_logger(),
@@ -828,6 +839,7 @@ private:
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{2};
   int rth_retry_count_{0};
+  int rth_abort_count_{0};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;

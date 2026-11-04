@@ -607,6 +607,11 @@ TEST_F(StateManagerTest, ReturnHomeAbortsToErrorOnNavigationFailureWhenFarFromHo
   GoalHandleNavigateToPose::WrappedResult failed_result;
   failed_result.code = rclcpp_action::ResultCode::ABORTED;
   failed_result.result = std::make_shared<NavigateToPose::Result>();
+  // Each abort sends the goal again, up to nav_abort_limit.
+  for (int i = 0; i < manager->abort_limit_; ++i) {
+    manager->rth_result_callback(failed_result);
+    EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  }
   manager->rth_result_callback(failed_result);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);

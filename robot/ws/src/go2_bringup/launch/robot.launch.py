@@ -181,11 +181,13 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    # Home is recorded from odom, whose origin is this robot's spawn, as is its
+    # own map's. The shared map's origin is the first robot's spawn.
     state_manager_node = Node(
         package="go2_state_manager",
         executable="state_manager_node",
         output="screen",
-        parameters=[{"robot_id": robot_name}],
+        parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map"}],
     )
 
     exploration_node = Node(
