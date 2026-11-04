@@ -8,8 +8,10 @@ find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
 
 add_executable(state_manager_node
   src/state_manager_node.cpp
@@ -20,8 +22,10 @@ ament_target_dependencies(state_manager_node
   action_msgs
   geometry_msgs
   go2_msgs
+  nav2_msgs
   nav_msgs
   rclcpp
+  rclcpp_action
 )
 
 install(TARGETS state_manager_node
@@ -49,8 +53,10 @@ if(BUILD_TESTING)
     action_msgs
     geometry_msgs
     go2_msgs
+    nav2_msgs
     nav_msgs
     rclcpp
+    rclcpp_action
   )
 
   ament_add_gtest(test_identify_gesture

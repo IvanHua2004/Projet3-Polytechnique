@@ -45,6 +45,20 @@ def identify_robot(robot_id):
     return jsonify(id=robot_id, accepted=accepted, message=message), status_code
 
 
+@api.route("/api/robots/<robot_id>/return_home", methods=["POST"])
+@api.route("/api/robots/<robot_id>/return-to-base", methods=["POST"])
+def return_home_robot(robot_id):
+    try:
+        accepted, message = robot_client.return_home(robot_id)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Return-to-base %s: %s", robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
 def goto_robot(robot_id):
     return _not_implemented()
@@ -74,8 +88,13 @@ def end_mission():
 
 
 @api.route("/api/missions/return-to-base", methods=["POST"])
+@api.route("/api/mission/return-to-base", methods=["POST"])
+@api.route("/api/mission/return_home", methods=["POST"])
 def return_to_base():
-    return _not_implemented()
+    robot_ids, results, status_code = _send_to_robots(robot_client.return_home)
+    logger.info("Return to base: %s", results)
+    status = MissionStatus.RETURNING if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results), status_code
 
 
 @api.route("/api/missions/save", methods=["POST"])

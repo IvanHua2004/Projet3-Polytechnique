@@ -47,7 +47,11 @@ export class RobotStatsPage {
     effect(() => {
       const running = this.missionRunning();
       untracked(() => {
-        if (!running && this.actionStatus() === MissionActionStatus.Moving) {
+        if (
+          !running &&
+          (this.actionStatus() === MissionActionStatus.Moving ||
+            this.actionStatus() === MissionActionStatus.Returning)
+        ) {
           this.actionStatus.set(MissionActionStatus.Idle);
         }
       });
@@ -68,6 +72,13 @@ export class RobotStatsPage {
 
   protected isIdentifying(robot: RobotStat): boolean {
     return robot.status === RobotStatus.Identifying;
+  }
+
+  protected canReturnHome(robot: RobotStat): boolean {
+    return (
+      robot.status === RobotStatus.Mission ||
+      robot.status === RobotStatus.Starting
+    );
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -104,7 +115,7 @@ export class RobotStatsPage {
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
-    const robotIds = this.missionRobotIds();
+    const robotIds = this.targetRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
       next: () => {
         this.missionData.end(MissionStatus.Finished);
@@ -117,10 +128,32 @@ export class RobotStatsPage {
     });
   }
 
+  protected returnToHome(): void {
+    this.actionStatus.set(MissionActionStatus.Returning);
+    const robotIds = this.targetRobotIds();
+    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
+      next: () => this.actionStatus.set(MissionActionStatus.Returning),
+      error: () => {
+        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+        this.actionStatus.set(MissionActionStatus.Error);
+      },
+    });
+  }
+
+  private targetRobotIds(): string[] {
+    const recorded = this.missionRobotIds();
+    if (recorded.length > 0) {
+      return recorded;
+    }
+    return this.robots()
+      .filter((robot) => robot.status === RobotStatus.Mission)
+      .map((robot) => robot.id);
+  }
+
   private refusalReason(error: HttpErrorResponse): string {
     const results: Record<string, MissionCommandResult> | undefined = error.error?.results;
     if (!results) {
-      return BACKEND_UNREACHABLE_MESSAGE;
+      return error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE;
     }
     return Object.entries(results)
       .map(([robotId, result]) => `${robotId}: ${result.message}`)
@@ -156,6 +189,18 @@ export class RobotStatsPage {
         next[id] = message;
       }
       return next;
+    });
+  }
+
+  protected returnRobotToHome(event: Event, robot: RobotStat): void {
+    event.stopPropagation();
+    this.actionStatus.set(MissionActionStatus.Returning);
+    this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
+      next: () => this.actionStatus.set(MissionActionStatus.Returning),
+      error: (error: HttpErrorResponse) => {
+        this.actionError.set(this.refusalReason(error));
+        this.actionStatus.set(MissionActionStatus.Error);
+      },
     });
   }
 }

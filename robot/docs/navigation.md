@@ -139,8 +139,9 @@ exploration only uses the Velodyne. To include the RGB camera, pass
 `disable_camera:=false`.
 
 Wait until each robot's Nav2 servers are `active [3]` before starting its
-mission; for example, check `/go2_2/controller_server` with
-`ros2 lifecycle get /go2_2/controller_server`. Start and stop missions
+mission. The launch stack automatically monitors the initialization of all
+controllers and Nav2 stacks, and displays `ALL SET: READY TO EXPLORE!` in the
+terminal once every robot's setup is complete. Start and stop missions
 separately.
 The IDs and namespaces are `go2_1`, `go2_2`, etc.; each robot has its own
 services and state topic:

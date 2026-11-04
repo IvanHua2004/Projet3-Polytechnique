@@ -92,13 +92,21 @@
 }
 
 .robot-card.disabled {
-  cursor: not-allowed;
+  cursor: default;
+}
+
+.robot-card.disabled:not(.status-mission):not(.status-starting) {
   opacity: 0.6;
 }
 
 .robot-card.disabled:hover {
   transform: none;
   box-shadow: none;
+}
+
+.robot-card.disabled .select-indicator {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .dot {
@@ -246,27 +254,64 @@
   background: rgba(239, 68, 68, 0.12);
 }
 
-.identify-button {
-  width: 50%;
+.rth-mission-btn {
+  flex-shrink: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border-radius: 8px;
+  padding: 0.6em 1.6em;
+  background: transparent;
+  border: 2px solid var(--amber);
+  color: var(--amber);
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.rth-mission-btn:hover {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.card-buttons {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1em;
+}
+
+.identify-button,
+.rth-button {
+  flex: 1;
   height: 3em;
   align-self: center;
-  margin-top: 1em;
   font: inherit;
   font-size: 0.95rem;
   font-weight: 700;
-  border: 2px solid var(--cyan);
   border-radius: 8px;
   background: transparent;
-  color: var(--cyan);
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.identify-button {
+  border: 2px solid var(--cyan);
+  color: var(--cyan);
 }
 
 .identify-button:hover:not(:disabled) {
   background: rgba(34, 211, 238, 0.12);
 }
 
-.identify-button:disabled {
+.rth-button {
+  border: 2px solid var(--amber);
+  color: var(--amber);
+}
+
+.rth-button:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.identify-button:disabled,
+.rth-button:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;
@@ -314,7 +359,8 @@
   }
 
   .start-mission-btn,
-  .stop-mission-btn {
+  .stop-mission-btn,
+  .rth-mission-btn {
     flex: 1 1 auto;
     min-height: 2.75rem;
   }
