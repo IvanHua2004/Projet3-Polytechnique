@@ -30,7 +30,11 @@ def emit_map_update(grid):
 
 
 @socketio.on("connect")
-def send_latest_map():
+def send_current_state():
+    """Updates are only sent on change, so a dashboard that (re)connects gets what is current."""
+    for robot in robot_client.robots():
+        emit(SocketEvent.STATE_UPDATE, {"id": robot["id"], "state": robot["state"]})
+        emit(SocketEvent.BATTERY_UPDATE, {"id": robot["id"], "battery": robot["battery"]})
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
 
