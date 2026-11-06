@@ -8,9 +8,9 @@ import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
+import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { MissionDataService } from '@app/services/mission-data.service';
-import { RobotSocketService } from '@app/services/robot-socket.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
@@ -25,8 +25,6 @@ export class RobotStatsPage {
   private readonly missionData = inject(MissionDataService);
   private readonly http = inject(HttpClient);
 
-  private readonly robotSocket = inject(RobotSocketService);
-
   // Covers the start request; afterwards the robots' states say whether a mission is on.
   private readonly startRequested = signal(false);
   protected readonly missionRunning = computed(
@@ -35,6 +33,7 @@ export class RobotStatsPage {
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
+  private readonly identifyErrors = signal<Record<string, string>>({});
 
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
@@ -92,19 +91,21 @@ export class RobotStatsPage {
     }
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
-    this.missionData.addMission(this.selectedNames());
+    this.missionData.start(this.selectedNames());
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
       next: () => {
         this.startRequested.set(false);
+        this.missionData.markRunning();
         this.actionStatus.set(MissionActionStatus.Moving);
       },
       error: (error: HttpErrorResponse) => {
         this.startRequested.set(false);
         // A stop during start makes the start fail on purpose.
         if (this.actionStatus() === MissionActionStatus.Starting) {
+          this.missionData.end(MissionStatus.Failed);
           this.actionError.set(this.refusalReason(error));
           this.actionStatus.set(MissionActionStatus.Error);
         }
@@ -116,9 +117,12 @@ export class RobotStatsPage {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.targetRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Stopped),
-      error: () => {
-        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+      next: () => {
+        this.missionData.end(MissionStatus.Finished);
+        this.actionStatus.set(MissionActionStatus.Stopped);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.actionError.set(this.refusalReason(error));
         this.actionStatus.set(MissionActionStatus.Error);
       },
     });
@@ -156,15 +160,35 @@ export class RobotStatsPage {
       .join(' ; ');
   }
 
+  protected identifyError(id: string): string | undefined {
+    return this.identifyErrors()[id];
+  }
+
   protected identifyRobot(event: Event, robot: RobotStat): void {
     event.stopPropagation();
     if (this.isIdentifying(robot)) {
       return;
     }
     const previousStatus = robot.status;
+    this.setIdentifyError(robot.id, undefined);
     this.robotData.setStatus(robot.id, RobotStatus.Identifying);
     this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
-      error: () => this.robotData.setStatus(robot.id, previousStatus),
+      error: (error: HttpErrorResponse) => {
+        this.robotData.setStatus(robot.id, previousStatus);
+        this.setIdentifyError(robot.id, error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE);
+      },
+    });
+  }
+
+  private setIdentifyError(id: string, message: string | undefined): void {
+    this.identifyErrors.update((current) => {
+      const next = { ...current };
+      if (message === undefined) {
+        delete next[id];
+      } else {
+        next[id] = message;
+      }
+      return next;
     });
   }
 

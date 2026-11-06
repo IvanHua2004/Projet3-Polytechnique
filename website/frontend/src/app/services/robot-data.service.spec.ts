@@ -112,9 +112,26 @@ describe('RobotDataService', () => {
     expect(service.getById('go2_2')?.position).toBeNull();
   });
 
-  it('should show no robots when the backend is unreachable', () => {
+  it('should show no robots and report the failure when the backend is unreachable', () => {
     http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).error(new ProgressEvent('error'));
 
     expect(service.all()).toEqual([]);
+    expect(service.loadFailed()).toBe(true);
+  });
+
+  it('should clear the failure once a retry reaches the backend', () => {
+    http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).error(new ProgressEvent('error'));
+
+    service.reload();
+    answerRobots([{ id: 'go2_1', state: ContractState.Idle, battery: null }]);
+
+    expect(service.loadFailed()).toBe(false);
+    expect(service.all().map((robot) => robot.id)).toEqual(['go2_1']);
+  });
+
+  it('should report an ERROR robot as in error', () => {
+    answerRobots([{ id: 'go2_1', state: ContractState.Error, battery: null }]);
+
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Error);
   });
 });
