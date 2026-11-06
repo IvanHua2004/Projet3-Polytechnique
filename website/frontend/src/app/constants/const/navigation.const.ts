@@ -17,12 +17,6 @@ export const NAV_TABS: NavTab[] = [
     route: `/${RoutePath.RobotStats}`,
   },
   {
-    label: 'Missions',
-    icon: TabIcon.Target,
-    description: 'Gérez et assignez les missions à votre flotte robotique',
-    route: `/${RoutePath.Missions}`,
-  },
-  {
     label: 'Historique',
     icon: TabIcon.History,
     description: 'Consultez les missions passées et les événements de vos robots',
