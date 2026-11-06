@@ -279,7 +279,7 @@ private:
   bridge::Registry registry_;
   std::mutex panel_mutex_;
   std::vector<Shape> panel_;
-  
+
   gz::transport::Node gz_node_;
   std::map<std::string, Robot> robots_;
   rclcpp::TimerBase::SharedPtr discovery_;
