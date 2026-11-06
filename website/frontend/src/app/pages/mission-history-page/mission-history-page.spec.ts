@@ -1,10 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { environment } from '@environments/environment';
 import { MissionHistoryPage } from './mission-history-page';
 
@@ -22,6 +25,10 @@ const MAP = {
   origin: { x: -6.1, y: -5.1 },
 };
 
+// The real header fetches the robots and opens the live socket: neither is this page's to test.
+@Component({ selector: 'app-dashboard-header', template: '' })
+class DashboardHeaderStub {}
+
 describe('MissionHistoryPage', () => {
   let fixture: ComponentFixture<MissionHistoryPage>;
   let http: HttpTestingController;
@@ -29,6 +36,10 @@ describe('MissionHistoryPage', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    });
+    TestBed.overrideComponent(MissionHistoryPage, {
+      remove: { imports: [DashboardHeader] },
+      add: { imports: [DashboardHeaderStub] },
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(MissionHistoryPage);
@@ -133,7 +144,7 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
-    expect(page().querySelector('.event-log .status-maintenance')?.textContent).toBe(ContractState.Error);
+    expect(page().querySelector(`.event-log .status-${RobotStatus.Error}`)?.textContent).toBe(ContractState.Error);
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
