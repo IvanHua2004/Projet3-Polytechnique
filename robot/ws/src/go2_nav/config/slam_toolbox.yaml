@@ -37,7 +37,11 @@
     min_laser_range: 0.45      # keep in step with range_min in
     max_laser_range: 20.0      # pointcloud_to_laserscan.yaml
     minimum_time_interval: 0.5
-    transform_timeout: 0.2
+    # map->odom is stamped this far past the last scan. Under two-robot load a
+    # robot's scans stall now and then for 0.5 to 1 s, and at 0.2 Nav2 then
+    # had to extrapolate into the future: the controller dropped goal after
+    # goal, and after ten in a row the explorer gave up.
+    transform_timeout: 1.0
     tf_buffer_duration: 30.0
     stack_size_to_use: 40000000
 
