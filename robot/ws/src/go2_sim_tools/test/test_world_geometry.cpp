@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -181,6 +182,35 @@ TEST(ReadWorld, the_arena_keeps_its_name_and_shapes)
   EXPECT_NEAR(pillar->radius, 0.4, 1e-9);
   EXPECT_NEAR(world.half_x, 6.3, 1e-9);
   EXPECT_NEAR(world.half_y, 5.3, 1e-9);
+}
+
+// A crate whose link and collision are offset from the model, as Gazebo places it.
+TEST(ReadWorld, link_and_collision_poses_count)
+{
+  const auto path = scratch("offsets.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"offsets\">" <<
+    box_model("wall_north", 0.0, 4.15, 10.6, 0.3) <<
+    "<model name=\"crate\"><static>true</static><pose>1 0 0 0 0 1.5707963267948966</pose>"
+    "<link name=\"link\"><pose>2 0 0 0 0 0</pose><collision name=\"c\"><pose>0 1 0 0 0 0</pose>"
+    "<geometry><box><size>0.4 0.2 1</size></box></geometry></collision></link></model>"
+    "</world></sdf>";
+  const go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
+  ASSERT_EQ(world.shapes.size(), 2u);
+  const Shape & crate = world.shapes[1];
+  EXPECT_NEAR(crate.x, 0.0, 1e-9);
+  EXPECT_NEAR(crate.y, 2.0, 1e-9);
+  EXPECT_NEAR(crate.yaw, M_PI / 2, 1e-9);
+  EXPECT_NEAR(crate.size_x, 0.4, 1e-9);
+}
+
+TEST(ReadWorld, a_shape_it_cannot_rasterise_is_refused)
+{
+  const auto path = scratch("sphere.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"sphere\">"
+    "<model name=\"ball\"><static>true</static><link name=\"link\"><collision name=\"c\">"
+    "<geometry><sphere><radius>0.5</radius></sphere></geometry></collision></link></model>"
+    "</world></sdf>";
+  EXPECT_THROW(go2_sim_tools::read_world(path.string()), std::runtime_error);
 }
 
 // overlaps samples the first shape against the second, padded, exactly as

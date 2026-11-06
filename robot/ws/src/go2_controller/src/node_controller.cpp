@@ -148,6 +148,9 @@ std::optional<std::string> NodeController::refusal_reason(
   if (!request.robot_id.empty() && request.robot_id != robot_id_) {
     return "This is robot '" + robot_id_ + "', not '" + request.robot_id + "'";
   }
+  if (manager_state_ == RobotState::NOT_READY) {
+    return "The robot is not ready: its Nav2 is not active yet";
+  }
   if (mission_in_progress() || manager_start_pending_ || manager_stop_pending_) {
     return "A mission is already running";
   }
@@ -188,7 +191,7 @@ bool NodeController::read_pose(Pose & pose) const
 bool NodeController::mission_in_progress() const
 {
   return manager_state_ != RobotState::IDLE && manager_state_ != RobotState::ERROR &&
-         manager_state_ != RobotState::IDENTIFYING;
+         manager_state_ != RobotState::IDENTIFYING && manager_state_ != RobotState::NOT_READY;
 }
 
 bool NodeController::is_identifying() const

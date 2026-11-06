@@ -43,6 +43,7 @@ def launch_setup(context, *args, **kwargs):
         nav_startup_delay = float(
             LaunchConfiguration("nav_startup_delay_sec").perform(context)
         )
+        nav_stagger = float(LaunchConfiguration("nav_stagger_sec").perform(context))
     except ValueError as error:
         raise ValueError(
             "'num_robots' must be a positive integer and positions/delays must be numbers"
@@ -50,12 +51,12 @@ def launch_setup(context, *args, **kwargs):
     if num_robots < 1:
         raise ValueError("'num_robots' must be a positive integer")
     if not all(math.isfinite(value) for value in (
-        start_x, spacing, startup_stagger, nav_startup_delay
+        start_x, spacing, startup_stagger, nav_startup_delay, nav_stagger
     )):
         raise ValueError("Spawn positions and startup delays must be finite")
     if spacing <= 0:
         raise ValueError("'robot_spacing' must be positive")
-    if startup_stagger < 0 or nav_startup_delay < 0:
+    if startup_stagger < 0 or nav_startup_delay < 0 or nav_stagger < 0:
         raise ValueError("Startup delays must be non-negative")
 
     world_path = LaunchConfiguration("world").perform(context)
@@ -124,7 +125,7 @@ def launch_setup(context, *args, **kwargs):
                 "slam_params_file": LaunchConfiguration("slam_params_file"),
             }.items(),
         )
-        navigation_delay = robot_delay + nav_startup_delay
+        navigation_delay = robot_delay + nav_startup_delay + index * nav_stagger
         navigation_launches.append(
             TimerAction(period=navigation_delay, actions=[navigation_launch])
         )
@@ -225,6 +226,13 @@ def generate_launch_description():
             "nav_startup_delay_sec",
             default_value="15.0",
             description="Delay between spawning a robot and starting its SLAM/Nav2 stack.",
+        ),
+        DeclareLaunchArgument(
+            "nav_stagger_sec",
+            default_value="15.0",
+            description="Delay between consecutive robots' SLAM/Nav2 stacks. Two "
+                        "configuring at once overload the machine, and a Nav2 "
+                        "then aborts its bringup and stays inactive.",
         ),
         DeclareLaunchArgument(
             "world",

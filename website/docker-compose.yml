@@ -1,6 +1,8 @@
 services:
   frontend:
     build: ./frontend
+    # Rebuilt at each `up`, so a pull's code and dependencies are never left out.
+    pull_policy: build
     ports:
       # All interfaces, so other computers on the network can open http://<this-ip>:8080
       - "0.0.0.0:8080:80"
@@ -12,6 +14,7 @@ services:
 
   backend:
     build: ./backend
+    pull_policy: build
     ports:
       - "5050:5050"
     extra_hosts:

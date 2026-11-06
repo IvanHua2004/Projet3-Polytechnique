@@ -23,6 +23,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "std_srvs/srv/trigger.hpp"
 
 /*
 Remaining implementation work:
@@ -105,6 +106,10 @@ public:
     home_frame_id_ = this->declare_parameter<std::string>("home_frame_id", "map");
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
     max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
+    // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
+    // own bringup and leave its servers up but inactive. robot.launch.py turns
+    // this on when Nav2 runs.
+    wait_for_nav2_ = this->declare_parameter<bool>("wait_for_nav2", false);
 
     // All names are relative on purpose. The launch namespace gives each
     // robot an independent state topic and independent input subscriptions.
@@ -156,9 +161,43 @@ public:
     exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
       "exploration_status", 10,
       std::bind(&StateManager::exploration_status_callback, this, std::placeholders::_1));
+    if (wait_for_nav2_) {
+      nav2_active_client_ =
+        create_client<std_srvs::srv::Trigger>("lifecycle_manager_navigation/is_active");
+      nav2_timer_ = create_wall_timer(1s, std::bind(&StateManager::check_nav2_active, this));
+    }
   }
 
 private:
+  bool ready() const
+  {
+    return !wait_for_nav2_ || nav2_active_;
+  }
+
+  void check_nav2_active()
+  {
+    // The lifecycle manager answers only once its bringup is over.
+    if (nav2_check_pending_ && std::chrono::steady_clock::now() - nav2_check_sent_ > 30s) {
+      nav2_active_client_->prune_pending_requests();
+      nav2_check_pending_ = false;
+    }
+    if (nav2_active_ || nav2_check_pending_ || !nav2_active_client_->service_is_ready()) {
+      return;
+    }
+    nav2_check_pending_ = true;
+    nav2_check_sent_ = std::chrono::steady_clock::now();
+    nav2_active_client_->async_send_request(
+      std::make_shared<std_srvs::srv::Trigger::Request>(),
+      [this](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+        nav2_check_pending_ = false;
+        if (future.get()->success) {
+          nav2_active_ = true;
+          nav2_timer_->cancel();
+          RCLCPP_INFO(get_logger(), "Nav2 is active, the robot is ready");
+        }
+      });
+  }
+
   bool valid_robot(const std::string &requested_robot_id) const
   {
     return requested_robot_id.empty() || requested_robot_id == robot_id_;
@@ -201,6 +240,10 @@ private:
         get_logger(),
         "Cannot start mission: battery level (%.1f%%) is at or below threshold (%.1f%%)",
         battery_percent_, low_battery_threshold_);
+      return false;
+    }
+    if (!ready()) {
+      RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 is not active yet");
       return false;
     }
 
@@ -374,7 +417,7 @@ private:
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
       state_ == go2_msgs::msg::RobotState::RETURNING ||
-      !has_initial_pose_)
+      !has_initial_pose_ || !ready())
     {
       return false;
     }
@@ -390,6 +433,7 @@ private:
       rth_retry_timer_.reset();
     }
     rth_retry_count_ = 0;
+    rth_abort_count_ = 0;
 
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -518,6 +562,16 @@ private:
         "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
         dist, home_tolerance_);
       complete_return_home();
+    } else if (result.code == rclcpp_action::ResultCode::ABORTED &&
+      rth_abort_count_ < abort_limit_)
+    {
+      // Nav2 also aborts on a passing hiccup, such as a late transform under load.
+      ++rth_abort_count_;
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation aborted (dist=%.2f), sending it again (%d/%d).",
+        dist, rth_abort_count_, abort_limit_);
+      send_return_home_goal();
     } else {
       RCLCPP_WARN(
         get_logger(),
@@ -584,6 +638,11 @@ private:
     if (battery_percent_ <= low_battery_threshold_) {
       response->success = false;
       response->message = "Battery too low to start mission";
+      return;
+    }
+    if (!ready()) {
+      response->success = false;
+      response->message = "The robot is not ready: its Nav2 is not active yet";
       return;
     }
     const std::string algorithm_id =
@@ -790,7 +849,8 @@ private:
     // use the topic frequency itself as a liveness signal.
     go2_msgs::msg::RobotState message;
     message.robot_id = robot_id_;
-    message.state = state_;
+    message.state = state_ == go2_msgs::msg::RobotState::IDLE && !ready() ?
+      go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
     publisher_->publish(message);
@@ -824,10 +884,17 @@ private:
   std::string home_frame_id_{"map"};
   bool has_initial_pose_{false};
   bool ready_logged_{false};
+  bool wait_for_nav2_{false};
+  bool nav2_active_{false};
+  bool nav2_check_pending_{false};
+  std::chrono::steady_clock::time_point nav2_check_sent_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
+  rclcpp::TimerBase::SharedPtr nav2_timer_;
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{2};
   int rth_retry_count_{0};
+  int rth_abort_count_{0};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;

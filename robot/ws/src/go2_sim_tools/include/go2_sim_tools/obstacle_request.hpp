@@ -24,6 +24,11 @@ constexpr double MIN_TRAVEL = 0.1;
 
 constexpr double ON_A_ROBOT = 0.4;
 
+constexpr char PANEL_BOX[] = "obstacle_box";
+constexpr char PANEL_CYLINDER[] = "obstacle_cylinder";
+
+std::optional<Shape> panel_obstacle(const std::string & name, double x, double y, double yaw);
+
 struct Request
 {
   std::string robot_id;
@@ -63,7 +68,8 @@ public:
   void add(const Shape & shape);
   void forget(const std::string & name);
 
-  std::pair<std::vector<std::string>, std::string> to_remove(const std::string & name) const;
+  std::pair<std::vector<std::string>, std::string> to_remove(
+    const std::string & name, const std::vector<Shape> & panel = {}) const;
 
   bool holds(const std::string & name) const;
   const std::vector<Shape> & shapes() const {return shapes_;}

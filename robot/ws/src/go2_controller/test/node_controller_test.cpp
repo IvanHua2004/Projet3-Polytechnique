@@ -107,6 +107,19 @@ TEST_F(NodeControllerTest, RejectsAnotherRobot)
   EXPECT_FALSE(response->success);
 }
 
+TEST_F(NodeControllerTest, RejectsStartWhileNotReady)
+{
+  controller->manager_state_ = go2_msgs::msg::RobotState::NOT_READY;
+  auto request = std::make_shared<go2_msgs::srv::StartMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StartMission::Response>();
+
+  controller->handle_start_mission(request, response);
+
+  EXPECT_FALSE(response->success);
+  EXPECT_NE(response->message.find("not ready"), std::string::npos) << response->message;
+  EXPECT_FALSE(controller->manager_start_pending_);
+}
+
 TEST_F(NodeControllerTest, ForwardsStartAndStopToManager)
 {
   auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();

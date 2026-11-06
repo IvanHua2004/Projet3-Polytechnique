@@ -18,11 +18,11 @@ find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rosgraph_msgs REQUIRED)
+find_package(sdformat_vendor REQUIRED)
+find_package(sdformat REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
-find_package(tinyxml2_vendor REQUIRED)
-find_package(TinyXML2 REQUIRED)
 
 # World files, the scoring of a dodge, map comparison, obstacle placement, the
 # tools' flags and the clock relay's throttle. Free of ROS, so all of it is
@@ -39,7 +39,7 @@ add_library(go2_sim_tools_geometry STATIC
 target_include_directories(go2_sim_tools_geometry PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(go2_sim_tools_geometry PUBLIC tinyxml2::tinyxml2)
+target_link_libraries(go2_sim_tools_geometry PRIVATE sdformat::sdformat)
 
 # The Nav2 action client the tools share.
 add_library(go2_sim_tools_navigator STATIC src/navigator.cpp)
@@ -133,6 +133,7 @@ if(BUILD_TESTING)
   # run straight from the source tree.
   set(ARENA_SDF "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/worlds/arena.sdf")
   set(GENERATE_WORLD "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/scripts/generate_world.py")
+  set(PANEL_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/models")
   foreach(test test_avoidance test_clock_throttle test_command_line test_map_compare
       test_obstacle_request test_trial_files test_world_geometry)
     ament_add_gtest(${test} test/${test}.cpp)
@@ -140,8 +141,11 @@ if(BUILD_TESTING)
     target_compile_definitions(${test} PRIVATE
       ARENA_SDF="${ARENA_SDF}"
       GENERATE_WORLD="${GENERATE_WORLD}"
+      PANEL_MODELS="${PANEL_MODELS}"
     )
   endforeach()
+  # It reads the panel's model files itself.
+  target_link_libraries(test_obstacle_request sdformat::sdformat)
 
   ament_cpplint()
   ament_lint_cmake()

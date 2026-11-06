@@ -112,6 +112,36 @@ TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
   EXPECT_LE(manager->battery_percent_, 100.0);
 }
 
+TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)
+{
+  manager->wait_for_nav2_ = true;
+  go2_msgs::msg::RobotState published;
+  auto listener = exploration_node->create_subscription<go2_msgs::msg::RobotState>(
+    "state", 10, [&published](const go2_msgs::msg::RobotState & message) {published = message;});
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(manager);
+  executor.add_node(exploration_node);
+  const auto spin = [&executor]() {
+      for (int cycle = 0; cycle < 20; ++cycle) {
+        executor.spin_some();
+        rclcpp::sleep_for(10ms);
+      }
+    };
+  spin();
+  manager->publish_state();
+  spin();
+
+  EXPECT_EQ(published.state, go2_msgs::msg::RobotState::NOT_READY);
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  manager->nav2_active_ = true;
+  manager->publish_state();
+  spin();
+  EXPECT_EQ(published.state, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+}
+
 TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
 {
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
@@ -607,6 +637,11 @@ TEST_F(StateManagerTest, ReturnHomeAbortsToErrorOnNavigationFailureWhenFarFromHo
   GoalHandleNavigateToPose::WrappedResult failed_result;
   failed_result.code = rclcpp_action::ResultCode::ABORTED;
   failed_result.result = std::make_shared<NavigateToPose::Result>();
+  // Each abort sends the goal again, up to nav_abort_limit.
+  for (int i = 0; i < manager->abort_limit_; ++i) {
+    manager->rth_result_callback(failed_result);
+    EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  }
   manager->rth_result_callback(failed_result);
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);

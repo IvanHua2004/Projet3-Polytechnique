@@ -3,7 +3,11 @@
 
 | Problem | Fix |
 |---|---|
-| RViz or Gazebo cannot connect to the display | Run `xhost +local:` on the host, not in the container |
+| RViz or Gazebo cannot connect to the display | The container holds an old session's X cookie. Run `docker compose up -d` on the host to recreate it, or `xhost +local:` |
+| A robot ends its exploration early, back to idle, while frontiers remain | Ten exploration goals failed in a row. If its `controller_server` logs "extrapolation into the future" from `go2_N/map` to `go2_N/odom`, its SLAM's `map->odom` came late: raise `transform_timeout` in `go2_nav/config/slam_toolbox.yaml` |
+| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again. If its global costmap waited for `go2_N/map`, check its `slam_toolbox` reached "Activating": `lifecycle_manager_slam` drives it |
+| The website shows no robot, and `curl localhost:8080/api/robots` answers 502 | The backend stopped. `docker compose logs backend` at the repository root says why |
+| `docker compose up` says the container name `/go2_robot` is already in use | The development container (`robot/`) and the whole system (repository root) are the same container. `docker compose down` in the other directory first |
 | Files in `ws/build` are owned by root | Create `robot/.env` as shown in setup, rebuild, then `sudo chown -R $USER:$USER ws` |
 | `ros2: command not found` in a container shell | You are in a shell that skipped the setup scripts. Use `docker compose exec robot bash` |
 | `/clock` publishes but `/joint_states`, `/imu/data` and `/odom` are silent | Two simulations running at once. `pgrep -c -f "gz sim"` should be 1. Run `docker compose restart robot` and relaunch. See "Ctrl-C does not always kill everything" in the [README](../README.md#ctrl-c-does-not-always-kill-everything) |
@@ -12,7 +16,8 @@
 | Gazebo window is black | Software rendering. Check `docker compose exec robot glxinfo -B \| grep "OpenGL renderer"`. If it says `llvmpipe`, see [Rendering and performance](#rendering-and-performance) |
 | `glxinfo` says `llvmpipe` even with the GPU override on | `RENDER_GID` in `.env` is wrong for this machine. Re-run the setup snippet, then `docker compose up -d --force-recreate` |
 | Gazebo exits at once with a render engine error | Check `LIBGL_ALWAYS_SOFTWARE` is really set: `docker compose exec robot env \| grep -i gl` |
-| Gazebo aborts with a Qt error and takes the sim down | No display reachable. Use `gui:=false` rather than unsetting `DISPLAY` |
+| The Gazebo window will not open, with a Qt error | No display reachable. Use `gui:=false` rather than unsetting `DISPLAY` |
+| The Gazebo window closes by itself, often just after a model is removed | Gazebo's renderer crashed (a segfault in `Ogre::RenderQueue`). The window runs in its own process and reopens within seconds; the simulation and its obstacles carry on |
 | `MESA-LOADER` or `libEGL` warnings on stderr | Normal under software rendering, not the cause of a failure |
 | Your new launch file or config is "not found" | Missing `install(DIRECTORY ...)` in that package's `CMakeLists.txt` |
 | Builds for you, fails on a clean checkout | A dependency is missing from `package.xml` or `find_package` |
@@ -43,7 +48,7 @@
 | Two robots move together when only one is driven | The `cmd_vel` remap is absolute somewhere, so it stopped matching under the namespace. Check `ros2 topic echo /go2_2/cmd_vel` while driving go2_1 |
 | Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /go2_1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
 | Two robots, one sensor stream | A Gazebo topic in the xacro is missing its prefix. `gz topic -l` shows the real names; each robot must have its own |
-| One robot works, the next one hangs on `Waiting for service controller_server/get_state...`, spawners cannot reach `list_controllers`, or `ros2 node list` shows a different partial graph each time | DDS discovery capped at 32 processes. Check `docker compose exec robot env \| grep -E 'DISCOVERY_RANGE\|FASTDDS'` shows `SYSTEM_DEFAULT` and `/etc/fastdds/localhost.xml`. See [A note on ROS discovery](#a-note-on-ros-discovery) |
+| One robot works, the next one hangs on `Waiting for service controller_server/get_state...`, spawners cannot reach `list_controllers`, or `ros2 node list` shows a different partial graph each time | DDS discovery capped at 32 processes. Check `docker compose exec robot env \| grep -E 'DISCOVERY_RANGE\|FASTRTPS'` shows `SYSTEM_DEFAULT` and `/etc/fastdds/localhost.xml`. See [A note on ROS discovery](#a-note-on-ros-discovery) |
 | The second robot never spawns | Gazebo refuses a duplicate model name. `robot_name` follows the namespace, so give the two robots different namespaces |
 | RViz draws the robots on top of each other while Gazebo shows them apart | Each SLAM puts its map origin at its robot's start. Check `ros2 run tf2_ros tf2_echo map go2_2/map` gives the spawn offset; if not, the spawn pose did not reach `slam.launch.py` |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
@@ -83,10 +88,17 @@ never sees `controller_server/get_state`. Depending on timing, a spawner or
 itself a participant, which is why successive `ros2 node list` calls disagree.
 
 `docker-compose.yml` therefore sets `ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT`
-and points `FASTDDS_DEFAULT_PROFILES_FILE` at `fastdds_localhost.xml`, which
+and points `FASTRTPS_DEFAULT_PROFILES_FILE` at `fastdds_localhost.xml`, which
 keeps traffic on 127.0.0.1 but probes 128 participants. Both are container
 settings, so recreate it: `docker compose up -d`. Stop any running
 `ros2 daemon` inside so it restarts with the new settings.
+
+Until 2 November 2026 that profile never applied. The variable was
+`FASTDDS_DEFAULT_PROFILES_FILE`, which Jazzy's Fast DDS 2.14 does not read, and
+2.14 rejects `maxInitialPeersRange` under `<rtps>`. Everything ran on Fast DDS's
+defaults, shared memory included. After a host reboot, every new node then froze
+in `SharedMemTransport::OpenInputChannel`. The profile now uses UDP only. A
+process run with another profile, or none, cannot see the nodes that use it.
 
 ## A note on snap Docker and "permission denied"
 

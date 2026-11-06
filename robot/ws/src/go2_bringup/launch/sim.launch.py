@@ -32,10 +32,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "gui", default_value="true",
             description="Open the Gazebo window. Set false to run the physics "
-                        "server on its own, for CI or a machine with no display. "
-                        "With no display reachable the Gazebo GUI aborts and "
-                        "takes the server down with it, so set this rather than "
-                        "unsetting DISPLAY.",
+                        "server on its own, for CI or a machine with no display, "
+                        "rather than unsetting DISPLAY.",
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,

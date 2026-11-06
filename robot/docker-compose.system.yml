@@ -1,0 +1,11 @@
+# The robot container in the whole system (root docker-compose.yml): builds the
+# workspace, then launches the exploration.
+services:
+  robot:
+    command:
+      - bash
+      - -c
+      - >-
+        colcon build --symlink-install --event-handlers status- terminal_title-
+        && source install/setup.bash
+        && exec ros2 launch go2_bringup exploration.launch.py ${LAUNCH_ARGS:-}

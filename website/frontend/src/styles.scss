@@ -10,6 +10,11 @@
   --blue: #3b82f6;
   --amber: #f59e0b;
   --red: #ef4444;
+  /* Robot statuses each need their own hue: the map legend lists them all. */
+  --yellow: #facc15;
+  --violet: #a78bfa;
+  --pink: #f472b6;
+  --orange: #f97316;
   --text: #e6f7fb;
   --text-muted: #9db3bd;
 }
@@ -51,17 +56,18 @@ body {
 
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
+.status-not-ready { color: var(--yellow); }
 .status-online { color: var(--green); }
-.status-starting { color: var(--blue); }
+.status-starting { color: var(--violet); }
 .status-mission { color: var(--blue); }
 .status-offline { color: var(--red); }
-.status-identifying { color: var(--cyan); }
-.status-error { color: var(--red); }
+.status-identifying { color: var(--pink); }
+.status-error { color: var(--orange); }
 
-.status-not-ready-bg { background: var(--amber); }
+.status-not-ready-bg { background: var(--yellow); }
 .status-online-bg { background: var(--green); }
-.status-starting-bg { background: var(--blue); }
+.status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
 .status-offline-bg { background: var(--red); }
-.status-identifying-bg { background: var(--cyan); }
-.status-error-bg { background: var(--red); }
+.status-identifying-bg { background: var(--pink); }
+.status-error-bg { background: var(--orange); }
