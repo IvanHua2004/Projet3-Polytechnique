@@ -64,6 +64,9 @@ def launch_setup(context, *args, **kwargs):
                 "world_init_y": LaunchConfiguration("world_init_y"),
                 "world_init_z": LaunchConfiguration("world_init_z"),
                 "world_init_heading": LaunchConfiguration("world_init_heading"),
+                "home_pose_configured": "true",
+                "home_x": str(start_x + index * spacing),
+                "home_y": LaunchConfiguration("world_init_y"),
             }
         )
         robots.append(

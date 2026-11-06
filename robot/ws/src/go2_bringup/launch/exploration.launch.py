@@ -93,6 +93,9 @@ def launch_setup(context, *args, **kwargs):
                 "namespace": robot_id,
                 "robot_name": robot_id,
                 "world_init_x": str(start_x + index * spacing),
+                "home_pose_configured": "true",
+                "home_x": str(start_x + index * spacing),
+                "home_y": start_y,
                 "publish_map_odom_tf": "false",
             }
         )

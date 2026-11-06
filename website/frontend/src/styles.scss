@@ -60,6 +60,8 @@ body {
 .status-online { color: var(--green); }
 .status-starting { color: var(--violet); }
 .status-mission { color: var(--blue); }
+.status-returning { color: var(--blue); }
+.status-maintenance { color: var(--amber); }
 .status-offline { color: var(--red); }
 .status-identifying { color: var(--pink); }
 .status-error { color: var(--orange); }
@@ -68,6 +70,8 @@ body {
 .status-online-bg { background: var(--green); }
 .status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
+.status-returning-bg { background: var(--blue); }
+.status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
 .status-identifying-bg { background: var(--pink); }
 .status-error-bg { background: var(--orange); }

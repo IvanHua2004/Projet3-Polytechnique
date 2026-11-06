@@ -21,6 +21,7 @@ import { environment } from '@environments/environment';
   styleUrl: './robot-stats-page.scss',
 })
 export class RobotStatsPage {
+  private static readonly homeToleranceMeters = 1;
   private readonly robotData = inject(RobotDataService);
   private readonly missionData = inject(MissionDataService);
   private readonly http = inject(HttpClient);
@@ -76,8 +77,10 @@ export class RobotStatsPage {
 
   protected canReturnHome(robot: RobotStat): boolean {
     return (
-      robot.status === RobotStatus.Mission ||
-      robot.status === RobotStatus.Starting
+      (robot.distanceToHome === null || robot.distanceToHome >= RobotStatsPage.homeToleranceMeters) &&
+      (robot.status === RobotStatus.Mission ||
+        robot.status === RobotStatus.Starting ||
+        robot.status === RobotStatus.Online)
     );
   }
 
@@ -129,11 +132,16 @@ export class RobotStatsPage {
   }
 
   protected returnToHome(): void {
+    if (this.actionStatus() === MissionActionStatus.Returning) {
+      return;
+    }
     this.actionStatus.set(MissionActionStatus.Returning);
     const robotIds = this.targetRobotIds();
+    const previousStatuses = this.markReturning(robotIds);
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: () => {
+        this.restoreStatuses(previousStatuses);
         this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
         this.actionStatus.set(MissionActionStatus.Error);
       },
@@ -194,13 +202,37 @@ export class RobotStatsPage {
 
   protected returnRobotToHome(event: Event, robot: RobotStat): void {
     event.stopPropagation();
+    if (!this.canReturnHome(robot)) {
+      return;
+    }
     this.actionStatus.set(MissionActionStatus.Returning);
+    const previousStatus = robot.status;
+    this.robotData.setStatus(robot.id, RobotStatus.Returning);
     this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: (error: HttpErrorResponse) => {
+        this.robotData.setStatus(robot.id, previousStatus);
         this.actionError.set(this.refusalReason(error));
         this.actionStatus.set(MissionActionStatus.Error);
       },
     });
+  }
+
+  private markReturning(robotIds: string[]): Map<string, RobotStatus> {
+    const previousStatuses = new Map<string, RobotStatus>();
+    for (const robotId of robotIds) {
+      const robot = this.robotData.getById(robotId);
+      if (robot) {
+        previousStatuses.set(robotId, robot.status);
+        this.robotData.setStatus(robotId, RobotStatus.Returning);
+      }
+    }
+    return previousStatuses;
+  }
+
+  private restoreStatuses(previousStatuses: Map<string, RobotStatus>): void {
+    for (const [robotId, status] of previousStatuses) {
+      this.robotData.setStatus(robotId, status);
+    }
   }
 }

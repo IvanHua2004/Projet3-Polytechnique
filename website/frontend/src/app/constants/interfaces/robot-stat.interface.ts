@@ -7,6 +7,7 @@ export interface RobotStat {
   name: string;
   status: RobotStatus;
   battery: number;
+  distanceToHome: number | null;
   zone: string;
   mission: string | null;
   timeRemainingMin: number | null;

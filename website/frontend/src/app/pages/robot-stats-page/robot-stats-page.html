@@ -6,7 +6,8 @@
     <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
     <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
     <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
-    <span class="summary-item status-error">Erreur: <strong>{{ count(robotStatus.Error) }}</strong></span>
+    <span class="summary-item status-returning">Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span>
+    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
     <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
   </div>
 
@@ -90,7 +91,11 @@
     </span>
     <div class="mission-action-buttons">
       @if (missionRunning()) {
-        <button class="rth-mission-btn" (click)="returnToHome()">
+        <button
+          class="rth-mission-btn"
+          [disabled]="actionStatus() === missionActionStatus.Returning"
+          (click)="returnToHome()"
+        >
           Retour à la base
         </button>
         <button class="stop-mission-btn" (click)="stopMission()">

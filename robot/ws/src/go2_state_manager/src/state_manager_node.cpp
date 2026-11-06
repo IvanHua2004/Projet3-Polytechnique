@@ -104,6 +104,9 @@ public:
     identify_gesture_.frequency = this->declare_parameter<double>("identify_frequency", 1.0);
     home_tolerance_ = this->declare_parameter<double>("home_tolerance", 1.0);
     home_frame_id_ = this->declare_parameter<std::string>("home_frame_id", "map");
+    configured_home_ = this->declare_parameter<bool>("home_pose_configured", false);
+    configured_home_x_ = this->declare_parameter<double>("home_x", 0.0);
+    configured_home_y_ = this->declare_parameter<double>("home_y", 0.0);
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
     max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
     // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
@@ -408,9 +411,29 @@ private:
 
   double distance_to_home() const
   {
+    const double current_x = configured_home_ ?
+      configured_home_x_ + pose_.position.x - initial_odom_pose_.position.x :
+      pose_.position.x;
+    const double current_y = configured_home_ ?
+      configured_home_y_ + pose_.position.y - initial_odom_pose_.position.y :
+      pose_.position.y;
     return std::hypot(
-      pose_.position.x - home_pose_.position.x,
-      pose_.position.y - home_pose_.position.y);
+      current_x - home_pose_.position.x,
+      current_y - home_pose_.position.y);
+  }
+
+  double current_home_frame_x() const
+  {
+    return configured_home_ ?
+      configured_home_x_ + pose_.position.x - initial_odom_pose_.position.x :
+      pose_.position.x;
+  }
+
+  double current_home_frame_y() const
+  {
+    return configured_home_ ?
+      configured_home_y_ + pose_.position.y - initial_odom_pose_.position.y :
+      pose_.position.y;
   }
 
   bool return_home()
@@ -425,6 +448,14 @@ private:
     if (state_ != go2_msgs::msg::RobotState::IDLE &&
       state_ != go2_msgs::msg::RobotState::EXPLORING)
     {
+      return false;
+    }
+
+    if (distance_to_home() < home_tolerance_) {
+      RCLCPP_INFO(
+        get_logger(),
+        "Return-home rejected: robot is already within %.2fm of home",
+        home_tolerance_);
       return false;
     }
 
@@ -715,7 +746,15 @@ private:
 
     // Record the initial pose (/odom) when the state machine starts
     if (!has_initial_pose_) {
-      home_pose_ = message->pose.pose;
+      initial_odom_pose_ = message->pose.pose;
+      if (configured_home_) {
+        home_pose_.position.x = configured_home_x_;
+        home_pose_.position.y = configured_home_y_;
+        home_pose_.position.z = message->pose.pose.position.z;
+        home_pose_.orientation = message->pose.pose.orientation;
+      } else {
+        home_pose_ = message->pose.pose;
+      }
       // Do not overwrite home_frame_id_ with local odom frame; keep the global map frame
       if (home_frame_id_.empty() || (!message->header.frame_id.empty() &&
         message->header.frame_id.find("odom") == std::string::npos))
@@ -831,7 +870,7 @@ private:
       RCLCPP_INFO_THROTTLE(
         get_logger(), *get_clock(), 2000,
         "Returning home: dist=%.2fm (current: x=%.2f, y=%.2f -> home: x=%.2f, y=%.2f)",
-        distance_to_home(), pose_.position.x, pose_.position.y,
+        distance_to_home(), current_home_frame_x(), current_home_frame_y(),
         home_pose_.position.x, home_pose_.position.y);
     }
 
@@ -853,6 +892,7 @@ private:
       go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
+    message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
     publisher_->publish(message);
   }
 
@@ -880,8 +920,12 @@ private:
   std::chrono::steady_clock::time_point last_update_;
   std::map<std::string, uint8_t> goal_statuses_;
   geometry_msgs::msg::Pose home_pose_;
+  geometry_msgs::msg::Pose initial_odom_pose_;
   double home_tolerance_{1.0};
   std::string home_frame_id_{"map"};
+  bool configured_home_{false};
+  double configured_home_x_{0.0};
+  double configured_home_y_{0.0};
   bool has_initial_pose_{false};
   bool ready_logged_{false};
   bool wait_for_nav2_{false};

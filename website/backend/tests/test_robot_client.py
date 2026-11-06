@@ -34,7 +34,12 @@ def test_record_state_returns_the_state_only_when_it_changes(client, clock):
     assert client.record_state("go2_1", IDLE_MESSAGE) == RobotState.IDLE
     assert client.record_state("go2_1", IDLE_MESSAGE) is None
     assert client.record_state("go2_1", EXPLORING_MESSAGE) == RobotState.EXPLORING
-    assert client.robots()[0] == {"id": "go2_1", "state": RobotState.EXPLORING, "battery": 79.0}
+    assert client.robots()[0] == {
+        "id": "go2_1",
+        "state": RobotState.EXPLORING,
+        "battery": 79.0,
+        "distanceToHome": None,
+    }
 
 
 def test_a_robot_that_keeps_reporting_stays_online(client, clock):
