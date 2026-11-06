@@ -6,7 +6,7 @@
     <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
     <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
     <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
-    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
+    <span class="summary-item status-error">Erreur: <strong>{{ count(robotStatus.Error) }}</strong></span>
     <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
   </div>
 
@@ -63,6 +63,9 @@
             RTH
           </button>
         </div>
+        @if (identifyError(robot.id); as message) {
+          <p class="identify-error" role="alert">Identification impossible : {{ message }}</p>
+        }
       </div>
     }
   </div>

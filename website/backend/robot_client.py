@@ -89,7 +89,7 @@ class RobotClient:
             )
             if state == RobotState.ERROR:
                 logger.warning(
-                    "Robot '%s' entered ERROR state (maintenance in dashboard)! Raw message: %s",
+                    "Robot '%s' entered ERROR state (Erreur in dashboard)! Raw message: %s",
                     robot_id, message
                 )
         else:
