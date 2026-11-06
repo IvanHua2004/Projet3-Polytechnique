@@ -318,10 +318,10 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 
 `ros2 launch go2_bringup <file> --show-args` lists the rest.
 
-Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
-unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
-takes the physics server down with it. With no X display at all, also pass
-`headless_rendering:=true`, or the Velodyne publishes nothing.
+Use `gui:=false` to run without a display, for CI or over plain SSH. With no X
+display at all, also pass `headless_rendering:=true`, or the Velodyne publishes
+nothing. The Gazebo window runs in its own process: if it crashes, as it can
+when a model is removed, it reopens within seconds and the simulation runs on.
 
 `arena.sdf` (in `go2_sim_world/worlds/`) is a bounded 12 m by 10 m room with
 three interior walls and four free-standing obstacles. The vendored
@@ -410,6 +410,17 @@ $R "{}"                                    # every obstacle the bridge added
 
 The reply gives `success`, a `message` with the reason when refused, the
 `name`, and the `x`, `y` where it went.
+
+From the Gazebo window, drag `obstacle_box` or `obstacle_cylinder` from the
+Resource Spawner panel, on the right, into the scene. The panel opens on Gazebo
+Fuel's online models, which the bridge does not follow: click the
+`go2_sim_world/models` path, first under Local resources, to list ours. Both are the default
+`/spawn_obstacle` obstacle, static and orange. Move one with the translate tool
+(T) or turn it with the rotate tool (R); delete it with right-click, Remove, or
+`$R "{name: obstacle_box}"`. Gazebo names repeats `obstacle_box_0`, `_1` and so
+on. The bridge follows them in Gazebo's poses within half a second: its
+placement rules keep off them, and `$R "{}"` removes them too. The Shapes
+toolbar's box, sphere and cylinder are not followed, and a robot can push them.
 
 ### `map_world` vs frontier exploration
 

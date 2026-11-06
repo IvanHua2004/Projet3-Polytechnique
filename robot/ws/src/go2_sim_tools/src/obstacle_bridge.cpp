@@ -4,20 +4,27 @@
 // that add and remove obstacles in the running Gazebo world, through Gazebo's
 // /world/<name>/create and /remove, without restarting anything.
 
+#include <gz/msgs/pose_v.pb.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <go2_msgs/srv/remove_obstacle.hpp>
 #include <go2_msgs/srv/spawn_obstacle.hpp>
+#include <gz/msgs/Utility.hh>
+#include <gz/transport/Node.hh>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <tf2/utils.hpp>
@@ -40,6 +47,8 @@ constexpr char GROUND_TRUTH[] = "odom/ground_truth";
 constexpr double HISTORY = 3.0;
 
 constexpr int SPAWN_ATTEMPTS = 20;
+
+constexpr uint64_t PANEL_UPDATES_PER_SECOND = 2;
 }  // namespace
 
 class ObstacleBridge : public rclcpp::Node
@@ -54,6 +63,11 @@ public:
     }
     world_ = read_world(world_file);
     spawner_ = std::make_unique<Spawner>(world_.name);
+
+    gz::transport::SubscribeOptions options;
+    options.SetMsgsPerSec(PANEL_UPDATES_PER_SECOND);
+    gz_node_.Subscribe(
+      "/world/" + world_.name + "/pose/info", &ObstacleBridge::on_poses, this, options);
     discover();
     discovery_ = create_wall_timer(2s, [this]() {discover();});
     spawn_service_ = create_service<SpawnObstacle>(
@@ -72,8 +86,6 @@ public:
   }
 
 private:
-  // Follow every robot that has appeared since: one with no namespace
-  // publishes /odom/ground_truth, go2_1 /go2_1/odom/ground_truth.
   void discover()
   {
     const std::string suffix = std::string("/") + GROUND_TRUTH;
@@ -108,6 +120,30 @@ private:
     while (!samples.empty() && samples.front().t < now - HISTORY) {
       samples.pop_front();
     }
+  }
+
+  void on_poses(const gz::msgs::Pose_V & poses)
+  {
+    std::vector<Shape> panel;
+    for (const auto & pose : poses.pose()) {
+      const auto shape = bridge::panel_obstacle(
+        pose.name(), pose.position().x(), pose.position().y(),
+        gz::msgs::Convert(pose.orientation()).Yaw());
+      if (shape) {
+        panel.push_back(*shape);
+      }
+    }
+    const std::lock_guard<std::mutex> lock(panel_mutex_);
+    if (panel.size() != panel_.size()) {
+      RCLCPP_INFO(get_logger(), "%zu obstacles dropped from the Gazebo window", panel.size());
+    }
+    panel_ = std::move(panel);
+  }
+
+  std::vector<Shape> panel()
+  {
+    const std::lock_guard<std::mutex> lock(panel_mutex_);
+    return panel_;
   }
 
   void spawn(const SpawnObstacle::Request & in, SpawnObstacle::Response & out)
@@ -159,8 +195,11 @@ private:
       request.color.empty() ? "orange" : request.color.c_str(),
       request.shape.empty() ? "box" : request.shape.c_str(), request.size, request.height,
       request.lead, request.offset, request.force ? ", forced" : "");
+    std::vector<Shape> dropped = registry_.shapes();
+    const std::vector<Shape> from_panel = panel();
+    dropped.insert(dropped.end(), from_panel.begin(), from_panel.end());
     const bridge::Placement placement =
-      bridge::place(request, samples, world_, positions, registry_.shapes(), registry_.candidate());
+      bridge::place(request, samples, world_, positions, dropped, registry_.candidate());
     if (!placement.shape) {
       refuse(out, placement.reason);
       return;
@@ -193,7 +232,7 @@ private:
 
   void remove(const RemoveObstacle::Request & in, RemoveObstacle::Response & out)
   {
-    const auto [names, why] = registry_.to_remove(in.name);
+    const auto [names, why] = registry_.to_remove(in.name, panel());
     if (!why.empty()) {
       out.success = false;
       out.message = why;
@@ -203,6 +242,11 @@ private:
     for (const std::string & name : names) {
       if (spawner_->remove(name)) {
         registry_.forget(name);
+        const std::lock_guard<std::mutex> lock(panel_mutex_);
+        panel_.erase(
+          std::remove_if(
+            panel_.begin(), panel_.end(), [&](const Shape & shape) {return shape.name == name;}),
+          panel_.end());
       } else {
         failed.push_back(name);
       }
@@ -233,6 +277,10 @@ private:
   World world_;
   std::unique_ptr<Spawner> spawner_;
   bridge::Registry registry_;
+  std::mutex panel_mutex_;
+  std::vector<Shape> panel_;
+  
+  gz::transport::Node gz_node_;
   std::map<std::string, Robot> robots_;
   rclcpp::TimerBase::SharedPtr discovery_;
   rclcpp::Service<SpawnObstacle>::SharedPtr spawn_service_;

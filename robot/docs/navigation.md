@@ -348,9 +348,11 @@ hold the step away from it.
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
-simulation, `/spawn_obstacle` adds them
-([README](../README.md#adding-obstacles-during-a-mission)). The mission layer
-is not told; the robot sees them through its lidar:
+simulation, `/spawn_obstacle` adds them, or a drag from the Gazebo window's
+Resource Spawner panel ([README](../README.md#adding-obstacles-during-a-mission)).
+SLAM keeps an obstacle in its map after it is moved or removed, so move them
+around under `nav.launch.py`. The mission layer is not told; the robot sees
+them through its lidar:
 
 ```
 /scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:

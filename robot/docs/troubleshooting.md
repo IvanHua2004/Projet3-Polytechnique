@@ -4,7 +4,7 @@
 | Problem | Fix |
 |---|---|
 | RViz or Gazebo cannot connect to the display | The container holds an old session's X cookie. Run `docker compose up -d` on the host to recreate it, or `xhost +local:` |
-| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again |
+| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again. If its global costmap waited for `go2_N/map`, check its `slam_toolbox` reached "Activating": `lifecycle_manager_slam` drives it |
 | The website shows no robot, and `curl localhost:8080/api/robots` answers 502 | The backend stopped. `docker compose logs backend` at the repository root says why |
 | `docker compose up` says the container name `/go2_robot` is already in use | The development container (`robot/`) and the whole system (repository root) are the same container. `docker compose down` in the other directory first |
 | Files in `ws/build` are owned by root | Create `robot/.env` as shown in setup, rebuild, then `sudo chown -R $USER:$USER ws` |
@@ -15,7 +15,8 @@
 | Gazebo window is black | Software rendering. Check `docker compose exec robot glxinfo -B \| grep "OpenGL renderer"`. If it says `llvmpipe`, see [Rendering and performance](#rendering-and-performance) |
 | `glxinfo` says `llvmpipe` even with the GPU override on | `RENDER_GID` in `.env` is wrong for this machine. Re-run the setup snippet, then `docker compose up -d --force-recreate` |
 | Gazebo exits at once with a render engine error | Check `LIBGL_ALWAYS_SOFTWARE` is really set: `docker compose exec robot env \| grep -i gl` |
-| Gazebo aborts with a Qt error and takes the sim down | No display reachable. Use `gui:=false` rather than unsetting `DISPLAY` |
+| The Gazebo window will not open, with a Qt error | No display reachable. Use `gui:=false` rather than unsetting `DISPLAY` |
+| The Gazebo window closes by itself, often just after a model is removed | Gazebo's renderer crashed (a segfault in `Ogre::RenderQueue`). The window runs in its own process and reopens within seconds; the simulation and its obstacles carry on |
 | `MESA-LOADER` or `libEGL` warnings on stderr | Normal under software rendering, not the cause of a failure |
 | Your new launch file or config is "not found" | Missing `install(DIRECTORY ...)` in that package's `CMakeLists.txt` |
 | Builds for you, fails on a clean checkout | A dependency is missing from `package.xml` or `find_package` |

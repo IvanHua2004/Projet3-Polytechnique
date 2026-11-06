@@ -1,16 +1,48 @@
 import os
+import signal
 import subprocess
 import sys
+import time
 
 from ament_index_python.packages import (get_package_prefix,
                                          get_package_share_directory)
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
+                            ExecuteProcess, IncludeLaunchDescription,
+                            OpaqueFunction, RegisterEventHandler)
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 GENERATED_WORLD = "/home/ws/worlds_generated/generated.sdf"
+
+# How a window that was closed, or stopped with the launch, exits.
+CLOSED = (0, -signal.SIGINT, -signal.SIGTERM, -signal.SIGKILL)
+# A window that dies sooner never opened, for want of a display: not retried.
+OPENED_FOR = 10.0
+
+
+def _gazebo_window(gui_config):
+    """Return the Gazebo window, in its own process and reopened if it crashes.
+
+    The window can segfault, removing a model for one. Started with the server
+    in one gz sim, as it was, it took the whole simulation down.
+    """
+    started = time.monotonic()
+    window = ExecuteProcess(
+        cmd=["gz", "sim", "-g", "--gui-config", gui_config],
+        name="gazebo_window",
+        output="screen",
+    )
+    reopen = RegisterEventHandler(OnProcessExit(
+        target_action=window,
+        on_exit=lambda event, context: (
+            [] if event.returncode in CLOSED or context.is_shutdown or
+            time.monotonic() - started < OPENED_FOR
+            else _gazebo_window(gui_config)),
+    ))
+    return [window, reopen]
 
 
 def _generate(seed, spawns):
@@ -47,9 +79,13 @@ def launch_setup(context, *args, **kwargs):
     headless = LaunchConfiguration("headless_rendering").perform(context).lower() in (
         "true", "1", "yes")
 
-    gz_args = f"{world} -r" if gui else f"{world} -r -s"
+    go2_sim_world = get_package_share_directory("go2_sim_world")
+    gz_args = f"{world} -r -s"
     if headless and not gui:
         gz_args += " --headless-rendering"
+    # First, so it heads the panel's Local resources list.
+    models = AppendEnvironmentVariable(
+        "GZ_SIM_RESOURCE_PATH", os.path.join(go2_sim_world, "models"), prepend=True)
 
     gz_sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -69,7 +105,8 @@ def launch_setup(context, *args, **kwargs):
     )
 
     # /spawn_obstacle and /remove_obstacle for this world (R.F.18). The world
-    # file gives its Gazebo name and the walls the placement rules keep off.
+    # file gives its Gazebo name and the walls the placement rules keep off;
+    # the obstacles dragged from the panel it follows in Gazebo's poses.
     obstacle_bridge = Node(
         package="go2_sim_tools",
         executable="obstacle_bridge",
@@ -78,7 +115,9 @@ def launch_setup(context, *args, **kwargs):
         parameters=[{"world_file": world, "use_sim_time": True}],
     )
 
-    return [gz_sim, clock_relay, obstacle_bridge]
+    window = (_gazebo_window(os.path.join(go2_sim_world, "gui", "gui.config"))
+              if gui else [])
+    return [models, gz_sim, clock_relay, obstacle_bridge] + window
 
 
 def generate_launch_description():
@@ -112,10 +151,10 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "gui", default_value="true",
-            description="Open the Gazebo window. Set false to run the physics "
-                        "server on its own. With no display reachable the GUI "
-                        "aborts and takes the server down with it, so set this "
-                        "rather than unsetting DISPLAY.",
+            description="Open the Gazebo window, in its own process: one that "
+                        "crashes is reopened and the simulation runs on. With "
+                        "no display reachable, set this false rather than "
+                        "unsetting DISPLAY, and see headless_rendering.",
         ),
         DeclareLaunchArgument(
             "clock_rate", default_value="250",

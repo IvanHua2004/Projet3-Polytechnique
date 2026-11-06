@@ -2,6 +2,7 @@
 #include "go2_sim_tools/obstacle_request.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <exception>
 #include <optional>
 #include <string>
@@ -29,7 +30,29 @@ std::string listed(const std::vector<std::string> & names)
   }
   return text;
 }
+
+bool named_after(const std::string & name, const std::string & model)
+{
+  if (name == model) {
+    return true;
+  }
+  const std::string prefix = model + "_";
+  return name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0 &&
+         std::all_of(
+    name.begin() + prefix.size(), name.end(), [](unsigned char c) {return std::isdigit(c);});
+}
 }  // namespace
+
+std::optional<Shape> panel_obstacle(const std::string & name, double x, double y, double yaw)
+{
+  if (named_after(name, PANEL_BOX)) {
+    return Shape::box(name, x, y, DEFAULT_SIZE, DEFAULT_SIZE, yaw);
+  }
+  if (named_after(name, PANEL_CYLINDER)) {
+    return Shape::cylinder(name, x, y, DEFAULT_SIZE / 2);
+  }
+  return std::nullopt;
+}
 
 Placement place(
   const Request & request, const std::vector<avoidance::Sample> & robot, const World & world,
@@ -151,19 +174,21 @@ void Registry::forget(const std::string & name)
     shapes_.end());
 }
 
-std::pair<std::vector<std::string>, std::string> Registry::to_remove(const std::string & name) const
+std::pair<std::vector<std::string>, std::string> Registry::to_remove(
+  const std::string & name, const std::vector<Shape> & panel) const
 {
-  if (name.empty()) {
-    std::vector<std::string> names;
-    for (const Shape & shape : shapes_) {
-      names.push_back(shape.name);
+  std::vector<std::string> names;
+  for (const auto * shapes : {&shapes_, &panel}) {
+    for (const Shape & shape : *shapes) {
+      if (name.empty() || shape.name == name) {
+        names.push_back(shape.name);
+      }
     }
-    return {names, ""};
   }
-  if (!holds(name)) {
-    return {{}, "no obstacle named " + name + " was spawned here"};
+  if (!name.empty() && names.empty()) {
+    return {{}, "no obstacle named " + name + " was spawned here or dropped in Gazebo"};
   }
-  return {{name}, ""};
+  return {names, ""};
 }
 
 bool Registry::holds(const std::string & name) const

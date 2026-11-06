@@ -359,7 +359,7 @@ Nothing else is suppressed. When the linter fails, it has found something.
 | `go2_sim_tools` | `test/test_avoidance.cpp`, gtest | obstacle placement and dodge scoring; the generator's obstacles pass the same placement rules |
 | `go2_sim_tools` | `test/test_map_compare.cpp`, gtest | `compare_maps`' map placement and scores |
 | `go2_sim_tools` | `test/test_trial_files.cpp`, gtest | where the tools write their files |
-| `go2_sim_tools` | `test/test_obstacle_request.cpp`, gtest | where `/spawn_obstacle` puts an obstacle, its refusals, names and removal |
+| `go2_sim_tools` | `test/test_obstacle_request.cpp`, gtest | where `/spawn_obstacle` puts an obstacle, its refusals, names and removal; the Resource Spawner panel's obstacles and that their model files match |
 | `go2_sim_tools` | `test/test_clock_throttle.cpp`, gtest | which of Gazebo's clock ticks `clock_relay` passes on |
 | `go2_nav` | `test/test_scan_filter.cpp`, gtest | the scan split around other robots in `robot_scan_filter` |
 | `go2_nav` | `test/test_escape_plan.cpp`, gtest | which way the escape recovery drives a robot out of a wall's zone |

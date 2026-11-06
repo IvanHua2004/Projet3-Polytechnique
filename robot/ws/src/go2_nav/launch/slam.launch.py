@@ -102,15 +102,34 @@ def launch_setup(context, *args, **kwargs):
 
     slam_toolbox = get_package_share_directory("slam_toolbox")
     nav2_bringup = get_package_share_directory("nav2_bringup")
-    slam = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(slam_toolbox, "launch", "online_async_launch.py")
+    # slam_toolbox's launch activates it when it sees the node's transition
+    # event, which a launch that has not discovered the node yet misses: that
+    # SLAM then stays inactive, with no map frame, and its Nav2 never comes up.
+    # A lifecycle manager configures and activates it by service calls instead.
+    slam = GroupAction([
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(slam_toolbox, "launch", "online_async_launch.py")
+            ),
+            launch_arguments={
+                "use_sim_time": "true",
+                "slam_params_file": slam_params_file,
+                "autostart": "false",
+            }.items(),
         ),
-        launch_arguments={
-            "use_sim_time": "true",
-            "slam_params_file": slam_params_file,
-        }.items(),
-    )
+        Node(
+            package="nav2_lifecycle_manager",
+            executable="lifecycle_manager",
+            name="lifecycle_manager_slam",
+            output="screen",
+            parameters=[{
+                "use_sim_time": True,
+                "autostart": True,
+                "node_names": ["slam_toolbox"],
+                "bond_timeout": 0.0,
+            }],
+        ),
+    ])
 
     navigation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
