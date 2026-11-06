@@ -7,7 +7,8 @@ from flask_socketio import emit
 from constants.robot_state import RobotState
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from extensions import robot_client, socketio
+from extensions import mission_logger, socketio, robot_client
+
 from map_image import map_update
 
 logger = logging.getLogger(__name__)
@@ -16,13 +17,15 @@ latest_map = None
 
 
 def emit_state_update(robot_id, state):
-    logger.info("Dashboard state_update emitted for %s: %s", robot_id, state)
+    logger.debug("State update from %s: %s", robot_id, state)
+    mission_logger.log(robot_id, state)
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
 
 
 def emit_map_update(grid):
     global latest_map
     latest_map = map_update(grid)
+    mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
 
 

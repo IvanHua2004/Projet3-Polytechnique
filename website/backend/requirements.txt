@@ -3,6 +3,7 @@ flask-cors==6.0.1
 flask-socketio==5.6.1
 eventlet==0.36.1
 roslibpy==2.1.0
+tinydb==4.9.0
 pytest==8.3.4
 ruff==0.13.0
 pillow==11.3.0

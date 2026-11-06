@@ -1,10 +1,13 @@
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
 
 from constants.http_status import (
+    BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
+    NOT_FOUND_CODE,
     NOT_IMPLEMENTED_CODE,
     NOT_IMPLEMENTED_MESSAGE,
     OK_CODE,
@@ -12,7 +15,7 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
-from extensions import robot_client
+from extensions import mission_logger, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 
 api = Blueprint("api", __name__)
@@ -104,7 +107,10 @@ def save_mission():
 
 @api.route("/api/missions", methods=["GET"])
 def list_missions():
-    return _not_implemented()
+    limit = request.args.get("limit", type=int)
+    if "limit" in request.args and (limit is None or limit < 1):
+        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
@@ -117,14 +123,20 @@ def get_mission(mission_id):
     return _not_implemented()
 
 
-@api.route("/api/missions/<mission_id>/logs", methods=["GET"])
+@api.route("/api/missions/<int:mission_id>/logs", methods=["GET"])
 def get_mission_logs(mission_id):
-    return _not_implemented()
+    mission = mission_logger.mission(mission_id)
+    if mission is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
+    return jsonify(mission)
 
 
-@api.route("/api/missions/<mission_id>/map", methods=["GET"])
+@api.route("/api/missions/<int:mission_id>/map", methods=["GET"])
 def get_mission_map(mission_id):
-    return _not_implemented()
+    mission_map = mission_logger.mission_map(mission_id)
+    if mission_map is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+    return jsonify(mission_map)
 
 
 # --- Config ---
@@ -165,9 +177,12 @@ def _send_to_robots(command):
 
 @api.route("/api/mission/start", methods=["POST"])
 def start_mission():
+    requested_at = time.monotonic()
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
+    if status_code == OK_CODE:
+        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
