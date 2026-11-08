@@ -20,6 +20,20 @@ export function toMapPercent(map: MapUpdate, x: number, y: number): MapPoint {
   };
 }
 
+export function fromMapPercent(map: MapUpdate, point: MapPoint): { x: number; y: number } {
+  return {
+    x: map.origin.x + (point.left / FULL_PERCENT) * map.width * map.resolution,
+    y: map.origin.y + (1 - point.top / FULL_PERCENT) * map.height * map.resolution,
+  };
+}
+
+export function lengthOnMap(map: MapUpdate, lengthM: number): { width: number; height: number } {
+  return {
+    width: (lengthM / (map.width * map.resolution)) * FULL_PERCENT,
+    height: (lengthM / (map.height * map.resolution)) * FULL_PERCENT,
+  };
+}
+
 export function isInsideMap(point: MapPoint): boolean {
   return point.left >= 0 && point.left <= FULL_PERCENT && point.top >= 0 && point.top <= FULL_PERCENT;
 }

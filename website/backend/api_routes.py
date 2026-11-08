@@ -1,4 +1,6 @@
 import logging
+import math
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -15,8 +17,18 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.mission_status import MissionStatus
-from extensions import mission_logger, robot_client
+from constants.obstacle import (
+    DEFAULT_COLOR,
+    DEFAULT_HEIGHT_M,
+    DEFAULT_SHAPE,
+    DEFAULT_SIZE_M,
+    HEIGHT_RANGE_M,
+    SHAPES,
+    SIZE_RANGE_M,
+)
+from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
+from socket_events import emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
@@ -137,6 +149,76 @@ def get_mission_map(mission_id):
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+# --- Obstacles (R.F.18) ---
+
+
+@api.route("/api/obstacles", methods=["GET"])
+def list_obstacles():
+    return jsonify(obstacles=list(obstacles.values()))
+
+
+@api.route("/api/obstacles", methods=["POST"])
+def add_obstacle():
+    body = request.get_json(silent=True) or {}
+    obstacle, invalid = _obstacle_from(body)
+    if invalid:
+        return jsonify(status=MissionStatus.ERROR, message=invalid), BAD_REQUEST_CODE
+    try:
+        answer = robot_client.spawn_obstacle(**obstacle, force=bool(body.get("force", False)))
+    except RobotUnavailable as error:
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
+    logger.info("Obstacle at (%.2f, %.2f): %s", obstacle["x"], obstacle["y"], answer["message"])
+    if not answer["success"]:
+        return jsonify(status=MissionStatus.ERROR, message=answer["message"]), MISSION_REFUSED_CODE
+    placed = {**obstacle, "name": answer["name"], "x": answer["x"], "y": answer["y"]}
+    obstacles[placed["name"]] = placed
+    emit_obstacles_update()
+    return jsonify(obstacle=placed, message=answer["message"]), OK_CODE
+
+
+@api.route("/api/obstacles", methods=["DELETE"])
+@api.route("/api/obstacles/<name>", methods=["DELETE"])
+def remove_obstacles(name=""):
+    """Without a name, removes every obstacle the bridge added, not only the dashboard's."""
+    try:
+        removed, message = robot_client.remove_obstacle(name)
+    except RobotUnavailable as error:
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), ROBOT_UNAVAILABLE_CODE
+    logger.info("Remove obstacle %s: %s", name or "(all)", message)
+    if not removed:
+        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
+    if name:
+        obstacles.pop(name, None)
+    else:
+        obstacles.clear()
+    emit_obstacles_update()
+    return jsonify(message=message), OK_CODE
+
+
+def _number(value):
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _obstacle_from(body):
+    """Return the requested obstacle and None, or None and why it is refused."""
+    shape = body.get("shape", DEFAULT_SHAPE)
+    color = body.get("color", DEFAULT_COLOR)
+    size = body.get("size", DEFAULT_SIZE_M)
+    height = body.get("height", DEFAULT_HEIGHT_M)
+    x, y = body.get("x"), body.get("y")
+    if shape not in SHAPES:
+        return None, f"shape must be one of {', '.join(SHAPES)}"
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return None, "color must be #rrggbb"
+    for field, value, (low, high) in (("size", size, SIZE_RANGE_M), ("height", height, HEIGHT_RANGE_M)):
+        if not _number(value) or not low <= value <= high:
+            return None, f"{field} must be a number from {low} to {high} m"
+    if not _number(x) or not _number(y):
+        return None, "x and y must be numbers"
+    return {"shape": shape, "color": color, "size": float(size), "height": float(height),
+            "x": float(x), "y": float(y)}, None
 
 
 # --- Config ---

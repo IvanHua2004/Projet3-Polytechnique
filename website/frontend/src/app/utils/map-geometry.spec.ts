@@ -1,6 +1,12 @@
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
-import { gridLines, isInsideMap, toMapPercent } from '@app/utils/map-geometry';
+import {
+  fromMapPercent,
+  gridLines,
+  isInsideMap,
+  lengthOnMap,
+  toMapPercent,
+} from '@app/utils/map-geometry';
 
 const LEFT_M = -5;
 const BOTTOM_M = -2;
@@ -16,6 +22,10 @@ const MAP: MapUpdate = {
   origin: { x: LEFT_M, y: BOTTOM_M },
 };
 const WIDE_SPACING_M = 2;
+const CLICK_X_M = 1.25;
+const CLICK_Y_M = -0.5;
+const OBSTACLE_M = 0.5;
+const PRECISION = 9;
 const LINES_EVERY_WIDE_SPACING = 5;
 
 describe('map geometry', () => {
@@ -37,6 +47,24 @@ describe('map geometry', () => {
     expect(isInsideMap({ left: FULL_PERCENT / HALF, top: FULL_PERCENT / HALF })).toBe(true);
     expect(isInsideMap({ left: -1, top: FULL_PERCENT / HALF })).toBe(false);
     expect(isInsideMap({ left: FULL_PERCENT / HALF, top: FULL_PERCENT + 1 })).toBe(false);
+  });
+
+  it('should turn a point on the map back into the world point it shows', () => {
+    const world = fromMapPercent(MAP, toMapPercent(MAP, CLICK_X_M, CLICK_Y_M));
+
+    expect(world.x).toBeCloseTo(CLICK_X_M, PRECISION);
+    expect(world.y).toBeCloseTo(CLICK_Y_M, PRECISION);
+  });
+
+  it('should put the top left corner of the map at its far left, top edge', () => {
+    expect(fromMapPercent(MAP, { left: 0, top: 0 })).toEqual({ x: LEFT_M, y: BOTTOM_M + HEIGHT_M });
+  });
+
+  it('should size an obstacle in percent of the map width and height', () => {
+    expect(lengthOnMap(MAP, OBSTACLE_M)).toEqual({
+      width: (OBSTACLE_M / WIDTH_M) * FULL_PERCENT,
+      height: (OBSTACLE_M / HEIGHT_M) * FULL_PERCENT,
+    });
   });
 
   it('should draw a grid line at every whole metre, edges included', () => {

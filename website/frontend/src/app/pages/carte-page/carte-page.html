@@ -1,27 +1,59 @@
 <app-dashboard-header />
 
 <app-page-shell title="Carte combinée de l'exploration">
+  <div class="edit-bar">
+    <button
+      type="button"
+      class="edit-toggle"
+      [class.active]="editing()"
+      [attr.aria-pressed]="editing()"
+      (click)="toggleEditing()"
+    >
+      {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
+    </button>
+    @if (editing()) {
+      <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
+    }
+  </div>
+
   <div class="map-layout">
     <div class="combined-map">
-      @for (obstacle of obstacles(); track obstacle.label + obstacle.x) {
-        <div class="marker obstacle" [style.left.%]="obstacle.x" [style.top.%]="obstacle.y">
-          <span class="marker-label">{{ obstacle.label }}</span>
-        </div>
-      }
-
       @if (map(); as map) {
         <div
+          #frame
           class="map-frame"
+          [class.editing]="editing()"
           [style.aspect-ratio]="map.width + ' / ' + map.height"
           [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
+          (click)="clickMap($event, frame)"
+          (dragover)="allowDrop($event)"
+          (drop)="dropObstacle($event, frame)"
         >
-          <img class="map-image" [src]="map.image" alt="Carte combinée des zones explorées" />
+          <img
+            class="map-image"
+            [src]="map.image"
+            alt="Carte combinée des zones explorées"
+            draggable="false"
+          />
 
           @for (column of grid().columns; track column) {
             <div class="grid-line vertical" [style.left.%]="column"></div>
           }
           @for (row of grid().rows; track row) {
             <div class="grid-line horizontal" [style.top.%]="row"></div>
+          }
+
+          @for (marker of obstacleMarkers(); track marker.obstacle.name) {
+            <div
+              class="placed-obstacle"
+              [class.cylinder]="marker.obstacle.shape === 'cylinder'"
+              [style.left.%]="marker.point.left"
+              [style.top.%]="marker.point.top"
+              [style.width.%]="marker.extent.width"
+              [style.height.%]="marker.extent.height"
+              [style.background]="marker.obstacle.color"
+              [title]="marker.obstacle.name"
+            ></div>
           }
 
           @for (marker of robotMarkers(); track marker.robot.id) {
@@ -48,29 +80,44 @@
       }
     </div>
 
-    <div class="legend">
-      <div class="legend-title">Légende</div>
-      @for (entry of legendEntries; track entry[0]) {
-        <div class="legend-item">
-          <span [class]="'legend-dot status-' + entry[0] + '-bg'"></span>
-          <span>{{ entry[1] }}</span>
-        </div>
+    <div class="side">
+      @if (editing()) {
+        <app-obstacle-palette />
       }
-      <div class="legend-item">
-        <span class="legend-swatch explored"></span>
-        <span>Zone explorée</span>
-      </div>
-      <div class="legend-item">
-        <span class="legend-swatch wall"></span>
-        <span>Obstacle</span>
-      </div>
-      <div class="legend-item">
-        <span class="legend-swatch unknown"></span>
-        <span>Non explorée</span>
-      </div>
-      <div class="legend-item">
-        <span class="legend-swatch grid"></span>
-        <span>Case de {{ gridSpacingM }} m</span>
+
+      <div class="panel legend">
+        <section class="legend-section" aria-label="États des robots">
+          <div class="legend-title">États des robots</div>
+          @for (entry of legendEntries; track entry[0]) {
+            <div class="legend-item">
+              <span [class]="'legend-dot status-' + entry[0] + '-bg'"></span>
+              <span>{{ entry[1] }}</span>
+            </div>
+          }
+        </section>
+        <section class="legend-section" aria-label="Carte">
+          <div class="legend-title">Carte</div>
+          <div class="legend-item">
+            <span class="legend-swatch explored"></span>
+            <span>Zone explorée</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch wall"></span>
+            <span>Obstacle détecté</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch placed"></span>
+            <span>Obstacle ajouté</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch unknown"></span>
+            <span>Non explorée</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch grid"></span>
+            <span>Case de {{ gridSpacingM }} m</span>
+          </div>
+        </section>
       </div>
     </div>
   </div>

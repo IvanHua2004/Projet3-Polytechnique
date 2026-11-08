@@ -181,16 +181,19 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
-    # Home is recorded from odom, whose origin is this robot's spawn, as is its
-    # own map's. The shared map's origin is the first robot's spawn.
+    # A configured home is in world coordinates, the shared map's; a recorded one
+    # is in odom's, which starts where the robot's own map does.
     # Nav2 runs exactly when SLAM or AMCL publishes map->odom instead of us.
     nav2_runs = LaunchConfiguration("publish_map_odom_tf").perform(context).lower() not in (
+        "true", "1")
+    home_configured = LaunchConfiguration("home_pose_configured").perform(context).lower() in (
         "true", "1")
     state_manager_node = Node(
         package="go2_state_manager",
         executable="state_manager_node",
         output="screen",
-        parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map",
+        parameters=[{"robot_id": robot_name,
+                     "home_frame_id": "map" if home_configured else prefix + "map",
                      "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
                      "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
                      "wait_for_nav2": nav2_runs,

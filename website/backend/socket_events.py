@@ -7,7 +7,7 @@ from flask_socketio import emit
 from constants.robot_state import RobotState
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from extensions import mission_logger, socketio, robot_client
+from extensions import mission_logger, obstacles, socketio, robot_client
 
 from map_image import map_update
 
@@ -37,6 +37,11 @@ def send_current_state():
         emit(SocketEvent.BATTERY_UPDATE, {"id": robot["id"], "battery": robot["battery"]})
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
+    emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+
+
+def emit_obstacles_update():
+    socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
 
 
 def emit_battery_update(robot_id, battery):

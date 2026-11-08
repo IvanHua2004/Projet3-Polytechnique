@@ -17,3 +17,6 @@ socketio = SocketIO()
 robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
 
 mission_logger = MissionLogger()
+
+# The obstacles the dashboard added, by name.
+obstacles = {}
