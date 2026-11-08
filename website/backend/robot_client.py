@@ -46,7 +46,8 @@ class RobotClient:
         self._ros.factory.maxDelay = RECONNECT_MAX_DELAY_SEC
         self._robots = {robot_id: self._interface(robot_id) for robot_id in robot_ids}
         # Last state and battery each robot reported. OFFLINE until its first message.
-        self._status = {robot_id: {"state": RobotState.OFFLINE, "battery": None}
+        self._status = {
+            robot_id: {"state": RobotState.OFFLINE, "battery": None, "distanceToHome": None}
                         for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
@@ -74,10 +75,17 @@ class RobotClient:
         with self._status_lock:
             previous_state = self._status[robot_id]["state"]
             changed = previous_state != state
-            self._status[robot_id] = {"state": state, "battery": raw_battery}
+            self._status[robot_id] = {
+                "state": state,
+                "battery": raw_battery,
+                "distanceToHome": message.get("distance_to_home"),
+            }
             self._last_seen[robot_id] = time.monotonic()
             if message.get("has_pose"):
-                self._positions[robot_id] = self._position(message["pose"])
+                self._positions[robot_id] = {
+                    **self._position(message["pose"]),
+                    "distanceToHome": message.get("distance_to_home"),
+                }
             else:
                 self._positions.pop(robot_id, None)
 
@@ -120,7 +128,11 @@ class RobotClient:
             for robot_id, last_seen in self._last_seen.items():
                 status = self._status[robot_id]
                 if status["state"] != RobotState.OFFLINE and now - last_seen > OFFLINE_TIMEOUT_SEC:
-                    self._status[robot_id] = {"state": RobotState.OFFLINE, "battery": None}
+                    self._status[robot_id] = {
+                        "state": RobotState.OFFLINE,
+                        "battery": None,
+                        "distanceToHome": None,
+                    }
                     self._positions.pop(robot_id, None)
                     self._last_emitted_battery.pop(robot_id, None)
                     silenced.append(robot_id)

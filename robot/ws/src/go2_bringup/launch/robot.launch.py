@@ -191,7 +191,12 @@ def launch_setup(context, *args, **kwargs):
         executable="state_manager_node",
         output="screen",
         parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map",
-                     "wait_for_nav2": nav2_runs}],
+                     "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
+                     "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
+                     "wait_for_nav2": nav2_runs,
+                     "home_pose_configured": LaunchConfiguration("home_pose_configured"),
+                     "home_x": LaunchConfiguration("home_x"),
+                     "home_y": LaunchConfiguration("home_y"), }],
     )
 
     exploration_node = Node(
@@ -335,10 +340,25 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
+            "home_pose_configured", default_value="false",
+            description="Use the configured map-frame home pose instead of the "
+                        "first odometry pose.",
+        ),
+        DeclareLaunchArgument("home_x", default_value="0.0"),
+        DeclareLaunchArgument("home_y", default_value="0.0"),
+        DeclareLaunchArgument(
             "world_init_z", default_value="0.25",
             description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
         DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",

@@ -65,7 +65,14 @@ export class RobotDataService {
 
   setPositions(positions: RobotPosition[]): void {
     this.robots.update((current) =>
-      current.map((robot) => ({ ...robot, position: positions.find((position) => position.id === robot.id) ?? null })),
+      current.map((robot) => {
+        const position = positions.find((candidate) => candidate.id === robot.id);
+        return {
+          ...robot,
+          position: position ?? null,
+          distanceToHome: position?.distanceToHome ?? robot.distanceToHome,
+        };
+      }),
     );
   }
 
@@ -110,6 +117,7 @@ export class RobotDataService {
       name: robot.id,
       status: STATUS_FOR_STATE.get(robot.state) ?? RobotStatus.Offline,
       battery: Math.round(robot.battery ?? 0),
+      distanceToHome: robot.distanceToHome ?? null,
       zone: '-',
       mission: null,
       timeRemainingMin: null,

@@ -26,6 +26,8 @@ ROBOT_ARGUMENTS = (
     "disable_d455",
     "disable_lidar_l1",
     "disable_velodyne_lidar",
+    "initial_battery_percent",
+    "lock_battery_percent",
 )
 
 
@@ -93,6 +95,9 @@ def launch_setup(context, *args, **kwargs):
                 "namespace": robot_id,
                 "robot_name": robot_id,
                 "world_init_x": str(start_x + index * spacing),
+                "home_pose_configured": "true",
+                "home_x": str(start_x + index * spacing),
+                "home_y": start_y,
                 "publish_map_odom_tf": "false",
             }
         )
@@ -269,6 +274,14 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument("world_init_z", default_value="0.25"),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",

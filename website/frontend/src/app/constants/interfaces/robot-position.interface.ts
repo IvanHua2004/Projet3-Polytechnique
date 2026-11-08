@@ -3,4 +3,5 @@ export interface RobotPosition {
   x: number;
   y: number;
   yaw: number;
+  distanceToHome?: number | null;
 }

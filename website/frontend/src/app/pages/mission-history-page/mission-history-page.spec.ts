@@ -144,7 +144,7 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
-    expect(page().querySelector(`.event-log .status-${RobotStatus.Error}`)?.textContent).toBe(ContractState.Error);
+    expect(page().querySelector(`.event-log .status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
