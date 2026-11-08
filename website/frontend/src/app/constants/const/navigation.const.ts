@@ -23,6 +23,12 @@ export const NAV_TABS: NavTab[] = [
     route: `/${RoutePath.History}`,
   },
   {
+    label: 'Missions',
+    icon: TabIcon.Target,
+    description: 'Gérez et assignez les missions à votre flotte robotique',
+    route: `/${RoutePath.Missions}`,
+  },
+  {
     label: 'Cartes',
     icon: TabIcon.Map,
     description: 'Visualisez la position de vos robots sur la carte interactive',

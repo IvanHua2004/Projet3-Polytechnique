@@ -26,6 +26,7 @@ ROBOT_ARGUMENTS = (
     "disable_d455",
     "disable_lidar_l1",
     "disable_velodyne_lidar",
+    "initial_battery_percent",
 )
 
 
@@ -272,6 +273,10 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument("world_init_z", default_value="0.25"),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",

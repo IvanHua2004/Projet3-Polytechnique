@@ -191,10 +191,11 @@ def launch_setup(context, *args, **kwargs):
         executable="state_manager_node",
         output="screen",
         parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map",
-                     "wait_for_nav2": nav2_runs, 
+                     "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
+                     "wait_for_nav2": nav2_runs,
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
-                     "home_y": LaunchConfiguration("home_y"),}],
+                     "home_y": LaunchConfiguration("home_y"), }],
     )
 
     exploration_node = Node(
@@ -349,6 +350,10 @@ def generate_launch_description():
             description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
         DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",

@@ -5,6 +5,7 @@ ROBOT_ARGUMENTS = (
     "world_init_y",
     "world_init_z",
     "world_init_heading",
+    "initial_battery_percent",
     "command_interface",
     "publish_map_odom_tf",
     "disable_camera",

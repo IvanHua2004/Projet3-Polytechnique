@@ -315,6 +315,18 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `disable_d455` | `true` | Leave out the RealSense depth camera |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
+| `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
+
+To test the low-battery return-home threshold without waiting for the battery
+model to drain, start the simulation at or below the default 30% threshold:
+
+```bash
+ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
+```
+
+The same argument is available on `slam.launch.py`, `nav.launch.py`,
+`exploration.launch.py`, and `multi_robot.launch.py`. Values outside 0--100 are
+clamped by the state manager.
 
 `ros2 launch go2_bringup <file> --show-args` lists the rest.
 
@@ -592,4 +604,3 @@ is relative for exactly that reason.
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier
 explorer works that way, and `node_controller` cancels its goals on stop.
-

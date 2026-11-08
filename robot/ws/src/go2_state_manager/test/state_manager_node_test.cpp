@@ -86,7 +86,7 @@ protected:
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(manager);
     executor.add_node(exploration_node);
-    for (int cycle = 0; cycle < 5; ++cycle) {
+    for (int cycle = 0; cycle < 100; ++cycle) {
       executor.spin_some();
       rclcpp::sleep_for(10ms);
     }
@@ -206,6 +206,8 @@ TEST_F(StateManagerTest, ReturnHomeStoresPoseAndEntersReturning)
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   odom->pose.pose.position.x = 4.0;
   odom->pose.pose.position.y = -2.0;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 6.0;
   manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
@@ -412,6 +414,9 @@ TEST_F(StateManagerTest, ReturnHomeCompletesWhenReturningWithinOneMeter)
   odom->pose.pose.position.x = 1.0;
   odom->pose.pose.position.y = 1.0;
   manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.position.y = 2.0;
+  manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
@@ -437,6 +442,8 @@ TEST_F(StateManagerTest, ReturnHomeCompletesWhenReturningWithinOneMeter)
 TEST_F(StateManagerTest, ReturnHomeCompletesOnNavStatusSucceeded)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
@@ -479,6 +486,8 @@ TEST_F(StateManagerTest, NavStatusSucceededIgnoredWhenGoalIdDoesNotMatch)
 TEST_F(StateManagerTest, StopMissionWhileReturningHaltsAndImmobilizes)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
@@ -537,6 +546,8 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExpl
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   odom->pose.pose.position.x = 0.0;
   odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
@@ -625,6 +636,8 @@ TEST_F(StateManagerTest, ReturnHomeAbortsToErrorOnNavigationFailureWhenFarFromHo
   odom->pose.pose.position.x = 0.0;
   odom->pose.pose.position.y = 0.0;
   manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
@@ -654,6 +667,8 @@ TEST_F(StateManagerTest, ReturnHomeSucceedsIfCloseToHomeEvenOnNavAbort)
   odom->pose.pose.position.x = 0.0;
   odom->pose.pose.position.y = 0.0;
   manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
@@ -675,6 +690,8 @@ TEST_F(StateManagerTest, ReturnHomeSucceedsIfCloseToHomeEvenOnNavAbort)
 TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenExhausted)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());

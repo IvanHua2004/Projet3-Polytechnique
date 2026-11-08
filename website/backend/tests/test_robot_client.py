@@ -57,7 +57,7 @@ def test_a_silent_robot_is_marked_offline_once(client, clock):
     clock[0] += OFFLINE_TIMEOUT_SEC + 1
 
     assert client.mark_silent_robots_offline() == ["go2_1"]
-    assert client.robots()[0] == {"id": "go2_1", "state": RobotState.OFFLINE, "battery": None}
+    assert client.robots()[0] == {"id": "go2_1", "state": RobotState.OFFLINE, "battery": None, 'distanceToHome': None}
     assert client.mark_silent_robots_offline() == []
 
 

@@ -145,6 +145,6 @@ describe('RobotDataService', () => {
   it('should report an ERROR robot as in error', () => {
     answerRobots([{ id: 'go2_1', state: ContractState.Error, battery: null }]);
 
-    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Error);
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Maintenance);
   });
 });

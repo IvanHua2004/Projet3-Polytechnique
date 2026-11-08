@@ -31,6 +31,7 @@ def launch_setup(context, *args, **kwargs):
             "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": "true" if randomize else "false",
             "seed": seed,
+            "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
         }.items(),
     )
     mapping = IncludeLaunchDescription(
@@ -73,6 +74,10 @@ def generate_launch_description():
             "seed", default_value="",
             description="Rebuild one particular random world, byte for byte. "
                         "Implies a random world.",
+        ),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
         ),
     ]
 

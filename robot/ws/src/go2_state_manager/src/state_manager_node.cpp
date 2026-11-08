@@ -180,6 +180,14 @@ private:
   void check_nav2_active()
   {
     // The lifecycle manager answers only once its bringup is over.
+    // A ready NavigateToPose action server is the authoritative fallback when
+    // the lifecycle manager service is unavailable or delayed.
+    if (!nav2_active_ && nav_client_ && nav_client_->action_server_is_ready()) {
+      nav2_active_ = true;
+      nav2_timer_->cancel();
+      RCLCPP_INFO(get_logger(), "Nav2 action server is active, the robot is ready");
+      return;
+    }
     if (nav2_check_pending_ && std::chrono::steady_clock::now() - nav2_check_sent_ > 30s) {
       nav2_active_client_->prune_pending_requests();
       nav2_check_pending_ = false;
