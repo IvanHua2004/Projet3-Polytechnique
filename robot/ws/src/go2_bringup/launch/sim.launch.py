@@ -78,6 +78,10 @@ def generate_launch_description():
             description="Battery percentage at simulation startup.",
         ),
         DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
+        DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",
         ),

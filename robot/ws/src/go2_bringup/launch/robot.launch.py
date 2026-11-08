@@ -192,6 +192,7 @@ def launch_setup(context, *args, **kwargs):
         output="screen",
         parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map",
                      "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
+                     "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
                      "wait_for_nav2": nav2_runs,
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
@@ -353,6 +354,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "initial_battery_percent", default_value="100.0",
             description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
         ),
         DeclareLaunchArgument(
             "command_interface", default_value="effort",

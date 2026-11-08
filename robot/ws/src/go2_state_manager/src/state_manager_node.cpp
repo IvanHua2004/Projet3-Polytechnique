@@ -94,6 +94,7 @@ public:
     }
 
     initial_battery_ = this->declare_parameter<double>("initial_battery_percent", 100.0);
+    lock_battery_percent_ = this->declare_parameter<bool>("lock_battery_percent", false);
     idle_drain_ = this->declare_parameter<double>("idle_drain_percent_per_second", 0.0138);
     moving_drain_ = this->declare_parameter<double>("moving_drain_percent_per_second", 0.0277);
     moving_speed_threshold_ = this->declare_parameter<double>("moving_speed_threshold", 0.02);
@@ -155,7 +156,8 @@ public:
 
     // Navigation goal sending remains isolated from exploration coordination.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
-    timer_ = this->create_wall_timer(500ms, std::bind(&StateManager::publish_state, this));
+    timer_ = this->create_wall_timer(
+      500ms, [this]() {publish_state(true);});
     for (const auto & [algorithm_id, definition] : BEHAVIORS) {
       auto & clients = behavior_clients_[algorithm_id];
       clients.start = create_client<go2_msgs::srv::StartExploration>(definition.start_service);
@@ -375,6 +377,37 @@ private:
     body_pose_publisher_->publish(neutral);
   }
 
+  void stop_for_depleted_battery()
+  {
+    if (battery_depleted_) {
+      return;
+    }
+    battery_depleted_ = true;
+    navigation_active_ = false;
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
+    }
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    if (!active_algorithm_.empty()) {
+      const auto behavior = behavior_clients_.find(active_algorithm_);
+      active_algorithm_.clear();
+      if (behavior != behavior_clients_.end() && behavior->second.stop->service_is_ready()) {
+        auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
+        request->robot_id = robot_id_;
+        behavior->second.stop->async_send_request(request);
+      }
+    }
+    stop_robot();
+    transition_to(
+      go2_msgs::msg::RobotState::IDLE,
+      "Battery depleted; mission stopped and robot halted");
+    RCLCPP_WARN(get_logger(), "Battery depleted; cancelling navigation and holding zero velocity");
+  }
+
   void complete_return_home()
   {
     if (state_ != go2_msgs::msg::RobotState::RETURNING) {
@@ -456,14 +489,6 @@ private:
     if (state_ != go2_msgs::msg::RobotState::IDLE &&
       state_ != go2_msgs::msg::RobotState::EXPLORING)
     {
-      return false;
-    }
-
-    if (distance_to_home() < home_tolerance_) {
-      RCLCPP_INFO(
-        get_logger(),
-        "Return-home rejected: robot is already within %.2fm of home",
-        home_tolerance_);
       return false;
     }
 
@@ -835,33 +860,45 @@ private:
         ++consecutive_aborts_;
       }
       if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
-        consecutive_aborts_ = 0;
-        if (state_ == go2_msgs::msg::RobotState::RETURNING)
-        {
+        if (state_ == go2_msgs::msg::RobotState::RETURNING) {
           if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
+            consecutive_aborts_ = 0;
             complete_return_home();
           }
+        } else {
+          consecutive_aborts_ = 0;
         }
       }
       goal_statuses_[goal_id] = status.status;
     }
   }
 
-  void publish_state()
+  void publish_state(bool from_timer = false)
   {
     // Use elapsed time instead of subtracting a fixed amount per callback so
     // battery drain remains correct if the executor is delayed.
-    const auto now_steady = std::chrono::steady_clock::now();
-    const double elapsed = std::chrono::duration<double>(now_steady - last_update_).count();
-    last_update_ = now_steady;
-    // Angular motion counts as movement too: rotations consume more power
-    // even when the planar linear velocity is near zero.
-    const bool moving = linear_speed_ > moving_speed_threshold_ ||
-      angular_speed_ > moving_speed_threshold_;
-    const double drain_rate = moving ? moving_drain_ : idle_drain_;
-    const double discharged = drain_rate * elapsed;
-    battery_percent_ = std::max(0.0, battery_percent_ - discharged);
-    total_discharged_percent_ += discharged;
+    if (!lock_battery_percent_ && !(from_timer && !has_odom_)) {
+      const auto now_steady = std::chrono::steady_clock::now();
+      const double elapsed = std::chrono::duration<double>(now_steady - last_update_).count();
+      last_update_ = now_steady;
+      // Angular motion counts as movement too: rotations consume more power
+      // even when the planar linear velocity is near zero.
+      const bool moving = linear_speed_ > moving_speed_threshold_ ||
+        angular_speed_ > moving_speed_threshold_;
+      const double drain_rate = moving ? moving_drain_ : idle_drain_;
+      const double discharged = drain_rate * elapsed;
+      battery_percent_ = std::max(0.0, battery_percent_ - discharged);
+      total_discharged_percent_ += discharged;
+    } else {
+      battery_percent_ = std::clamp(initial_battery_, 0.0, 100.0);
+    }
+
+    if (battery_percent_ <= 0.0) {
+      battery_percent_ = 0.0;
+      stop_for_depleted_battery();
+    } else if (battery_depleted_) {
+      stop_robot();
+    }
 
     // Automatic triggering of the RTH action when the threshold (30% by default) is crossed
     if (state_ == go2_msgs::msg::RobotState::EXPLORING &&
@@ -906,7 +943,9 @@ private:
 
   std::string robot_id_;
   double initial_battery_{100.0};
+  bool lock_battery_percent_{false};
   double battery_percent_{100.0};
+  bool battery_depleted_{false};
   double low_battery_threshold_{30.0};
   double total_discharged_percent_{0.0};
   double idle_drain_{0.0138};

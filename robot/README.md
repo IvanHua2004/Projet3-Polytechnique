@@ -316,6 +316,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
+| `lock_battery_percent` | `false` | Keep the battery fixed at `initial_battery_percent` |
 
 To test the low-battery return-home threshold without waiting for the battery
 model to drain, start the simulation at or below the default 30% threshold:
@@ -323,6 +324,9 @@ model to drain, start the simulation at or below the default 30% threshold:
 ```bash
 ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
 ```
+
+To keep the value fixed for the entire run, add
+`lock_battery_percent:=true`.
 
 The same argument is available on `slam.launch.py`, `nav.launch.py`,
 `exploration.launch.py`, and `multi_robot.launch.py`. Values outside 0--100 are

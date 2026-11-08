@@ -67,6 +67,10 @@ def generate_launch_description():
             "initial_battery_percent", default_value="100.0",
             description="Battery percentage at simulation startup.",
         ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
     ]
 
     simulation = IncludeLaunchDescription(
@@ -81,6 +85,7 @@ def generate_launch_description():
             "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": "false",
             "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
+            "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
         }.items(),
     )
 
