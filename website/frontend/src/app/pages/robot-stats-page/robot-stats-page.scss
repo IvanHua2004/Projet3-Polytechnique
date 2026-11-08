@@ -276,8 +276,15 @@
   transition: background 0.2s ease, opacity 0.2s ease;
 }
 
-.rth-mission-btn:hover {
+.rth-mission-btn:hover:not(:disabled) {
   background: rgba(245, 158, 11, 0.12);
+}
+
+.rth-mission-btn:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .card-buttons {
