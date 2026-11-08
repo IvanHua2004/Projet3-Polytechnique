@@ -151,7 +151,7 @@ def get_mission_map(mission_id):
     return jsonify(mission_map)
 
 
-# --- Obstacles (R.F.18) ---
+# --- Obstacles ---
 
 
 @api.route("/api/obstacles", methods=["GET"])
