@@ -1,6 +1,7 @@
 export const environment = {
-  apiUrl: 'http://localhost:5050/api',
-  // The same server as apiUrl, without the /api prefix: Socket.IO serves its
-  // own /socket.io endpoint at the root of the backend.
-  socketUrl: 'http://localhost:5050',
+  // Relative to the page's origin, so the dashboard works from any computer on
+  // the network: nginx (or the dev server's proxy) forwards these to the backend.
+  apiUrl: '/api',
+  // Socket.IO serves its own /socket.io endpoint at the root of the backend.
+  socketUrl: '/',
 };

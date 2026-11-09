@@ -1,0 +1,33 @@
+%% Actions de l'opérateur dans l'interface et leur effet sur le robot (R.F.1, R.F.2, R.F.3).
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 45}, "themeVariables": {"fontFamily": "Arial", "fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333"}}}%%
+flowchart LR
+  subgraph ACT["Bouton dans l'interface"]
+    direction TB
+    L["Lancer la mission"]
+    T["Terminer la mission"]
+    I["Identifier"]
+  end
+
+  subgraph ROB["Effet sur le robot"]
+    direction TB
+    L2["Les robots sélectionnés<br/>démarrent l'exploration autonome"]
+    T2["Arrêt sur place<br/>en moins de 1 s"]
+    I2["Le robot visé se dandine 3 s<br/>simulation"]
+  end
+
+  subgraph ETAT["État affiché, à 1 Hz"]
+    direction TB
+    L3["STARTING → EXPLORING"]
+    T3["IDLE"]
+    I3["IDENTIFYING → IDLE"]
+  end
+
+  L -- "R.F.2" --> L2 --> L3
+  T -- "R.F.2" --> T2 --> T3
+  I -- "R.F.1" --> I2 --> I3
+
+  classDef action fill:#bdbdbd,stroke:#333333,color:#111111
+  class L,T,I action
+  style ACT fill:#e4e4e4,stroke:#555555
+  style ROB fill:#e4e4e4,stroke:#555555
+  style ETAT fill:#e4e4e4,stroke:#555555

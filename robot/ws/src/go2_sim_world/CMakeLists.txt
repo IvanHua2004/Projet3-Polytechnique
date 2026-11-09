@@ -3,7 +3,9 @@ project(go2_sim_world)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY worlds
+# models: the obstacles of the Gazebo window's Resource Spawner panel, which
+# gui/gui.config adds and world.launch.py points Gazebo at.
+install(DIRECTORY gui models worlds
   DESTINATION share/${PROJECT_NAME}
 )
 

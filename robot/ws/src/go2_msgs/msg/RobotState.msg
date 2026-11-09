@@ -15,3 +15,7 @@ uint8 state 0
 float32 battery_percent
 
 geometry_msgs/Pose pose
+bool has_pose
+
+# Distance to the configured home position, in metres.
+float32 distance_to_home

@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!-- The default /spawn_obstacle box, for the Gazebo window's Resource Spawner
+     panel. obstacle_bridge finds it by its name (PANEL_BOX). The link sits
+     half its height up, since a drop puts the model origin on the floor. -->
+<sdf version="1.9">
+  <model name="obstacle_box">
+    <static>true</static>
+    <link name="link">
+      <pose>0 0 0.5 0 0 0</pose>
+      <collision name="collision">
+        <geometry>
+          <box>
+            <size>0.5 0.5 1.0</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="visual">
+        <geometry>
+          <box>
+            <size>0.5 0.5 1.0</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.4 0.1 1</ambient>
+          <diffuse>0.9 0.4 0.1 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

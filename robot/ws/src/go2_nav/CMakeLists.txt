@@ -1,34 +1,124 @@
 cmake_minimum_required(VERSION 3.8)
 project(go2_nav)
 
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
 find_package(ament_cmake REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav2_behaviors REQUIRED)
+find_package(nav2_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(nav2_util REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 
-install(DIRECTORY config launch maps
+# The scan split around the other robots. Free of ROS, so it is unit tested.
+add_library(go2_nav_scan_filter STATIC src/scan_filter.cpp)
+target_include_directories(go2_nav_scan_filter PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+# Runs during every multi-robot mission, started by launch/slam.launch.py.
+add_executable(robot_scan_filter src/robot_scan_filter.cpp)
+target_link_libraries(robot_scan_filter
+  go2_nav_scan_filter
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${sensor_msgs_TARGETS}
+)
+
+add_library(go2_nav_map_merge STATIC src/map_merge.cpp)
+target_include_directories(go2_nav_map_merge PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+add_executable(map_merger src/map_merger.cpp)
+target_link_libraries(map_merger
+  go2_nav_map_merge
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${nav_msgs_TARGETS}
+  ${tf2_msgs_TARGETS}
+)
+
+# Where the escape recovery drives. It reads Nav2 costmaps but needs no
+# running node, so it is unit tested.
+add_library(go2_nav_escape_plan STATIC src/escape_plan.cpp)
+target_include_directories(go2_nav_escape_plan PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_escape_plan PUBLIC
+  nav2_costmap_2d::nav2_costmap_2d_core
+  ${geometry_msgs_TARGETS}
+)
+set_target_properties(go2_nav_escape_plan PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The escape recovery, loaded by behavior_server; behavior_trees/ calls it.
+add_library(go2_nav_escape SHARED src/escape.cpp)
+# nav2_behaviors' TimedBehavior and nav2_core are headers, exported as such.
+target_include_directories(go2_nav_escape PRIVATE
+  ${nav2_behaviors_INCLUDE_DIRS}
+  ${nav2_core_INCLUDE_DIRS}
+)
+target_link_libraries(go2_nav_escape
+  go2_nav_escape_plan
+  nav2_costmap_2d::nav2_costmap_2d_client
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${nav2_msgs_TARGETS}
+)
+pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
+
+install(TARGETS map_merger robot_scan_filter
+  RUNTIME DESTINATION lib/${PROJECT_NAME}
+)
+install(TARGETS go2_nav_escape
+  LIBRARY DESTINATION lib
+)
+
+install(DIRECTORY behavior_trees config launch maps
   DESTINATION share/${PROJECT_NAME}
-)
-
-install(PROGRAMS scripts/go_to.py scripts/map_world.py scripts/robot_scan_filter.py
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-# Imported by the two scripts above rather than run. Python puts a script's own
-# directory first on sys.path, so these resolve once they land beside them.
-install(FILES scripts/navigator.py scripts/world_geometry.py
-  DESTINATION lib/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
   # The linters are invoked explicitly rather than through ament_lint_auto,
   # because two of them need an argument and ament_lint_auto cannot pass one.
+  find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_flake8 REQUIRED)
+  find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_pep257 REQUIRED)
   find_package(ament_cmake_pytest REQUIRED)
+  find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
-  ament_add_pytest_test(test_robot_scan_filter test/test_robot_scan_filter.py)
-  ament_add_pytest_test(test_world_geometry test/test_world_geometry.py)
+  ament_add_gtest(test_map_merge test/test_map_merge.cpp)
+  target_link_libraries(test_map_merge go2_nav_map_merge)
 
+  ament_add_gtest(test_scan_filter test/test_scan_filter.cpp)
+  target_link_libraries(test_scan_filter go2_nav_scan_filter)
+
+  ament_add_gtest(test_escape_plan test/test_escape_plan.cpp)
+  target_link_libraries(test_escape_plan go2_nav_escape_plan)
+
+  ament_add_pytest_test(test_slam_parameter_rewrite test/test_slam_parameter_rewrite.py)
+
+  ament_cpplint()
   # Q000 only; see the note in the config file.
   ament_flake8(CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../ament_flake8.ini")
   # D213 and D212 are mutually exclusive rules about where a multi-line
@@ -37,6 +127,7 @@ if(BUILD_TESTING)
   # is what D212 describes.
   ament_pep257(--add-ignore D213)
   ament_lint_cmake()
+  ament_uncrustify()
   ament_xmllint()
 endif()
 

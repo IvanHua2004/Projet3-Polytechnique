@@ -1,18 +1,5 @@
-# Opt-in hardware rendering override for machines with working GPU drivers.
-#
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
-#
-# Mounting /dev/dri is not enough on its own. The render node
-# (/dev/dri/renderD128) is owned by root:render with mode 660, and the
-# container user is not in that group, so GL silently falls back to llvmpipe
-# and you would never know from the logs. group_add fixes that, and it has to
-# be the host's numeric gid because the container's own "render" group has a
-# different one.
-#
-# Put RENDER_GID and VIDEO_GID in robot/.env. See .env.example.
-#
-# NVIDIA hosts need the NVIDIA Container Toolkit and a `gpus: all` entry here
-# instead of the /dev/dri passthrough.
+# Hardware rendering, selected by COMPOSE_FILE in .env (see README.md). Without
+# the host's render gid, GL silently falls back to llvmpipe.
 services:
   robot:
     devices:
