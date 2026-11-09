@@ -34,6 +34,7 @@ export class RobotStatsPage {
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
+  protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
 
   protected readonly missionActionStatus = MissionActionStatus;
@@ -77,11 +78,17 @@ export class RobotStatsPage {
 
   protected canReturnHome(robot: RobotStat): boolean {
     return (
-      (robot.distanceToHome === null || robot.distanceToHome >= RobotStatsPage.homeToleranceMeters) &&
+      robot.distanceToHome !== null &&
+      robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
       (robot.status === RobotStatus.Mission ||
         robot.status === RobotStatus.Starting ||
         robot.status === RobotStatus.Online)
     );
+  }
+
+  protected canReturnMissionHome(): boolean {
+    const missionRobotIds = new Set(this.targetRobotIds());
+    return this.robots().some((robot) => missionRobotIds.has(robot.id) && this.canReturnHome(robot));
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -94,6 +101,7 @@ export class RobotStatsPage {
     }
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
+    this.returnHomeRequested.set(false);
     this.missionData.start(this.selectedNames());
     this.robotData.clearSelection();
     this.startRequested.set(true);
@@ -132,15 +140,17 @@ export class RobotStatsPage {
   }
 
   protected returnToHome(): void {
-    if (this.actionStatus() === MissionActionStatus.Returning) {
+    if (this.returnHomeRequested() || !this.canReturnMissionHome()) {
       return;
     }
+    this.returnHomeRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Returning);
     const robotIds = this.targetRobotIds();
     const previousStatuses = this.markReturning(robotIds);
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: () => {
+        this.returnHomeRequested.set(false);
         this.restoreStatuses(previousStatuses);
         this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
         this.actionStatus.set(MissionActionStatus.Error);

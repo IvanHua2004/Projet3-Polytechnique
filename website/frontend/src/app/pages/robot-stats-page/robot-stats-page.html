@@ -93,7 +93,7 @@
       @if (missionRunning()) {
         <button
           class="rth-mission-btn"
-          [disabled]="actionStatus() === missionActionStatus.Returning"
+          [disabled]="returnHomeRequested() || !canReturnMissionHome()"
           (click)="returnToHome()"
         >
           Retour à la base
