@@ -37,3 +37,16 @@ services:
       QT_X11_NO_MITSHM: "1"
 
     command: sleep infinity
+
+  # `docker compose run --rm reset`: kills every launch and node in the robot
+  # container without restarting it. Dev workflow only; in the full system the
+  # launch is the container's main process, so killing it stops the container.
+  reset:
+    image: inf3995-102/robot:jazzy
+    profiles: [tools]
+    pid: "service:robot"
+    network_mode: none
+    entrypoint: ["bash", "/sim_reset.sh"]
+    command: []
+    volumes:
+      - ./sim_reset.sh:/sim_reset.sh:ro
