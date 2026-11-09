@@ -67,7 +67,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   align-items: stretch;
   gap: clamp(1rem, 3vw, 2rem);
   width: 100%;
@@ -86,10 +86,16 @@
   transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.card:hover {
+@media (hover: hover) {
+  .card:hover {
+    border-color: var(--cyan);
+    transform: translateY(-4px);
+    box-shadow: 0 0 28px rgba(34, 211, 238, 0.22);
+  }
+}
+
+.card:active {
   border-color: var(--cyan);
-  transform: translateY(-4px);
-  box-shadow: 0 0 28px rgba(34, 211, 238, 0.22);
 }
 
 .card-title {

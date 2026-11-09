@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- The /spawn_obstacle cylinder at its default size, for the Gazebo window's
+     Resource Spawner panel. obstacle_bridge finds it by its name
+     (PANEL_CYLINDER). The link sits half its height up, since a drop puts the
+     model origin on the floor. -->
+<sdf version="1.9">
+  <model name="obstacle_cylinder">
+    <static>true</static>
+    <link name="link">
+      <pose>0 0 0.5 0 0 0</pose>
+      <collision name="collision">
+        <geometry>
+          <cylinder>
+            <radius>0.25</radius>
+            <length>1.0</length>
+          </cylinder>
+        </geometry>
+      </collision>
+      <visual name="visual">
+        <geometry>
+          <cylinder>
+            <radius>0.25</radius>
+            <length>1.0</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.9 0.4 0.1 1</ambient>
+          <diffuse>0.9 0.4 0.1 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

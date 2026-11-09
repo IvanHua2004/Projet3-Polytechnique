@@ -32,10 +32,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "gui", default_value="true",
             description="Open the Gazebo window. Set false to run the physics "
-                        "server on its own, for CI or a machine with no display. "
-                        "With no display reachable the Gazebo GUI aborts and "
-                        "takes the server down with it, so set this rather than "
-                        "unsetting DISPLAY.",
+                        "server on its own, for CI or a machine with no display, "
+                        "rather than unsetting DISPLAY.",
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,
@@ -76,6 +74,14 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
         DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
+        DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",
         ),
@@ -106,6 +112,11 @@ def generate_launch_description():
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
         ),
         DeclareLaunchArgument(
+            "headless_rendering", default_value="false",
+            description="With gui false, render the sensors through EGL instead "
+                        "of the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
             "web_bridge", default_value="true",
             description="Start rosbridge and go2_controller, which is what "
                         "lets the web dashboard run missions. Set false to keep "
@@ -127,6 +138,7 @@ def generate_launch_description():
         launch_arguments={
             "world": LaunchConfiguration("world"),
             "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
             "randomize": LaunchConfiguration("randomize"),
             "seed": LaunchConfiguration("seed"),
         }.items(),
@@ -148,12 +160,11 @@ def generate_launch_description():
         ),
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
-            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
-            "topics_sub_glob": "'[/*/robot_state]'",
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
+                             "/spawn_obstacle, /remove_obstacle, /*/return_home]'",
+            "topics_sub_glob": "'[/*/robot_state, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
-            # start_mission can wait up to node_controller's ready_timeout
-            # (60 s); roslibpy cannot raise the 5 s default per call.
             "default_call_service_timeout": "70.0",
         }.items(),
         condition=IfCondition(LaunchConfiguration("web_bridge")),

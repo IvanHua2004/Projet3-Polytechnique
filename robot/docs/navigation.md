@@ -71,15 +71,20 @@ it"](mapping.md#how-slam_toolbox-actually-builds-it): watch it snap into a new
 shape when a loop closure fires. Both are silent unless something is running,
 which is normal and not a symptom.
 
-`/local_costmap/voxel_grid` does publish a genuine 3D voxel grid at 5 Hz, but
-Jazzy ships no RViz display for `nav2_msgs/msg/VoxelGrid`, so the data is there
-and the viewer is not.
+Both costmaps take the 3D cloud as well as `/scan`, so a PointCloud2 display on
+`/velodyne_points/points` shows everything the planner can mark, from 0.20 m up.
+The local costmap is a flat obstacle layer, not a voxel layer, and publishes no
+voxel grid; [Obstacles that appear during a
+mission](#obstacles-that-appear-during-a-mission) says why.
 
 ## Autonomous exploration
 
 `go2_self_exploration` explores on its own: it looks for frontiers, the free
 cells next to unknown ones in that robot's map, and sends the most useful one to
-its Nav2 stack as a goal, again every second, until none is left. Each robot
+its Nav2 stack as a goal, again every second, until none is left. It only
+aims at frontiers the robot can reach through known free space, at a spot
+0.35 m or more from obstacles, and sets each goal aside for 30 s once Nav2
+reports it reached or failed. Each robot
 gets its own SLAM map, Nav2 stack, frontier explorer, and mission controller;
 the maps are not merged. The world, Gazebo clock bridge, and rosbridge are
 shared. The default launch starts two robots, and `num_robots` controls the
@@ -87,6 +92,17 @@ count:
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py num_robots:=2
+```
+
+The world is random by default (R.C.3): every launch generates a fresh one, and
+keeps each robot's spawn point clear. Its seed is in the header of
+`/home/ws/worlds_generated/generated.sdf`; `seed:=` rebuilds that world, and
+`world:=` explores a fixed file instead, the arena for example:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py seed:=892135787
+ros2 launch go2_bringup exploration.launch.py \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
 ```
 
 To keep the full terminal output and per-node ROS logs in the workspace instead
@@ -123,8 +139,9 @@ exploration only uses the Velodyne. To include the RGB camera, pass
 `disable_camera:=false`.
 
 Wait until each robot's Nav2 servers are `active [3]` before starting its
-mission; for example, check `/go2_2/controller_server` with
-`ros2 lifecycle get /go2_2/controller_server`. Start and stop missions
+mission. The launch stack automatically monitors the initialization of all
+controllers and Nav2 stacks, and displays `ALL SET: READY TO EXPLORE!` in the
+terminal once every robot's setup is complete. Start and stop missions
 separately.
 The IDs and namespaces are `go2_1`, `go2_2`, etc.; each robot has its own
 services and state topic:
@@ -136,6 +153,11 @@ ros2 topic echo /go2_1/robot_state
 ros2 topic echo /go2_2/robot_state
 ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission
 ```
+
+`start_mission` and `stop_mission` come from `node_controller`, which starts
+with the web bridge (`web_bridge:=true`, the default). Without it, call the
+mission manager directly: `/go2_1/mission_manager/start` with
+`"{robot_id: go2_1}"`.
 
 Each SLAM instance publishes its map under its namespace (`/go2_1/map`,
 `/go2_2/map`), in its own frame (`go2_1/map`, `go2_2/map`). That frame is
@@ -168,6 +190,23 @@ Set RViz's Fixed Frame to `map`. The command remaps the default view's map, scan
 and costmap subscriptions to `go2_1`; add a Map display on `/go2_2/map` and its
 costmaps to see the other robot, in its place next to the first.
 
+### Dropping obstacles in front of exploring robots
+
+`obstacle_drop` drops obstacles in front of exploring robots, as R.F.18 does
+from the dashboard, and reports for each one the closest pass, the longest
+stop, collision-monitor time and falls. Start it once the missions run:
+
+```bash
+ros2 run go2_sim_tools obstacle_drop --world /home/ws/worlds_generated/generated.sdf \
+  --robots go2_1 go2_2 --every 40 --count 6
+```
+
+It drops only where the world generator could place an obstacle: against a
+wall at most, 1.2 m from other obstacles, 0.9 m from robots, never sealing a
+passage. A test checks that the generator's own obstacles pass the same rules.
+Flags are in the [README](../README.md#flags), results
+[below](#obstacles-that-appear-during-a-mission).
+
 ## Checking it is healthy
 
 Run these in order. The first one that is wrong tells you where to stop looking,
@@ -175,7 +214,7 @@ because everything downstream of a broken stage lies.
 
 ```bash
 ros2 topic echo /odom/ground_truth --once --field pose.pose.position  # 1. upright?
-ros2 topic hz /clock                      # 2. ~950 Hz, 1 ms steps
+ros2 topic hz /clock                      # 2. ~250 Hz (clock_rate) at real time
 ros2 control list_controllers             # 2. both active
 ros2 topic hz /scan                       # 3. ~10 Hz
 ros2 topic echo /scan --once --full-length | head -3   # 3. not all .inf
@@ -240,7 +279,7 @@ The action result gives you a number and nothing else:
 
 | Code | Name | What it really means |
 |---|---|---|
-| `205` | `START_OCCUPIED` | the robot's own cell is lethal or inscribed, often a costmap just cleared by a recovery and not yet repopulated |
+| `205` | `START_OCCUPIED` | the robot's centre is within 0.35 m of an obstacle, or a costmap was just cleared by a recovery and not yet repopulated. The escape recovery should have driven it out first (below) |
 | `206` | `GOAL_OCCUPIED` | your goal is within 0.35 m of an obstacle |
 | `208` | `NO_VALID_PATH` | no route, typically speckle in the map |
 
@@ -256,6 +295,42 @@ the same cell, in RViz or from a script:
 - map `0` but costmap `-1` (unknown) — a recovery just cleared the costmap and
   the static layer has not caught up. Wait two seconds.
 
+**The escape recovery.** The gait drifts, turning on the spot most of all, so a
+robot can stop with its centre within `robot_radius` (0.35 m) of a wall. The
+planner then refuses every goal with `205`, and Nav2's own BackUp, Spin and
+DriveOnHeading refuse to move, because each first checks the footprint where
+the robot stands. Frontier exploration then gave up after ten failed goals in
+as many seconds, leaving the robot upright and still.
+
+`go2_nav`'s tree (`behavior_trees/navigate_to_pose.xml`) answers `205` with
+`go2_nav::Escape` (`src/escape.cpp`), then plans again. It reads both costmaps,
+since the sensors see nothing nearer than 0.45 m and a wall that close may be
+only in the map, and acts only when the robot's cell is inscribed in one of
+them, the condition the planner and MPPI refuse. Its candidates are 0.1 m/s
+forward or back, straight or turning, and a 0.04 m/s step to either side. It
+drives the one that leaves the centre furthest from obstacles without bringing
+its `footprint` (0.70 x 0.31 m) within 5 cm of one, until the centre is 0.45 m
+clear or it has gone 0.3 m. A turn swings the body's ends, so beside a wall
+the step aside is usually the only one allowed. The body is checked with
+Nav2's `FootprintCollisionChecker`, every cell of its outline. The gait drifts
+as it steps, back about half as far, so when the body comes too near it plans
+again from there, and a way that has not moved the robot in 2 s gives way to
+the next. It also leads the recoveries after a failed `FollowPath`, where it
+steps aside at once unless the robot's cell is inscribed. In the
+behavior_server log:
+
+```
+Escaping from 0.25 m of the nearest obstacle at 0.00 m/s ahead, -0.04 m/s left, 0.00 rad/s
+Escaped, 0.45 m from the nearest obstacle
+```
+
+`No way out` means every way comes too near something, and `Escape held every
+way` that none moved the robot. Its commands still pass through the smoother
+and the collision monitor. The monitor holds a command once an obstacle is
+inside its zone for that motion, but its sources share the 0.45 m minimum
+range, so in simulation it does not see a wall beside the robot and does not
+hold the step away from it.
+
 ## What was measured
 
 - `slam.launch.py`, four goals in sequence: all reached, final position error
@@ -270,40 +345,67 @@ the same cell, in RViz or from a script:
   tucked into corners are not. That is why exploration should pick frontier
   centroids in open space, not points hard against a wall.
 
-## Settings that navigation depends on, and why
+## Obstacles that appear during a mission
 
-Four values are set the way they are for reasons that are not obvious from the
-value alone. Changing any of them back will break navigation in a way that does
-not point at the setting.
+R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
+simulation, `/spawn_obstacle` adds them, or a drag from the Gazebo window's
+Resource Spawner panel ([README](../README.md#adding-obstacles-during-a-mission)).
+SLAM keeps an obstacle in its map after it is moved or removed, so move them
+around under `nav.launch.py`. The mission layer is not told; the robot sees
+them through its lidar:
 
-**`yaw_goal_tolerance: 3.15`**, in `general_goal_checker`. Anything at or above
-pi accepts any final heading, which is what R.F.6 asks for. At
-the Nav2 default of 0.25 rad the robot reaches a goal to within 0.15 m, cannot
-settle the last few degrees of heading, and turns on the spot until the action
-times out, then stays wedged for every goal sent afterwards.
+```
+/scan, 0.30 to 0.75 m, and the Velodyne cloud, 0.20 to 0.75 m, feed all three:
+  local costmap, 5 Hz   ->  MPPI, 10 Hz      bends the trajectory away
+  global costmap, 1 Hz  ->  planner, 1 Hz    routes the path round
+  collision monitor                          last resort, slows or stops
+```
 
-**`set_initial_pose: true`** with `initial_pose` at the origin, in `amcl`.
-Without it `nav.launch.py` cannot finish starting. AMCL will not publish
-`map`->`odom` until it has a pose, the global costmap runs in the map frame and
-blocks activating while that transform is missing, and the lifecycle manager
-gives `planner_server` 60 s before aborting the whole bringup. Setting the pose
-from RViz afterwards does not help, because bringup has already failed.
+The mission stays `EXPLORING`. If the obstacle blocks the goal, Nav2 fails it
+and the explorer sets that frontier aside.
 
-**`min_height: 0.30`** in `pointcloud_to_laserscan.yaml`. Standing still the
-transform is excellent, 0.16 degrees of real body tilt against 0.22 in TF.
-Trotting, the body reaches 7 degrees at about 4 Hz, and the transform used to
-project the cloud carries a 0.045 s offset, so it is out of phase with the real
-attitude. Ground returns then land above z=0. Because the converter keeps the
-*minimum* range in each output bin, one leaked ground point at 2 m overwrites
-the real wall at 5 m, and the SLAM map fills with isolated occupied cells on
-open floor. Nav2 inflates each one into a 0.35 m disc of untraversable cost,
-which is how you end up with the planner reporting no valid path from the middle
-of an empty room.
+Three settings in `nav2_params.yaml` make the robot swing round an obstacle
+instead of stopping and then turning; their comments there say why:
 
-**Velocity limits below the gait ceiling.** MPPI and the velocity smoother are
-set to 0.2, 0.15 and 0.35, roughly two thirds of what `gait.yaml` allows, with
-accelerations halved. Driving at the ceiling, especially with strafe and yaw
-applied together, puts the robot on its back. That is worth knowing not because
-falling is dramatic but because of what it does to the diagnosis: a robot on its
-back points the Velodyne at the sky, so `/scan` goes to nonsense and every
-downstream symptom points somewhere other than the cause.
+- **`inflation_radius: 1.0`** in both costmaps, was 0.55: MPPI gets a cost
+  slope to steer by from about 1 m out.
+- **The Velodyne cloud from 0.20 m** in both costmaps, besides `/scan`, so
+  obstacles under the scan's 0.30 m band are planned around. Its range is 3 m
+  locally, 1.5 m globally.
+- **A flat obstacle layer** in the local costmap, instead of a voxel layer.
+
+MPPI's critics are unchanged. A 2 Hz global costmap and `temperature: 0.15`
+were tried and reverted: neither shortened the pause of about 1 s while the
+robot picks a side, and the second made it fall once.
+
+### Measuring it
+
+`obstacle_trial` drives the robot, drops an obstacle in its path, and scores
+the dodge against Gazebo's ground truth. Each trial then drives back with no
+obstacle, as a control. Use `nav.launch.py`; SLAM would keep each removed box
+in its map.
+
+```bash
+ros2 launch go2_bringup nav.launch.py map:=src/go2_nav/maps/arena.yaml rviz:=false
+A=$(ros2 pkg prefix --share go2_sim_world)/worlds/arena.sdf
+ros2 run go2_sim_tools obstacle_trial --world $A --lead 1.0 1.5 2.0 --offset 0.0 0.15 --repeat 2
+ros2 run go2_sim_tools obstacle_trial --world $A --random --repeat 10 --lead 1.0 2.0 \
+  --offset -0.3 0.3 --shape box cylinder
+ros2 run go2_sim_tools obstacle_trial --world $A --random-route --repeat 4
+```
+
+Lists run as every combination; `--random` draws within their ranges, and
+`--seed` replays a run. `--height 0.25` tests a box below the scan. All flags
+are in the [README](../README.md#flags). A trial is invalid, not failed, when
+the robot is still turning from its last leg or the drop spot breaks the
+placement rules.
+
+A trial passes when the robot does all of these (fixed before tuning):
+
+| Check | Bar |
+|---|---|
+| Goal | reached, upright, no Nav2 recovery |
+| Stopping | never still for more than 1.0 s between drop and pass |
+| Collision monitor | never stops the robot |
+| Clearance | centre 0.45 m or more from the box, its 0.35 m radius plus 0.10 m |
+| Reaction | 0.10 m to one side while still 0.6 m or more from the box |

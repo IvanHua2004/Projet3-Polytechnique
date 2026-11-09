@@ -13,12 +13,20 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
 
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <exec_depend>champ_base</exec_depend>
   <exec_depend>go2_controller</exec_depend>
+  <exec_depend>go2_msgs</exec_depend>
   <exec_depend>go2_nav</exec_depend>
+  <exec_depend>go2_sim_tools</exec_depend>
+  <exec_depend>go2_state_manager</exec_depend>
   <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>unitree_go2_description</exec_depend>

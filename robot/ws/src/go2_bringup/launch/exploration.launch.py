@@ -26,6 +26,8 @@ ROBOT_ARGUMENTS = (
     "disable_d455",
     "disable_lidar_l1",
     "disable_velodyne_lidar",
+    "initial_battery_percent",
+    "lock_battery_percent",
 )
 
 
@@ -43,6 +45,7 @@ def launch_setup(context, *args, **kwargs):
         nav_startup_delay = float(
             LaunchConfiguration("nav_startup_delay_sec").perform(context)
         )
+        nav_stagger = float(LaunchConfiguration("nav_stagger_sec").perform(context))
     except ValueError as error:
         raise ValueError(
             "'num_robots' must be a positive integer and positions/delays must be numbers"
@@ -50,21 +53,34 @@ def launch_setup(context, *args, **kwargs):
     if num_robots < 1:
         raise ValueError("'num_robots' must be a positive integer")
     if not all(math.isfinite(value) for value in (
-        start_x, spacing, startup_stagger, nav_startup_delay
+        start_x, spacing, startup_stagger, nav_startup_delay, nav_stagger
     )):
         raise ValueError("Spawn positions and startup delays must be finite")
     if spacing <= 0:
         raise ValueError("'robot_spacing' must be positive")
-    if startup_stagger < 0 or nav_startup_delay < 0:
+    if startup_stagger < 0 or nav_startup_delay < 0 or nav_stagger < 0:
         raise ValueError("Startup delays must be non-negative")
 
+    world_path = LaunchConfiguration("world").perform(context)
+    seed = LaunchConfiguration("seed").perform(context)
+    randomize = (
+        not world_path
+        or bool(seed)
+        or LaunchConfiguration("randomize").perform(context).lower() in ("true", "1", "yes")
+    )
+    start_y = LaunchConfiguration("world_init_y").perform(context)
+    spawns = ";".join(f"{start_x + index * spacing},{start_y}" for index in range(num_robots))
     world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name)
-            for name in ("world", "gui", "randomize", "seed")
+            "world": world_path,
+            "randomize": "true" if randomize else "false",
+            "seed": seed,
+            "spawns": spawns,
+            "gui": LaunchConfiguration("gui"),
+            "headless_rendering": LaunchConfiguration("headless_rendering"),
         }.items(),
     )
 
@@ -79,6 +95,9 @@ def launch_setup(context, *args, **kwargs):
                 "namespace": robot_id,
                 "robot_name": robot_id,
                 "world_init_x": str(start_x + index * spacing),
+                "home_pose_configured": "true",
+                "home_x": str(start_x + index * spacing),
+                "home_y": start_y,
                 "publish_map_odom_tf": "false",
             }
         )
@@ -111,7 +130,7 @@ def launch_setup(context, *args, **kwargs):
                 "slam_params_file": LaunchConfiguration("slam_params_file"),
             }.items(),
         )
-        navigation_delay = robot_delay + nav_startup_delay
+        navigation_delay = robot_delay + nav_startup_delay + index * nav_stagger
         navigation_launches.append(
             TimerAction(period=navigation_delay, actions=[navigation_launch])
         )
@@ -126,6 +145,14 @@ def launch_setup(context, *args, **kwargs):
                 condition=IfCondition(LaunchConfiguration("web_bridge")),
             )
         )
+
+    map_merger = Node(
+        package="go2_nav",
+        executable="map_merger",
+        name="map_merger",
+        output="screen",
+        parameters=[{"use_sim_time": True, "robots": ",".join(robot_ids)}],
+    )
 
     rviz_config = os.path.join(
         get_package_share_directory("nav2_bringup"),
@@ -155,12 +182,25 @@ def launch_setup(context, *args, **kwargs):
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
+    readiness_monitor = Node(
+        package="go2_bringup",
+        executable="exploration_readiness_node.py",
+        name="exploration_readiness_node",
+        output="screen",
+        parameters=[{
+            "use_sim_time": True,
+            "robot_ids": robot_ids,
+        }],
+    )
+
     return [
         world,
         *robot_launches,
         *navigation_launches,
         *mission_controllers,
+        map_merger,
         rviz,
+        readiness_monitor,
     ]
 
 
@@ -192,19 +232,56 @@ def generate_launch_description():
             default_value="15.0",
             description="Delay between spawning a robot and starting its SLAM/Nav2 stack.",
         ),
-        DeclareLaunchArgument("world", default_value=default_world),
+        DeclareLaunchArgument(
+            "nav_stagger_sec",
+            default_value="15.0",
+            description="Delay between consecutive robots' SLAM/Nav2 stacks. Two "
+                        "configuring at once overload the machine, and a Nav2 "
+                        "then aborts its bringup and stays inactive.",
+        ),
+        DeclareLaunchArgument(
+            "world",
+            default_value="",
+            description="Gazebo world file to explore. Empty, the default, "
+                        "generates a fresh random world, with every robot's "
+                        "spawn kept clear. For the hand-written arena: "
+                        f"world:={default_world}",
+        ),
         DeclareLaunchArgument(
             "gui",
             default_value="true",
             description="Open the Gazebo GUI. Set false to run headless, for "
                         "example when no display is reachable.",
         ),
-        DeclareLaunchArgument("randomize", default_value="false"),
-        DeclareLaunchArgument("seed", default_value=""),
+        DeclareLaunchArgument(
+            "headless_rendering",
+            default_value="false",
+            description="With gui false, render the lidar through EGL instead of "
+                        "the X display, for when X is not reachable.",
+        ),
+        DeclareLaunchArgument(
+            "randomize",
+            default_value="false",
+            description="Generate a random world even though world is given.",
+        ),
+        DeclareLaunchArgument(
+            "seed",
+            default_value="",
+            description="Rebuild one particular random world, byte for byte. "
+                        "Implies a random world.",
+        ),
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument("world_init_z", default_value="0.25"),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",
@@ -248,8 +325,9 @@ def generate_launch_description():
         ),
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
-            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify]'",
-            "topics_sub_glob": "'[/*/robot_state]'",
+            "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
+                             "/spawn_obstacle, /remove_obstacle, /*/return_home]'",
+            "topics_sub_glob": "'[/*/robot_state, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

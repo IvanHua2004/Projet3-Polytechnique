@@ -1,0 +1,26 @@
+%% Commande de l'opérateur et retour d'état vers tous les navigateurs (R.F.1, R.F.2, R.F.3).
+%%{init: {"theme": "base", "sequence": {"mirrorActors": false}, "themeVariables": {"fontFamily": "Arial", "actorBkg": "#e4e4e4", "actorBorder": "#555555", "actorTextColor": "#111111", "actorLineColor": "#777777", "signalColor": "#333333", "signalTextColor": "#111111", "noteBkgColor": "#f3f3f3", "noteBorderColor": "#777777", "noteTextColor": "#111111", "labelBoxBkgColor": "#d4d4d4", "labelBoxBorderColor": "#555555", "labelTextColor": "#111111", "loopTextColor": "#111111", "activationBkgColor": "#d4d4d4"}}}%%
+sequenceDiagram
+  actor OP as Opérateur
+  participant UI as Interface opérateur
+  participant API as api_routes
+  participant RC as robot_client
+  participant RB as rosbridge
+  participant SOCK as socket_events
+
+  Note over OP: clique « Lancer la mission », « Terminer la mission » ou « Identifier »
+  OP->>UI: commande, robots sélectionnés
+  UI->>API: POST /api/mission/start, stop ou /api/robots/:id/identify
+  loop pour chaque robot visé
+    API->>RC: start_mission, stop_mission ou identify
+    RC->>RB: service /robotN/...
+    RB-->>RC: { success, message }
+  end
+  API-->>UI: 200, 409 ou 503, un résultat par robot
+  RB-)RC: robot_state, 1 Hz
+  RC->>RC: mémorise état et batterie
+  alt l'état a changé
+    RC->>SOCK: emit_state_update
+    SOCK-)UI: state_update { id, state }, à tous les navigateurs
+  end
+  Note over RC,SOCK: aucun message pendant 3 s : robot OFFLINE, diffusé de la même façon

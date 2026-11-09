@@ -3,11 +3,22 @@
     <img src="/homble-logo.webp" alt="Homble logo" class="team-logo" />
     <span class="team-name-text">HOMBLE</span>
   </a>
-  <span class="status">
+  <span class="status" role="status">
     Status&nbsp;:
-    <strong class="status-live"><span class="status-dot"></span>LIVE</strong>
+    @if (connected()) {
+      <strong class="status-live"><span class="status-dot"></span>LIVE</strong>
+    } @else {
+      <strong class="status-down"><span class="status-dot"></span>HORS LIGNE</strong>
+    }
   </span>
 </header>
+
+@if (loadFailed()) {
+  <div class="load-error" role="alert">
+    <span>Impossible de récupérer la liste des robots : le serveur ne répond pas.</span>
+    <button type="button" class="retry-btn" (click)="retry()">Réessayer</button>
+  </div>
+}
 
 <nav class="tabs">
   @for (tab of tabs; track tab.route) {

@@ -1,6 +1,6 @@
 export enum MissionStatus {
+  Starting = 'starting',
   InProgress = 'inProgress',
-  Pending = 'pending',
-  Planned = 'planned',
-  Priority = 'priority',
+  Finished = 'finished',
+  Failed = 'failed',
 }

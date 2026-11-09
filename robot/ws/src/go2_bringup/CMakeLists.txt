@@ -10,6 +10,10 @@ install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
 )
 
+install(PROGRAMS scripts/exploration_readiness_node.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   # The linters are invoked explicitly rather than through ament_lint_auto,
   # because two of them need an argument and ament_lint_auto cannot pass one.

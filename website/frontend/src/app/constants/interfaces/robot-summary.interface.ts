@@ -4,4 +4,5 @@ export interface RobotSummary {
   id: string;
   state: ContractState;
   battery: number | null;
+  distanceToHome: number | null;
 }

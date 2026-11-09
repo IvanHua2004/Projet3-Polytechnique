@@ -1,5 +1,9 @@
 // Copyright 2026 INF3995-102
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
 
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_self_exploration/robot_utils.hpp"
@@ -196,6 +200,20 @@ std::optional<robot_utils::Point2D> FrontierExplorer::findValidGoalCell(
   return std::nullopt;
 }
 
+bool FrontierExplorer::isNearAny(
+  const robot_utils::Point2D & point,
+  const std::vector<robot_utils::Point2D> & centers,
+  double radius)
+{
+  return std::any_of(
+    centers.begin(), centers.end(),
+    [&](const robot_utils::Point2D & center) {
+      const double dx = point.x - center.x;
+      const double dy = point.y - center.y;
+      return (dx * dx + dy * dy) < (radius * radius);
+    });
+}
+
 double FrontierExplorer::computeUtility(double distance, std::size_t cluster_size) const
 {
   // A large nearby cluster is highly desirable.
@@ -203,10 +221,153 @@ double FrontierExplorer::computeUtility(double distance, std::size_t cluster_siz
   return static_cast<double>(cluster_size) / (distance + K_EPSILON);
 }
 
+std::vector<bool> FrontierExplorer::reachableCells(
+  const nav_msgs::msg::OccupancyGrid & map,
+  const robot_utils::Point2D & robot_position) const
+{
+  const int width = static_cast<int>(map.info.width);
+  const int height = static_cast<int>(map.info.height);
+  const double resolution = map.info.resolution;
+  const int robot_column =
+    static_cast<int>(std::floor((robot_position.x - map.info.origin.position.x) / resolution));
+  const int robot_row =
+    static_cast<int>(std::floor((robot_position.y - map.info.origin.position.y) / resolution));
+  if (width <= 0 || height <= 0 || resolution <= 0.0 || robot_column < 0 ||
+    robot_column >= width || robot_row < 0 || robot_row >= height)
+  {
+    return {};
+  }
+
+  // Where the robot cannot stand: anything not known free, and anything
+  // within ROBOT_RADIUS of an obstacle.
+  const int radius = static_cast<int>(std::ceil(ROBOT_RADIUS / resolution));
+  std::vector<bool> blocked(static_cast<std::size_t>(width * height), false);
+  for (int row = 0; row < height; ++row) {
+    for (int column = 0; column < width; ++column) {
+      const int index = row * width + column;
+      if (!robot_utils::isFree(map.data[index])) {
+        blocked[index] = true;
+      }
+      if (!robot_utils::isObstacle(map.data[index])) {
+        continue;
+      }
+      for (int dy = -radius; dy <= radius; ++dy) {
+        for (int dx = -radius; dx <= radius; ++dx) {
+          const int c = column + dx;
+          const int r = row + dy;
+          if (dx * dx + dy * dy <= radius * radius && c >= 0 && c < width && r >= 0 &&
+            r < height)
+          {
+            blocked[r * width + c] = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Start from every cell the robot could stand on within two radii of it:
+  // its own cell is often unknown, under the lidar, or just inside a margin.
+  std::vector<bool> reached(static_cast<std::size_t>(width * height), false);
+  std::vector<int> queue;
+  const int seed_radius = 2 * radius;
+  for (int dy = -seed_radius; dy <= seed_radius; ++dy) {
+    for (int dx = -seed_radius; dx <= seed_radius; ++dx) {
+      const int c = robot_column + dx;
+      const int r = robot_row + dy;
+      if (dx * dx + dy * dy > seed_radius * seed_radius || c < 0 || c >= width || r < 0 ||
+        r >= height)
+      {
+        continue;
+      }
+      const int index = r * width + c;
+      if (!blocked[index]) {
+        reached[index] = true;
+        queue.push_back(index);
+      }
+    }
+  }
+  if (queue.empty()) {
+    return {};
+  }
+  for (std::size_t next = 0; next < queue.size(); ++next) {
+    const int column = queue[next] % width;
+    const int row = queue[next] / width;
+    for (const auto & direction : robot_utils::directions) {
+      const robot_utils::Point2D offset = robot_utils::coordinateFromDirection(direction);
+      const int c = column + static_cast<int>(offset.x);
+      const int r = row + static_cast<int>(offset.y);
+      if (c < 0 || c >= width || r < 0 || r >= height) {
+        continue;
+      }
+      const int index = r * width + c;
+      if (!blocked[index] && !reached[index]) {
+        reached[index] = true;
+        queue.push_back(index);
+      }
+    }
+  }
+  return reached;
+}
+
+std::optional<robot_utils::Point2D> FrontierExplorer::findReachableGoalCell(
+  const nav_msgs::msg::OccupancyGrid & map,
+  const std::vector<bool> & reachable,
+  const robot_utils::Point2D & centroid) const
+{
+  const int width = static_cast<int>(map.info.width);
+  const int height = static_cast<int>(map.info.height);
+  const int radius = static_cast<int>(std::ceil(GOAL_REACH_RADIUS / map.info.resolution));
+  const int center_column = static_cast<int>(std::round(centroid.x));
+  const int center_row = static_cast<int>(std::round(centroid.y));
+
+  std::optional<robot_utils::Point2D> best;
+  int best_distance_squared = std::numeric_limits<int>::max();
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const int column = center_column + dx;
+      const int row = center_row + dy;
+      const int distance_squared = dx * dx + dy * dy;
+      if (distance_squared > radius * radius || distance_squared >= best_distance_squared ||
+        column < 0 || column >= width || row < 0 || row >= height ||
+        !reachable[static_cast<std::size_t>(row * width + column)])
+      {
+        continue;
+      }
+      best_distance_squared = distance_squared;
+      best = robot_utils::Point2D{static_cast<double>(column), static_cast<double>(row)};
+    }
+  }
+  return best;
+}
+
+robot_utils::Point2D FrontierExplorer::fallbackGoalCell(
+  const nav_msgs::msg::OccupancyGrid & map,
+  const robot_utils::FrontierCluster & cluster) const
+{
+  const auto valid_cell = findValidGoalCell(map, cluster.centroid);
+  if (valid_cell.has_value()) {
+    return *valid_cell;
+  }
+  // Fall back to the cluster cell closest to the centroid
+  robot_utils::Point2D goal_cell = cluster.cells.front();
+  double best_cell_distance_squared = std::numeric_limits<double>::max();
+  for (const auto & cell : cluster.cells) {
+    const double dx = cell.x - cluster.centroid.x;
+    const double dy = cell.y - cluster.centroid.y;
+    const double distance_squared = dx * dx + dy * dy;
+    if (distance_squared < best_cell_distance_squared) {
+      best_cell_distance_squared = distance_squared;
+      goal_cell = cell;
+    }
+  }
+  return goal_cell;
+}
+
 std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   const nav_msgs::msg::OccupancyGrid & map,
   const robot_utils::Point2D & robot_position,
-  const std::vector<robot_utils::Point2D> & banned_goals) const
+  const std::vector<robot_utils::Point2D> & banned_goals,
+  const std::vector<robot_utils::Point2D> & other_robot_goals) const
 {
   const auto frontier_cells = findFrontierCells(map);
   if (frontier_cells.empty()) {
@@ -218,21 +379,40 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     return std::nullopt;
   }
 
-  const robot_utils::FrontierCluster * best_cluster = nullptr;
+  // Empty for a robot off the map; frontiers are then chosen as before.
+  const std::vector<bool> reachable = reachableCells(map, robot_position);
+  auto is_banned = [&](const robot_utils::Point2D & position) {
+      return std::any_of(
+        banned_goals.begin(), banned_goals.end(),
+        [&](const robot_utils::Point2D & banned) {
+          const double dx = position.x - banned.x;
+          const double dy = position.y - banned.y;
+          return (dx * dx + dy * dy) < (NODE_BAN_RADIUS * NODE_BAN_RADIUS);
+        });
+    };
+
+  std::optional<robot_utils::Point2D> best_goal_cell;
   double best_utility = -1.0;
 
   for (const auto & cluster : clusters) {
+    std::optional<robot_utils::Point2D> goal_cell;
+    if (reachable.empty()) {
+      goal_cell = fallbackGoalCell(map, cluster);
+    } else {
+      goal_cell = findReachableGoalCell(map, reachable, cluster.centroid);
+    }
+    if (!goal_cell) {
+      continue;  // nowhere the robot can stand near it
+    }
+
+    // The node bans the goal it sent, which can lie up to GOAL_REACH_RADIUS
+    // from the frontier's centre; either one matching sets the frontier aside.
     const auto cluster_world_position = cellToWorld(map, cluster.centroid);
+    if (is_banned(cluster_world_position) || is_banned(cellToWorld(map, *goal_cell))) {
+      continue;
+    }
 
-    const bool is_banned = std::any_of(
-      banned_goals.begin(), banned_goals.end(),
-      [&](const robot_utils::Point2D & banned) {
-        const double dx = cluster_world_position.x - banned.x;
-        const double dy = cluster_world_position.y - banned.y;
-        return (dx * dx + dy * dy) < (NODE_BAN_RADIUS * NODE_BAN_RADIUS);
-      });
-
-    if (is_banned) {
+    if (isNearAny(cluster_world_position, other_robot_goals, OTHER_ROBOT_GOAL_RADIUS)) {
       continue;
     }
 
@@ -247,29 +427,15 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     const double utility = computeUtility(distance, cluster.cells.size());
     if (utility > best_utility) {
       best_utility = utility;
-      best_cluster = &cluster;
+      best_goal_cell = goal_cell;
     }
   }
 
-  if (best_cluster == nullptr) {
+  if (!best_goal_cell) {
     return std::nullopt;
   }
 
-  robot_utils::Point2D goal_cell = best_cluster->cells.front();
-  double best_cell_distance_squared = std::numeric_limits<double>::max();
-
-  for (const auto & cell : best_cluster->cells) {
-    const double dx = cell.x - best_cluster->centroid.x;
-    const double dy = cell.y - best_cluster->centroid.y;
-    const double distance_squared = dx * dx + dy * dy;
-
-    if (distance_squared < best_cell_distance_squared) {
-      best_cell_distance_squared = distance_squared;
-      goal_cell = cell;
-    }
-  }
-
-  const auto goal_position = cellToWorld(map, goal_cell);
+  const auto goal_position = cellToWorld(map, *best_goal_cell);
   const double goal_yaw = std::atan2(goal_position.y - robot_position.y,
     goal_position.x - robot_position.x);
 

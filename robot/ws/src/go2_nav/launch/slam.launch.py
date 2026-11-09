@@ -37,14 +37,14 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
                 mapping[key] = f"{robot_id}/odom"
             elif key in ("map_frame", "map_frame_id", "global_frame_id"):
                 mapping[key] = f"{robot_id}/map"
-            elif key == "global_frame" and value in ("map", "odom"):
+            elif key in ("global_frame", "local_frame") and value in ("map", "odom"):
                 mapping[key] = f"{robot_id}/{value}"
             elif key == "odom_topic":
                 mapping[key] = "odom"
             elif key == "scan_topic" or (key == "topic" and value in ("/scan", "scan")):
-                # Absolute: a costmap would resolve a relative topic under its
-                # own namespace, /<robot>/local_costmap/, where nothing publishes.
                 mapping[key] = f"/{robot_id}/{scan}"
+            elif key == "topic" and value.lstrip("/") == "velodyne_points/points":
+                mapping[key] = f"/{robot_id}/velodyne_points/points"
             elif key == "footprint_topic" and value.startswith("/"):
                 mapping[key] = value.lstrip("/")
 
@@ -53,9 +53,6 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
         yaml.safe_dump(parameters, destination, sort_keys=False)
 
 
-# Run an included launch under the namespace while keeping TF shared: Nav2
-# remaps /tf to the relative tf, which would otherwise move its TF listener
-# under /<namespace>/tf, away from the one tree every robot publishes into.
 def _in_namespace(action, namespace):
     return GroupAction(
         actions=[
@@ -77,8 +74,6 @@ def launch_setup(context, *args, **kwargs):
         go2_nav, "config", "pointcloud_to_laserscan.yaml"
     )
     other_robots = LaunchConfiguration("other_robots").perform(context)
-    # With other robots, SLAM maps without them, so they leave no obstacle
-    # where they once stood, and Nav2 sees each as a safety disc to keep out of.
     split_scan = bool(namespace and other_robots)
     actions = []
 
@@ -107,15 +102,34 @@ def launch_setup(context, *args, **kwargs):
 
     slam_toolbox = get_package_share_directory("slam_toolbox")
     nav2_bringup = get_package_share_directory("nav2_bringup")
-    slam = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(slam_toolbox, "launch", "online_async_launch.py")
+    # slam_toolbox's launch activates it when it sees the node's transition
+    # event, which a launch that has not discovered the node yet misses: that
+    # SLAM then stays inactive, with no map frame, and its Nav2 never comes up.
+    # A lifecycle manager configures and activates it by service calls instead.
+    slam = GroupAction([
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(slam_toolbox, "launch", "online_async_launch.py")
+            ),
+            launch_arguments={
+                "use_sim_time": "true",
+                "slam_params_file": slam_params_file,
+                "autostart": "false",
+            }.items(),
         ),
-        launch_arguments={
-            "use_sim_time": "true",
-            "slam_params_file": slam_params_file,
-        }.items(),
-    )
+        Node(
+            package="nav2_lifecycle_manager",
+            executable="lifecycle_manager",
+            name="lifecycle_manager_slam",
+            output="screen",
+            parameters=[{
+                "use_sim_time": True,
+                "autostart": True,
+                "node_names": ["slam_toolbox"],
+                "bond_timeout": 0.0,
+            }],
+        ),
+    ])
 
     navigation = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -131,7 +145,7 @@ def launch_setup(context, *args, **kwargs):
         actions.append(
             Node(
                 package="go2_nav",
-                executable="robot_scan_filter.py",
+                executable="robot_scan_filter",
                 namespace=namespace,
                 parameters=[{"use_sim_time": True, "other_robots": other_robots}],
             )
@@ -139,9 +153,6 @@ def launch_setup(context, *args, **kwargs):
     if namespace:
         slam = _in_namespace(slam, namespace)
         navigation = _in_namespace(navigation, namespace)
-        # Each SLAM instance starts its own map at its robot's start pose. Put
-        # that map where the robot was spawned in the shared map frame, or
-        # every robot would be drawn at the origin.
         actions.append(
             Node(
                 package="tf2_ros",

@@ -177,3 +177,114 @@ TEST(FrontierExplorerTest, BannedGoalsAreExcluded)
 
   EXPECT_FALSE(goal.has_value());
 }
+
+TEST(FrontierExplorerTest, FrontiersNearAnotherRobotGoalAreExcluded)
+{
+  FrontierExplorer explorer;
+  const auto map = createTestMap();
+
+  const auto goal = explorer.findNextGoal(
+    map, Point2D{.x = 1.0, .y = 1.0}, {}, {Point2D{.x = 0.1, .y = 0.1}});
+
+  EXPECT_FALSE(goal.has_value());
+}
+
+TEST(FrontierExplorerTest, AnotherRobotGoalFarAwayIsIgnored)
+{
+  FrontierExplorer explorer;
+  const auto map = createTestMap();
+
+  const auto goal = explorer.findNextGoal(
+    map, Point2D{.x = 1.0, .y = 1.0}, {}, {Point2D{.x = 10.0, .y = 10.0}});
+
+  EXPECT_TRUE(goal.has_value());
+}
+
+TEST(FrontierExplorerTest, DetectsPointNearACenter)
+{
+  const std::vector<Point2D> centers = {{0.0, 0.0}, {5.0, 5.0}};
+
+  EXPECT_TRUE(FrontierExplorer::isNearAny(Point2D{.x = 4.0, .y = 5.0}, centers, 2.0));
+  EXPECT_FALSE(FrontierExplorer::isNearAny(Point2D{.x = 2.5, .y = 2.5}, centers, 2.0));
+  EXPECT_FALSE(FrontierExplorer::isNearAny(Point2D{.x = 0.0, .y = 0.0}, {}, 2.0));
+}
+
+namespace
+{
+constexpr int ROOM_WIDTH = 60;
+constexpr int ROOM_HEIGHT = 40;
+
+// A 3 x 2 m walled room at 0.05 m, both halves known free, with a small
+// unknown patch in the left half and a large one in the right. With
+// split, a wall down x = 1.5 m cuts the right half off.
+nav_msgs::msg::OccupancyGrid splitRoom(bool split)
+{
+  nav_msgs::msg::OccupancyGrid map;
+  map.info.width = ROOM_WIDTH;
+  map.info.height = ROOM_HEIGHT;
+  map.info.resolution = 0.05;
+  map.data.assign(ROOM_WIDTH * ROOM_HEIGHT, 0);
+  auto set = [&](int column, int row, int value) {map.data[row * ROOM_WIDTH + column] = value;};
+  for (int row = 0; row < ROOM_HEIGHT; ++row) {
+    for (int column = 0; column < ROOM_WIDTH; ++column) {
+      const bool border = column == 0 || row == 0 || column == ROOM_WIDTH - 1 ||
+        row == ROOM_HEIGHT - 1;
+      if (border || (split && column == 30)) {
+        set(column, row, 100);
+      } else if (column >= 2 && column <= 6 && row >= 30 && row <= 36) {
+        set(column, row, -1);
+      } else if (column >= 40 && column <= 57 && row >= 2 && row <= 37) {
+        set(column, row, -1);
+      }
+    }
+  }
+  return map;
+}
+
+// Metres from (x, y) to the nearest obstacle cell's centre.
+double clearance(const nav_msgs::msg::OccupancyGrid & map, double x, double y)
+{
+  double nearest = 1e9;
+  for (int row = 0; row < ROOM_HEIGHT; ++row) {
+    for (int column = 0; column < ROOM_WIDTH; ++column) {
+      if (map.data[row * ROOM_WIDTH + column] == 100) {
+        nearest = std::min(
+          nearest, std::hypot(x - (column + 0.5) * 0.05, y - (row + 0.5) * 0.05));
+      }
+    }
+  }
+  return nearest;
+}
+}  // namespace
+
+TEST(FrontierExplorerTest, SkipsAFrontierBehindAWall)
+{
+  FrontierExplorer explorer;
+  const Point2D robot_position{.x = 0.5, .y = 0.5};
+  // Open, the large frontier on the right is the more useful one.
+  const auto open = explorer.findNextGoal(splitRoom(false), robot_position);
+  ASSERT_TRUE(open.has_value());
+  EXPECT_GT(open->pose.position.x, 1.5);
+  // Walled off, the robot cannot get there; the left one is all that is left.
+  const auto split = explorer.findNextGoal(splitRoom(true), robot_position);
+  ASSERT_TRUE(split.has_value());
+  EXPECT_LT(split->pose.position.x, 1.5);
+}
+
+TEST(FrontierExplorerTest, AimsAtACellTheRobotCanStandOn)
+{
+  FrontierExplorer explorer;
+  for (const bool split : {false, true}) {
+    const auto map = splitRoom(split);
+    const auto goal = explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5});
+    ASSERT_TRUE(goal.has_value());
+    EXPECT_GT(clearance(map, goal->pose.position.x, goal->pose.position.y), 0.35);
+  }
+}
+
+TEST(FrontierExplorerTest, NoReachabilityForARobotOffTheMap)
+{
+  FrontierExplorer explorer;
+  EXPECT_TRUE(explorer.reachableCells(createTestMap(), Point2D{.x = 1.0, .y = 1.0}).empty());
+  EXPECT_FALSE(explorer.reachableCells(splitRoom(true), Point2D{.x = 0.5, .y = 0.5}).empty());
+}

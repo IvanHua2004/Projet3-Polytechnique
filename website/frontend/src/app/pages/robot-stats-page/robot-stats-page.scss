@@ -42,19 +42,22 @@
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.robot-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+@media (hover: hover) {
+  .robot-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+  }
 }
 
-.robot-card.status-not-ready { border-color: rgba(245, 158, 11, 0.45); }
+.robot-card.status-not-ready { border-color: rgba(250, 204, 21, 0.45); }
 .robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
-.robot-card.status-starting,
+.robot-card.status-starting { border-color: rgba(167, 139, 250, 0.45); }
 .robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
+.robot-card.status-returning { border-color: rgb(136, 0, 255); }
 .robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
-.robot-card.status-identifying { border-color: rgba(34, 211, 238, 0.6); }
-.robot-card.status-error { border-color: rgba(239, 68, 68, 0.45); }
+.robot-card.status-identifying { border-color: rgba(244, 114, 182, 0.6); }
+.robot-card.status-error { border-color: rgba(249, 115, 22, 0.45); }
 
 .card-top {
   display: flex;
@@ -91,13 +94,21 @@
 }
 
 .robot-card.disabled {
-  cursor: not-allowed;
+  cursor: default;
+}
+
+.robot-card.disabled:not(.status-mission):not(.status-starting) {
   opacity: 0.6;
 }
 
 .robot-card.disabled:hover {
   transform: none;
   box-shadow: none;
+}
+
+.robot-card.disabled .select-indicator {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .dot {
@@ -107,14 +118,15 @@
   flex-shrink: 0;
 }
 
-.status-not-ready .dot { background: var(--amber); }
+.status-not-ready .dot { background: var(--yellow); }
 .status-online .dot { background: var(--green); }
-.status-starting .dot { background: var(--blue); }
+.status-starting .dot { background: var(--violet); }
 .status-mission .dot { background: var(--blue); }
+.status-returning .dot { background: rgb(136, 0, 255); }
 .status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
-.status-identifying .dot { background: var(--cyan); }
-.status-error .dot { background: var(--red); }
+.status-identifying .dot { background: var(--pink); }
+.status-error .dot { background: var(--orange); }
 
 .robot-status {
   margin: 0;
@@ -141,8 +153,9 @@
 }
 
 .status-online .battery-value { color: var(--green); }
-.status-starting .battery-value { color: var(--blue); }
+.status-starting .battery-value { color: var(--violet); }
 .status-mission .battery-value { color: var(--blue); }
+.status-returning .battery-value { color: rgb(136, 0, 255); }
 .status-maintenance .battery-value { color: var(--amber); }
 
 .battery-bar {
@@ -159,11 +172,12 @@
 
 .status-not-ready .battery-fill { background: var(--text-muted); }
 .status-online .battery-fill { background: var(--green); }
-.status-starting .battery-fill { background: var(--blue); }
+.status-starting .battery-fill { background: var(--violet); }
 .status-mission .battery-fill { background: var(--blue); }
+.status-returning .battery-fill { background: rgb(136, 0, 255); }
 .status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }
-.status-identifying .battery-fill { background: var(--cyan); }
+.status-identifying .battery-fill { background: var(--pink); }
 .status-error .battery-fill { background: var(--text-muted); }
 
 .mission-line {
@@ -187,6 +201,8 @@
 }
 
 .mission-action-hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.88rem;
   color: var(--text-muted);
 }
@@ -246,42 +262,121 @@
   background: rgba(239, 68, 68, 0.12);
 }
 
-.identify-button {
-  width: 50%;
-  height: 3em;
-  align-self: center;
-  margin-top: 1em;
+.rth-mission-btn {
+  flex-shrink: 0;
   font: inherit;
-  font-size: 0.95rem;
   font-weight: 700;
-  border: 2px solid var(--cyan);
+  font-size: 0.95rem;
   border-radius: 8px;
+  padding: 0.6em 1.6em;
   background: transparent;
-  color: var(--cyan);
+  border: 2px solid var(--amber);
+  color: var(--amber);
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, opacity 0.2s ease;
 }
 
-.identify-button:hover:not(:disabled) {
-  background: rgba(34, 211, 238, 0.12);
+.rth-mission-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
 }
 
-.identify-button:disabled {
+.rth-mission-btn:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Phones: the action bar stacks and its buttons fill the width. */
+.card-buttons {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1em;
+}
+
+.identify-button,
+.rth-button {
+  flex: 1;
+  height: 3em;
+  align-self: center;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.identify-button {
+  border: 2px solid var(--cyan);
+  color: var(--cyan);
+}
+
+.identify-button:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.rth-button {
+  border: 2px solid var(--amber);
+  color: var(--amber);
+}
+
+.rth-button:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.identify-button:disabled,
+.rth-button:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.identify-error {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--red);
+  user-select: text;
+}
+
+/* Phones: the summary becomes a two-column grid, cards and the action bar
+   stack, and buttons fill the width as comfortable touch targets. */
 @media (max-width: 600px) {
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.88rem;
+  }
+
+  .robot-card {
+    font-size: 1rem;
+  }
+
+  .identify-button {
+    width: 100%;
+    margin-top: 0.25em;
+  }
+
+  /* Keep the launch/stop button reachable while scrolling through robots. */
+  .mission-action {
+    position: sticky;
+    bottom: 0.75rem;
+    z-index: 2;
+    box-shadow: 0 -0.5rem 1.5rem var(--bg);
+  }
+
   .mission-action-buttons {
     flex-shrink: 1;
     width: 100%;
   }
 
   .start-mission-btn,
-  .stop-mission-btn {
+  .stop-mission-btn,
+  .rth-mission-btn {
     flex: 1 1 auto;
+    min-height: 2.75rem;
   }
 }
