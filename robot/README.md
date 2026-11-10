@@ -212,6 +212,21 @@ instances that ignore Ctrl-C, which is why this is the reliable way to stop.
 Ctrl-C in your terminals first is optional. Use `docker compose restart robot`
 instead when you want a clean slate but intend to keep working.
 
+To restart only the simulation, keeping the container and your open terminals:
+
+```bash
+docker compose run --rm reset
+```
+
+It kills every launch and node in the robot container (SIGTERM, then SIGKILL
+for anything that ignores it, Gazebo included). It works from `robot/` and from
+the repo root:
+
+- In the full system (`docker compose up -d` at the root), it relaunches the
+  exploration on its own. Follow it with `docker compose logs -f robot`.
+- In the dev container, your shells stay at a prompt; relaunch by hand in
+  terminal 1.
+
 Nothing is lost either way. Your source, and `build`, `install` and `log`, live
 on the host and are only bind-mounted in.
 
@@ -254,11 +269,12 @@ pgrep -c -f "gz sim"        # expect 1 while running, 0 when stopped
 pgrep -af "ros2 launch"     # expect one line, not several
 ```
 
-The reliable fix is to restart the container, which clears every stray process
-at once:
+The reliable fix is to clear every stray process at once, either without
+restarting the container or by restarting it:
 
 ```bash
-docker compose restart robot
+docker compose run --rm reset     # keeps the container and your shells
+docker compose restart robot      # full restart
 ```
 
 Your shells stay usable, but anything they were running is gone, so relaunch in
