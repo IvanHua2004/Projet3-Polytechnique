@@ -17,3 +17,5 @@ socketio = SocketIO()
 robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
 
 mission_logger = MissionLogger()
+
+obstacles = {}

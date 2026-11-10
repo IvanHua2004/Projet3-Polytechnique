@@ -3,10 +3,12 @@ import { io } from 'socket.io-client';
 import { SocketEvent } from '@app/constants/const/api.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
 import { MapDataService } from '@app/services/map-data.service';
+import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
@@ -14,6 +16,7 @@ import { environment } from '@environments/environment';
 export class RobotSocketService {
   private readonly robotData = inject(RobotDataService);
   private readonly mapData = inject(MapDataService);
+  private readonly obstacleData = inject(ObstacleService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -37,5 +40,6 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.BatteryUpdate, (update: BatteryUpdate) => {
       this.robotData.setBattery(update.id, update.battery);
     });
+    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
   }
 }

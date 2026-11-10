@@ -9,6 +9,13 @@ from typing import NamedTuple
 import roslibpy
 
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
+from constants.obstacle import (
+    OBSTACLE_SERVICE_TIMEOUT_SEC,
+    REMOVE_OBSTACLE_SERVICE,
+    REMOVE_OBSTACLE_TYPE,
+    SPAWN_OBSTACLE_SERVICE,
+    SPAWN_OBSTACLE_TYPE,
+)
 from constants.robot_state import STATE_NAMES, RobotState
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
@@ -55,6 +62,8 @@ class RobotClient:
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
+        self._spawn_obstacle = roslibpy.Service(self._ros, SPAWN_OBSTACLE_SERVICE, SPAWN_OBSTACLE_TYPE)
+        self._remove_obstacle = roslibpy.Service(self._ros, REMOVE_OBSTACLE_SERVICE, REMOVE_OBSTACLE_TYPE)
 
     @property
     def robot_ids(self):
@@ -180,6 +189,18 @@ class RobotClient:
         return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
                           SERVICE_TIMEOUT_SEC)
 
+    def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
+        """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
+        return self._request(
+            self._spawn_obstacle,
+            {"at_position": True, "x": x, "y": y, "shape": shape, "color": color,
+             "size": size, "height": height, "force": force},
+            OBSTACLE_SERVICE_TIMEOUT_SEC)
+
+    def remove_obstacle(self, name=""):
+        response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
+        return response["success"], response["message"]
+
     def _interface(self, robot_id):
         return _RobotInterface(
             start=roslibpy.Service(
@@ -200,13 +221,16 @@ class RobotClient:
         return self._robots[robot_id]
 
     def _call(self, service, request, timeout):
+        response = self._request(service, request, timeout)
+        return response["success"], response["message"]
+
+    def _request(self, service, request, timeout):
         if not self._ros.is_connected:
             raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
         try:
-            response = service.call(roslibpy.ServiceRequest(request), timeout=timeout)
+            return service.call(roslibpy.ServiceRequest(request), timeout=timeout)
         except Exception as error:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
-        return response["success"], response["message"]
 
     @staticmethod
     def _position(pose):

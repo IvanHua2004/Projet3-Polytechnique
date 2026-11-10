@@ -1,0 +1,158 @@
+:host {
+  display: block;
+}
+
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 0.78rem;
+}
+
+.palette-title {
+  color: var(--cyan);
+  font-weight: 700;
+  margin-bottom: 0.2rem;
+}
+
+.palette-subtitle {
+  margin-top: 0.4rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.shape-choice {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.shape-choice button {
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.shape-choice button.chosen {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.field input[type='number'] {
+  width: 4.5rem;
+  font: inherit;
+  color: inherit;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.field input[type='color'] {
+  width: 2.5rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.drag-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px dashed var(--cyan-dim);
+  border-radius: 8px;
+  cursor: grab;
+  user-select: none;
+}
+
+.drag-chip:active {
+  cursor: grabbing;
+}
+
+.chip-shape {
+  width: 1.4rem;
+  height: 1.4rem;
+  flex-shrink: 0;
+  border-radius: 3px;
+  outline: 1px solid #ffffff;
+}
+
+.chip-shape.cylinder {
+  border-radius: 50%;
+}
+
+.chip-shape.small {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.result {
+  margin: 0.2rem 0 0;
+  color: var(--green);
+}
+
+.result.error {
+  color: var(--red);
+}
+
+.placed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.placed-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.placed-name {
+  flex: 1;
+}
+
+.link,
+.remove-all {
+  font: inherit;
+  color: var(--cyan);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.remove-all {
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  color: var(--red);
+}

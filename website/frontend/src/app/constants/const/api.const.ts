@@ -3,6 +3,7 @@ export enum SocketEvent {
   MapUpdate = 'map_update',
   RobotPositions = 'robot_positions',
   BatteryUpdate = 'battery_update',
+  ObstaclesUpdate = 'obstacles_update',
 }
 
 export enum ApiEndpoint {
@@ -11,4 +12,5 @@ export enum ApiEndpoint {
   MissionStop = '/mission/stop',
   Missions = '/missions',
   MissionReturnHome = '/mission/return-to-base',
+  Obstacles = '/obstacles',
 }
