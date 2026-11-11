@@ -81,6 +81,7 @@ export class RobotStatsPage {
       robot.distanceToHome !== null &&
       robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
       (robot.status === RobotStatus.Mission ||
+        robot.status === RobotStatus.Trajectory ||
         robot.status === RobotStatus.Starting ||
         robot.status === RobotStatus.Online)
     );

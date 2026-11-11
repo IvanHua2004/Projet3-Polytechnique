@@ -62,6 +62,7 @@ body {
 .status-starting { color: var(--violet); }
 .status-mission { color: var(--blue); }
 .status-returning { color: rgb(136, 0, 255); }
+.status-trajectory { color: var(--teal); }
 .status-maintenance { color: var(--amber); }
 .status-offline { color: var(--red); }
 .status-identifying { color: var(--pink); }
@@ -72,6 +73,7 @@ body {
 .status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
 .status-returning-bg { background: var(--blue); }
+.status-trajectory-bg { background: var(--teal); }
 .status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
 .status-identifying-bg { background: var(--pink); }

@@ -4,6 +4,7 @@ export enum SocketEvent {
   RobotPositions = 'robot_positions',
   BatteryUpdate = 'battery_update',
   ObstaclesUpdate = 'obstacles_update',
+  TrajectoryUpdate = 'trajectory_update',
 }
 
 export enum ApiEndpoint {

@@ -8,6 +8,7 @@ uint8 ERROR=3
 uint8 IDENTIFYING=4
 uint8 STARTING=5
 uint8 NOT_READY=6
+uint8 NAVIGATING=7
 
 uint8 state 0
 

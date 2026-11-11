@@ -26,6 +26,7 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
+from constants.trajectory import MAX_WAYPOINTS
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_obstacles_update
@@ -72,6 +73,46 @@ def return_home_robot(robot_id):
         accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
     logger.info("Return-to-base %s: %s", robot_id, message)
     return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
+def follow_trajectory(robot_id):
+    waypoints, invalid = _waypoints_from(request.get_json(silent=True) or {})
+    if invalid:
+        return jsonify(id=robot_id, accepted=False, message=invalid), BAD_REQUEST_CODE
+    try:
+        accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Trajectory of %d waypoint(s) for %s: %s", len(waypoints), robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["DELETE"])
+def cancel_trajectory(robot_id):
+    try:
+        accepted, message = robot_client.stop_mission(robot_id)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Cancel trajectory of %s: %s", robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+def _waypoints_from(body):
+    """Return the requested waypoints and None, or None and why they are refused."""
+    waypoints = body.get("waypoints")
+    if not isinstance(waypoints, list) or not 1 <= len(waypoints) <= MAX_WAYPOINTS:
+        return None, f"waypoints must be a list of 1 to {MAX_WAYPOINTS} points"
+    for point in waypoints:
+        if not isinstance(point, dict) or not _number(point.get("x")) or not _number(point.get("y")):
+            return None, "each waypoint must have numeric x and y"
+    return [{"x": float(point["x"]), "y": float(point["y"])} for point in waypoints], None
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
