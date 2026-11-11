@@ -275,7 +275,9 @@ std::string drop_blocker(
   const std::vector<Shape> & dropped, double keep_away)
 {
   const double half = extent(candidate) / 2;
-  if (std::abs(candidate.x) > world.half_x - half || std::abs(candidate.y) > world.half_y - half) {
+  if (std::abs(candidate.x - world.center_x) > world.half_x - half ||
+    std::abs(candidate.y - world.center_y) > world.half_y - half)
+  {
     return "outside the world's walls";
   }
   for (const Shape & shape : world.shapes) {

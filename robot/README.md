@@ -367,6 +367,25 @@ ros2 launch go2_bringup sim.launch.py \
   world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
 ```
 
+`tunnels.sdf` is the course's world, from
+[lajoiepy/inf3995-simulation](https://github.com/lajoiepy/inf3995-simulation):
+88 m by 38 m of 3.2 m corridors with hills up to 0.45 m and a ramp up to a
+gallery 1.6 m above the floor. Its header lists what was changed for our robots.
+The launch files' default spawns put the second robot on a hill there, so start
+both in its flat north-west room:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
+  world_init_x:=-8.8 world_init_y:=14.4
+```
+
+The robots cross the hills because `go2_nav`'s `ground_filter` takes the ground
+out of the lidar cloud by its slope before anything reads it; a height band
+alone maps a hill as a wall. It cannot see a drop, so nothing stops a robot at
+the gallery's open edge, at x = 68.8. Two robots run at about 0.4 of real time
+there without the Gazebo window, against about 0.75 in the arena.
+
 ### Driving the robot
 
 In terminal 2. The package and the executable have the same name, so it appears

@@ -4,7 +4,8 @@ project(go2_sim_world)
 find_package(ament_cmake REQUIRED)
 
 # models: the obstacles of the Gazebo window's Resource Spawner panel, which
-# gui/gui.config adds and world.launch.py points Gazebo at.
+# gui/gui.config adds and world.launch.py points Gazebo at, and the terrain
+# meshes tunnels.sdf finds there as model://terrain_meshes.
 install(DIRECTORY gui models worlds
   DESTINATION share/${PROJECT_NAME}
 )

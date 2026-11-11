@@ -346,8 +346,12 @@ local_costmap:
         # floor leaks in while trotting, for the reason given at min_height in
         # pointcloud_to_laserscan.yaml. obstacle_min_range clears the legs, as
         # range_min does there.
+        #
+        # Every cloud here, the collision monitor's too, is the ground filter's:
+        # the raw one walls in tunnels.sdf's hills, whatever the band. See
+        # include/go2_nav/ground_filter.hpp.
         velodyne:
-          topic: /velodyne_points/points
+          topic: /velodyne_points/obstacles
           data_type: "PointCloud2"
           min_obstacle_height: 0.20
           max_obstacle_height: 0.75
@@ -404,7 +408,7 @@ global_costmap:
         # bar and the third after a 1.5 s stop, against 1 of 3 with no cloud
         # here at all.
         velodyne:
-          topic: /velodyne_points/points
+          topic: /velodyne_points/obstacles
           data_type: "PointCloud2"
           min_obstacle_height: 0.20
           max_obstacle_height: 0.75
@@ -675,7 +679,7 @@ collision_monitor:
     # the lowest beam meets 1.25 m ahead at up to 0.15 m as the body tilts.
     velodyne:
       type: "pointcloud"
-      topic: "velodyne_points/points"
+      topic: "velodyne_points/obstacles"
       min_height: 0.20
       max_height: 0.75
       enabled: True

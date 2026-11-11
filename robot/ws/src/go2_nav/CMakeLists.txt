@@ -36,6 +36,25 @@ target_link_libraries(robot_scan_filter
   ${sensor_msgs_TARGETS}
 )
 
+# The ground told from what stands on it in the Velodyne's cloud. Free of ROS,
+# so it is unit tested.
+add_library(go2_nav_ground_filter STATIC src/ground_filter.cpp)
+target_include_directories(go2_nav_ground_filter PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+# Ahead of pointcloud_to_laserscan on every robot, started by
+# launch/scan_converter.launch.py.
+add_executable(ground_filter src/ground_filter_node.cpp)
+target_link_libraries(ground_filter
+  go2_nav_ground_filter
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+)
+
 add_library(go2_nav_map_merge STATIC src/map_merge.cpp)
 target_include_directories(go2_nav_map_merge PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -84,7 +103,7 @@ target_link_libraries(go2_nav_escape
 )
 pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
 
-install(TARGETS map_merger robot_scan_filter
+install(TARGETS ground_filter map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 install(TARGETS go2_nav_escape
@@ -109,6 +128,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_map_merge test/test_map_merge.cpp)
   target_link_libraries(test_map_merge go2_nav_map_merge)
+
+  ament_add_gtest(test_ground_filter test/test_ground_filter.cpp)
+  target_link_libraries(test_ground_filter go2_nav_ground_filter)
 
   ament_add_gtest(test_scan_filter test/test_scan_filter.cpp)
   target_link_libraries(test_scan_filter go2_nav_scan_filter)
