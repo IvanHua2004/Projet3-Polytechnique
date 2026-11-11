@@ -13,7 +13,13 @@ from constants.http_status import (
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
-from constants.mission import DEFAULT_ALGORITHM_ID
+from constants.mission import (
+    DEFAULT_ALGORITHM_ID,
+    DEFAULT_MISSION_SORT,
+    DESCENDING_ORDER,
+    MISSION_SORT_ATTRIBUTES,
+    MISSION_SORT_ORDERS,
+)
 from constants.mission_status import MissionStatus
 from extensions import mission_logger, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
@@ -110,7 +116,16 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
+    sort = request.args.get("sort", DEFAULT_MISSION_SORT)
+    if sort not in MISSION_SORT_ATTRIBUTES:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+    order = request.args.get("order", DESCENDING_ORDER)
+    if order not in MISSION_SORT_ORDERS:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+                   total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])

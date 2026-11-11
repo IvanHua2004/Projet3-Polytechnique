@@ -94,11 +94,18 @@ the frontend receives.
 
 // GET missions?limit=10: most recent first, without their events. No limit: all
 // of them. 400 if limit is not a positive integer. total counts every mission.
-// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6 }], "total": 37 }
+// distance is the total its robots travelled, in metres, and duration its length in
+// seconds: both null until the mission is over. robots are those that accepted the start.
+// sort is date (default), duration, robots or distance, and order desc (default) or asc:
+// 400 for any other value. Missions without the sorted attribute come last. The limit
+// applies after the sort.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6,
+//                        "distance": 19.85, "duration": 125, "robots": ["go2_1", "go2_2"] }], "total": 37 }
 
 // GET missions/3/logs: 404 if there is no such mission
 // → 200 { "id": 3, "startedAt": "2026-10-30T18:02:11+00:00",
-//         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }] }
+//         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }],
+//         "distances": { "go2_1": 12.35, "go2_2": 7.5 }, "duration": 125, "robots": ["go2_1", "go2_2"] }
 
 // GET missions/3/map: the map the dashboard last received before the mission ended,
 // in the shape of map_update. 404 if there is no such mission, or it has no map:
@@ -159,7 +166,7 @@ entry below must be added there too.
 
 | Topic | Type | Notes | Status |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -186,8 +193,8 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
-| frontend → backend | HTTP | `GET /api/missions?limit=` | none → `{ missions, total }` | `api_routes.py` |
-| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions?limit=&sort=&order=` | none → `{ missions, total }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -228,6 +235,10 @@ or finished on its own, and recording ends once the last one has. `OFFLINE` does
 not count: the link can come back with the robot still exploring. When recording
 ends, the mission also keeps the last map the backend received on `/map`, as the
 same PNG it sends in `map_update`; the "Historique" page shows it next to the
-events. Dates are in UTC with their
-offset; the dashboard shows them in local time. `GET /api/missions` sorts by most
-recent only for now, not by any attribute as R.F.12 asks.
+events. It keeps as well the distance each robot travelled, in metres: the
+`mission_distance` of the `robot_state` message in which the robot left the
+mission, which the robot's state manager sums from its odometry while it is
+`EXPLORING` or `RETURNING` and resets at each start. Dates are in UTC with their
+offset; the dashboard shows them in local time. `GET /api/missions` sorts by date,
+duration, robots (how many, then their names) or distance. The platform R.F.12 asks
+for is not stored: every mission runs in simulation for now.

@@ -111,6 +111,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mission-robots {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.mission-duration,
+.mission-distance {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .chevron {
   align-self: center;
   width: 0.5em;
@@ -149,6 +161,21 @@
   border-radius: 8px;
   // Unexplored cells are transparent, as on the map page.
   background: var(--surface);
+}
+
+.mission-summary,
+.distance-list {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-summary:empty,
+.distance-list:empty {
+  display: none;
 }
 
 .event-log {

@@ -1,21 +1,26 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe, KeyValuePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
 import {
   BACKEND_UNREACHABLE_MESSAGE,
+  DISTANCE_FORMAT,
   EVENT_TIME_FORMAT,
   MISSION_DAY_FORMAT,
   MISSION_LIMIT_OPTIONS,
+  MISSION_SORT_OPTIONS,
   MISSION_TIME_FORMAT,
 } from '@app/constants/const/mission.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
+import { formatDuration } from '@app/utils/duration';
 
 @Component({
   selector: 'app-mission-history-page',
-  imports: [DatePipe, DashboardHeader, PageShell],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, DashboardHeader, PageShell],
   templateUrl: './mission-history-page.html',
   styleUrl: './mission-history-page.scss',
 })
@@ -23,18 +28,24 @@ export class MissionHistoryPage {
   private readonly missionHistory = inject(MissionHistoryService);
 
   protected readonly limitOptions = MISSION_LIMIT_OPTIONS;
+  protected readonly sortOptions = MISSION_SORT_OPTIONS;
+  protected readonly descending = SortOrder.Descending;
+  protected readonly formatDuration = formatDuration;
   protected readonly unreachableMessage = BACKEND_UNREACHABLE_MESSAGE;
   protected readonly dayFormat = MISSION_DAY_FORMAT;
   protected readonly timeFormat = MISSION_TIME_FORMAT;
   protected readonly eventTimeFormat = EVENT_TIME_FORMAT;
+  protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly statusForState = STATUS_FOR_STATE;
 
   protected readonly limit = signal(MISSION_LIMIT_OPTIONS[0].limit);
+  protected readonly sort = signal(MissionSort.Date);
+  protected readonly order = signal(SortOrder.Descending);
   protected readonly openedId = signal<number | undefined>(undefined);
 
   protected readonly missionList = rxResource({
-    params: () => ({ limit: this.limit() }),
-    stream: ({ params }) => this.missionHistory.list(params.limit),
+    params: () => ({ limit: this.limit(), sort: this.sort(), order: this.order() }),
+    stream: ({ params }) => this.missionHistory.list(params.limit, params.sort, params.order),
   });
 
   // Fetched each time a mission is opened, so a mission still running shows its latest events.
@@ -47,6 +58,15 @@ export class MissionHistoryPage {
     params: () => this.openedId(),
     stream: ({ params }) => this.missionHistory.map(params),
   });
+
+  protected sortBy(sort: MissionSort): void {
+    if (this.sort() === sort) {
+      this.order.update((order) => (order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending));
+      return;
+    }
+    this.sort.set(sort);
+    this.order.set(SortOrder.Descending);
+  }
 
   protected toggle(id: number): void {
     this.openedId.update((current) => (current === id ? undefined : id));

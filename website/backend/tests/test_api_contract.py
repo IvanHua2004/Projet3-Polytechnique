@@ -56,6 +56,25 @@ def test_list_missions_refuses_a_limit_that_is_not_a_positive_integer(client):
         assert response.status_code == BAD_REQUEST_CODE, limit
 
 
+def test_list_missions_sorts_by_the_attribute_and_order_asked(client):
+    for distance in (5.0, 1.0, 3.0):
+        extensions.mission_logger.start(["go2_1"])
+        extensions.mission_logger.log("go2_1", RobotState.IDLE, distance)
+
+    def ids(query):
+        return [mission["id"] for mission in client.get(f"/api/missions?{query}").get_json()["missions"]]
+
+    assert ids("sort=distance") == [1, 3, 2]
+    assert ids("sort=distance&order=asc") == [2, 3, 1]
+    assert ids("sort=distance&order=asc&limit=1") == [2]
+    assert ids("order=asc") == [1, 2, 3]
+
+
+def test_list_missions_refuses_an_unknown_sort_or_order(client):
+    assert client.get("/api/missions?sort=colour").status_code == BAD_REQUEST_CODE
+    assert client.get("/api/missions?order=sideways").status_code == BAD_REQUEST_CODE
+
+
 def test_mission_logs_of_an_unknown_mission_answers_404(client):
     assert client.get("/api/missions/999/logs").status_code == NOT_FOUND_CODE
 
@@ -350,6 +369,18 @@ def test_a_mission_map_is_the_map_the_dashboard_last_got_before_the_mission_ende
     response = client.get("/api/missions/1/map")
     assert response.status_code == 200, response.status_code
     assert response.get_json() == map_update(GRID)
+
+
+def test_a_mission_keeps_the_distance_its_robot_reports_when_it_ends(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    monkeypatch.setitem(extensions.robot_client._status, "go2_1", {"state": RobotState.IDLE, "battery": None})
+
+    client.post("/api/mission/start", json=ROBOTS)
+    for message in ({"state": 1, "mission_distance": 1.5}, {"state": 0, "mission_distance": 4.26}):
+        emit_state_update("go2_1", extensions.robot_client.record_state("go2_1", message))
+
+    assert client.get("/api/missions").get_json()["missions"][0]["distance"] == 4.26
+    assert client.get("/api/missions/1/logs").get_json()["distances"] == {"go2_1": 4.26}
 
 
 def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):

@@ -4,4 +4,7 @@ export interface MissionLog {
   id: number;
   startedAt: string;
   events: MissionEvent[];
+  distances: Record<string, number>;
+  duration: number | null;
+  robots: string[];
 }

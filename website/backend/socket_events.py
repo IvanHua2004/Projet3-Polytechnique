@@ -18,7 +18,7 @@ latest_map = None
 
 def emit_state_update(robot_id, state):
     logger.debug("State update from %s: %s", robot_id, state)
-    mission_logger.log(robot_id, state)
+    mission_logger.log(robot_id, state, robot_client.mission_distance(robot_id))
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
 
 

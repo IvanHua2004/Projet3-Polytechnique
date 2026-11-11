@@ -16,3 +16,6 @@ float32 battery_percent
 
 geometry_msgs/Pose pose
 bool has_pose
+
+# Distance travelled in metres since the last mission start
+float32 mission_distance

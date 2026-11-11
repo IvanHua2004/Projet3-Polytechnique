@@ -8,13 +8,29 @@ from datetime import UTC, datetime
 from tinydb import TinyDB
 from tinydb.operations import add
 
-from constants.mission import MISSION_DB_PATH, MISSIONS_TABLE, RECENT_EVENTS_KEPT
+from constants.mission import DEFAULT_MISSION_SORT, MISSION_DB_PATH, MISSIONS_TABLE, RECENT_EVENTS_KEPT
 from constants.robot_state import MISSION_END_STATES
 
 
 def _now():
     # With its offset, so the dashboard can show it in local time: the backend's container runs in UTC.
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _total(distances):
+    return None if not distances else round(sum(distances.values()), 2)
+
+
+def _robots(document):
+    return document.get("robots") or sorted({event["robot"] for event in document["events"]})
+
+
+_SORT_KEYS = {
+    "date": lambda document: document["started_at"],
+    "duration": lambda document: document.get("duration"),
+    "robots": lambda document: (len(_robots(document)), _robots(document)),
+    "distance": lambda document: _total(document.get("distances")),
+}
 
 
 class MissionLogger:
@@ -26,52 +42,70 @@ class MissionLogger:
         # Robots report their first states just before their answer to the start: start() copies them from here.
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
         self._latest_map = None
+        self._distances = {}
+        self._started = 0.0
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
     def start(self, robot_ids, since=None):
         """Open a mission, with the states those robots reported since `since` (time.monotonic())."""
         with self._lock:
-            self._current_id = self._missions.insert({"started_at": _now(), "events": []})
+            self._current_id = self._missions.insert(
+                {"started_at": _now(), "robots": sorted(robot_ids), "events": []})
+            self._started = time.monotonic()
             self._running_robots = set(robot_ids)
             self._latest_map = None
+            self._distances = {}
             if since is not None:
-                for arrived_at, entry in self._recent:
+                for arrived_at, entry, distance in self._recent:
                     if arrived_at >= since:
-                        self._record(entry)
+                        self._record(entry, distance)
 
-    def log(self, robot_id, event):
+    def log(self, robot_id, event, distance=None):
         with self._lock:
             entry = {"robot": robot_id, "event": event, "at": _now()}
-            self._recent.append((time.monotonic(), entry))
-            self._record(entry)
+            self._recent.append((time.monotonic(), entry, distance))
+            self._record(entry, distance)
 
     def update_map(self, latest_map):
         """Keep the last map the robots sent: a mission saves it when it ends."""
         with self._lock:
             self._latest_map = latest_map
 
-    def _record(self, entry):
+    def _record(self, entry, distance=None):
         if self._current_id is None or entry["robot"] not in self._running_robots:
             return
         self._missions.update(add("events", [entry]), doc_ids=[self._current_id])
         # A robot can end its mission on its own: the mission is over once the last one has.
         if entry["event"] in MISSION_END_STATES:
             self._running_robots.discard(entry["robot"])
+            if distance is not None:
+                self._distances[entry["robot"]] = round(distance, 2)
             if not self._running_robots:
+                closing = {"ended_at": _now(), "duration": round(time.monotonic() - self._started)}
                 if self._latest_map is not None:
-                    self._missions.update({"map": self._latest_map}, doc_ids=[self._current_id])
+                    closing["map"] = self._latest_map
+                if self._distances:
+                    closing["distances"] = self._distances
+                self._missions.update(closing, doc_ids=[self._current_id])
                 self._current_id = None
 
-    def missions(self, limit=None):
-        """Return the most recent missions first, without their events."""
+    def missions(self, limit=None, sort=DEFAULT_MISSION_SORT, descending=True):
+        """Return the missions sorted by one attribute, without their events. Missions without it come last."""
         with self._lock:
             documents = self._missions.all()
-        newest_first = sorted(documents, key=lambda document: document.doc_id, reverse=True)
+        key = _SORT_KEYS[sort]
+        known = [document for document in documents if key(document) is not None]
+        unknown = [document for document in documents if key(document) is None]
+        ordered = sorted(known, key=lambda document: (key(document), document.doc_id), reverse=descending)
+        ordered += sorted(unknown, key=lambda document: document.doc_id, reverse=True)
         return [{"id": document.doc_id,
                  "startedAt": document["started_at"],
-                 "eventCount": len(document["events"])}
-                for document in newest_first[:limit]]
+                 "eventCount": len(document["events"]),
+                 "distance": _total(document.get("distances")),
+                 "duration": document.get("duration"),
+                 "robots": _robots(document)}
+                for document in ordered[:limit]]
 
     def count(self):
         with self._lock:
@@ -83,7 +117,9 @@ class MissionLogger:
             document = self._missions.get(doc_id=mission_id)
         if document is None:
             return None
-        return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"]}
+        return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
+                "distances": document.get("distances", {}), "duration": document.get("duration"),
+                "robots": _robots(document)}
 
     def mission_map(self, mission_id):
         """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""

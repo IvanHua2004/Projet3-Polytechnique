@@ -15,6 +15,22 @@
         </button>
       }
     </div>
+    <div class="limit-filter" role="group" aria-label="Attribut de tri des missions">
+      <span class="limit-label">Trier par&nbsp;:</span>
+      @for (option of sortOptions; track option.sort) {
+        <button
+          class="limit-btn sort-btn"
+          [class.active]="sort() === option.sort"
+          [attr.aria-pressed]="sort() === option.sort"
+          (click)="sortBy(option.sort)"
+        >
+          {{ option.label }}
+          @if (sort() === option.sort) {
+            <span class="sort-arrow" aria-hidden="true">{{ order() === descending ? '↓' : '↑' }}</span>
+          }
+        </button>
+      }
+    </div>
     @if (missionList.hasValue() && missionList.value().total > 0) {
       <span class="mission-total">
         {{ missionList.value().missions.length }} sur {{ missionList.value().total }}
@@ -30,7 +46,14 @@
           <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
             <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
             <span class="mission-time">{{ mission.startedAt | date: timeFormat }}</span>
+            <span class="mission-robots">{{ mission.robots.join(', ') }}</span>
             <span class="mission-count">{{ mission.eventCount }} événement{{ mission.eventCount > 1 ? 's' : '' }}</span>
+            @if (mission.duration !== null) {
+              <span class="mission-duration">{{ formatDuration(mission.duration) }}</span>
+            }
+            @if (mission.distance !== null) {
+              <span class="mission-distance">{{ mission.distance | number: distanceFormat }} m</span>
+            }
             <span class="chevron" aria-hidden="true"></span>
           </button>
 
@@ -38,6 +61,23 @@
             <div class="mission-log">
               <div class="mission-events">
                 @if (openedLog.hasValue()) {
+                  <ul class="mission-summary">
+                    @let duration = openedLog.value().duration;
+                    @if (duration !== null) {
+                      <li><span class="event-robot">Durée</span> : {{ formatDuration(duration) }}</li>
+                    }
+                    @if (openedLog.value().robots.length > 0) {
+                      <li><span class="event-robot">Robots</span> : {{ openedLog.value().robots.join(', ') }}</li>
+                    }
+                  </ul>
+                  <ul class="distance-list">
+                    @for (distance of openedLog.value().distances | keyvalue; track distance.key) {
+                      <li>
+                        <span class="event-robot">{{ distance.key }}</span> :
+                        {{ distance.value | number: distanceFormat }} m parcourus
+                      </li>
+                    }
+                  </ul>
                   <ol class="event-log">
                     @for (event of openedLog.value().events; track $index) {
                       <li>
