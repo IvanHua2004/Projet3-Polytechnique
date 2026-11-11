@@ -6,6 +6,7 @@ export enum RoutePath {
   RobotStats = 'robot-stats',
   Missions = 'missions',
   History = 'historique',
+  Analysis = 'analyses',
   Cartes = 'cartes',
 }
 
@@ -21,6 +22,12 @@ export const NAV_TABS: NavTab[] = [
     icon: TabIcon.History,
     description: 'Consultez les missions passées et les événements de vos robots',
     route: `/${RoutePath.History}`,
+  },
+  {
+    label: 'Analyses',
+    icon: TabIcon.Chart,
+    description: 'Comparez les missions terminées : vitesse d\'exploration et autonomie',
+    route: `/${RoutePath.Analysis}`,
   },
   {
     label: 'Missions',

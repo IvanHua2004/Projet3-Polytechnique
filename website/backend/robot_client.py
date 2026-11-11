@@ -150,8 +150,13 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None):
+    def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None):
         def on_message(robot_id, message):
+            # Before the state: the message that ends a mission still counts in it.
+            if on_telemetry is not None:
+                position = message["pose"]["position"] if message.get("has_pose") else None
+                on_telemetry(robot_id, message.get("battery_percent"),
+                             None if position is None else (position["x"], position["y"]))
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)

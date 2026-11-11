@@ -82,7 +82,7 @@ the frontend receives.
 | GET | `/api/missions/:id` | Mission detail |
 | GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
-| GET | `/api/missions/analysis` | Aggregated analysis across missions (R.F.16, shape TBD) |
+| GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |
 
 ```jsonc
 // POST save
@@ -105,6 +105,13 @@ the frontend receives.
 // still running, or over before the robots sent one.
 // → 200 { "image": "data:image/png;base64,...", "width": 244, "height": 205,
 //         "resolution": 0.05, "origin": { "x": -6.1, "y": -5.1 } }
+
+// GET missions/analysis: the completed missions only, oldest first. exploredAreaM2 is
+// null without a saved map; distanceM and batteryUsed are null, and batteryCurve empty,
+// for a mission recorded before the battery and the distance were.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "durationSec": 760.0,
+//         "robots": ["go2_1", "go2_2"], "exploredAreaM2": 118.48, "distanceM": 328.76,
+//         "batteryUsed": 15.3, "batteryCurve": [{ "distance": 0.0, "battery": 98.0 }] }] }
 ```
 
 ### Obstacles (R.F.18, simulation)
@@ -262,3 +269,25 @@ same PNG it sends in `map_update`; the "Historique" page shows it next to the
 events. Dates are in UTC with their
 offset; the dashboard shows them in local time. `GET /api/missions` sorts by most
 recent only for now, not by any attribute as R.F.12 asks.
+
+While a robot is in a mission, the backend also saves its battery and the distance
+it has covered since the start, every 5 s and once more when it leaves the mission.
+The distance is summed from the positions of `robot_state`; moves under 5 cm are
+ignored, as a robot standing still reports a pose that jitters.
+
+### Comparative analyses (R.F.16)
+
+The "Analyses" page compares the completed missions of that database: those whose
+robots have all reported `IDLE` or `ERROR`. It asks for at least five and shows the
+eight most recent, with their figures in a table under two charts:
+
+- **Vitesse d'exploration par mission** (columns, m²/min): the area of the cells
+  known in the map saved at the end of the mission, free or occupied, divided by the
+  time from its start to its last event. It shows how fast the fleet maps the
+  environment, and which missions were slowed down, by obstacles or a lost link for
+  instance.
+- **Batterie selon la distance parcourue** (one line per mission): the mean battery
+  of the robots of the mission against the distance they have covered together. The
+  slope is the energy a metre costs: a line that falls faster is a mission that used
+  more battery for the same distance. The table gives it as "Autonomie", the metres
+  covered per percent of battery.

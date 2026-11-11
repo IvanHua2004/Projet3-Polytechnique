@@ -183,3 +183,71 @@ def test_a_saved_map_survives_a_backend_restart(logger, db_path):
     logger.log("go2_1", RobotState.IDLE)
 
     assert MissionLogger(db_path).mission_map(1) == MAP
+
+
+def _telemetry(logger, mission_id=1):
+    return [(sample["robot"], sample["battery"], sample["distance"])
+            for sample in logger.documents()[mission_id - 1]["telemetry"]]
+
+
+def test_a_robot_is_sampled_when_first_tracked_and_when_it_ends_with_the_distance_it_covered(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (3.0, 4.0))
+    logger.track("go2_1", 98.0, (3.0, 5.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger) == [("go2_1", 100.0, 0.0), ("go2_1", 98.0, 6.0)]
+
+
+def test_a_robot_is_sampled_again_once_the_period_has_passed(logger, monkeypatch):
+    monkeypatch.setattr("mission_logger.TELEMETRY_PERIOD_SEC", 0.0)
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (1.0, 0.0))
+
+    assert _telemetry(logger) == [("go2_1", 100.0, 0.0), ("go2_1", 99.0, 1.0)]
+
+
+def test_the_jitter_of_a_robot_standing_still_is_not_counted_as_distance(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    for _ in range(10):
+        logger.track("go2_1", 100.0, (0.01, 0.0))
+        logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger)[-1] == ("go2_1", 100.0, 0.0)
+
+
+def test_a_robot_without_a_pose_keeps_its_distance(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, None)
+    logger.track("go2_1", 98.0, (2.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger)[-1] == ("go2_1", 98.0, 2.0)
+
+
+def test_tracking_outside_a_mission_or_of_another_robot_stores_nothing(logger):
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.start(["go2_1"])
+    logger.track("go2_2", 100.0, (0.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+    logger.track("go2_1", 90.0, (5.0, 0.0))
+
+    assert _telemetry(logger) == []
+
+
+def test_a_new_mission_counts_its_distance_from_zero(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (5.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+    logger.start(["go2_1"])
+    logger.track("go2_1", 99.0, (5.0, 0.0))
+    logger.track("go2_1", 98.0, (5.0, 1.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger, 2) == [("go2_1", 99.0, 0.0), ("go2_1", 98.0, 1.0)]

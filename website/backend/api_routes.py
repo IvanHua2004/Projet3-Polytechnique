@@ -27,6 +27,7 @@ from constants.obstacle import (
     SIZE_RANGE_M,
 )
 from extensions import mission_logger, obstacles, robot_client
+from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_obstacles_update
 
@@ -127,7 +128,7 @@ def list_missions():
 
 @api.route("/api/missions/analysis", methods=["GET"])
 def missions_analysis():
-    return _not_implemented()
+    return jsonify(missions=analyse(mission_logger.documents()))
 
 
 @api.route("/api/missions/<mission_id>", methods=["GET"])

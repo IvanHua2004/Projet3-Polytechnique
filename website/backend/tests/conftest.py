@@ -20,6 +20,7 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_missions", TinyDB(storage=MemoryStorage).table(MISSIONS_TABLE))
     monkeypatch.setattr(extensions.mission_logger, "_current_id", None)
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
+    monkeypatch.setattr(extensions.mission_logger, "_odometers", {})
 
 
 @pytest.fixture

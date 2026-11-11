@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, of, throwError } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { MissionAnalysisList } from '@app/constants/interfaces/mission-analysis-list.interface';
 import { MissionList } from '@app/constants/interfaces/mission-list.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
 import { environment } from '@environments/environment';
@@ -15,6 +16,11 @@ export class MissionHistoryService {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
       params: limit === null ? {} : { limit },
     });
+  }
+
+  // The completed missions only, oldest first.
+  analysis(): Observable<MissionAnalysisList> {
+    return this.http.get<MissionAnalysisList>(`${environment.apiUrl}${ApiEndpoint.MissionAnalysis}`);
   }
 
   logs(id: number): Observable<MissionLog> {
