@@ -34,14 +34,22 @@ ament_target_dependencies(frontier_explorer
 
 # Frontier Explorer ROS 2 node
 add_executable(frontier_explorer_node
-        src/frontier_explorer_node.cpp
+        src/frontier_explorer_node_main.cpp
 )
 
 target_link_libraries(frontier_explorer_node
+        frontier_explorer_node_lib
+)
+
+add_library(frontier_explorer_node_lib
+        src/frontier_explorer_node.cpp
+)
+
+target_link_libraries(frontier_explorer_node_lib
         frontier_explorer
 )
 
-ament_target_dependencies(frontier_explorer_node
+ament_target_dependencies(frontier_explorer_node_lib
         rclcpp
         rclcpp_action
         nav_msgs
@@ -65,6 +73,7 @@ install(
 
 install(
         TARGETS frontier_explorer
+        frontier_explorer_node_lib
         frontier_explorer_node
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
@@ -100,11 +109,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_frontier_explorer_node
           test/test_frontier_explorer_node.cpp
-          src/frontier_explorer_node.cpp
   )
-  target_compile_definitions(test_frontier_explorer_node PRIVATE FRONTIER_EXPLORER_NODE_NO_MAIN)
   target_link_libraries(test_frontier_explorer_node
-          frontier_explorer
+          frontier_explorer_node_lib
   )
   ament_target_dependencies(test_frontier_explorer_node
           rclcpp

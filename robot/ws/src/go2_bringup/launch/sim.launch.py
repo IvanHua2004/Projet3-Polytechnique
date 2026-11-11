@@ -32,10 +32,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "gui", default_value="true",
             description="Open the Gazebo window. Set false to run the physics "
-                        "server on its own, for CI or a machine with no display. "
-                        "With no display reachable the Gazebo GUI aborts and "
-                        "takes the server down with it, so set this rather than "
-                        "unsetting DISPLAY.",
+                        "server on its own, for CI or a machine with no display, "
+                        "rather than unsetting DISPLAY.",
         ),
         DeclareLaunchArgument(
             "world", default_value=default_world,
@@ -75,6 +73,14 @@ def generate_launch_description():
             description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
         DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",

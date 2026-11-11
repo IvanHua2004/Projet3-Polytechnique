@@ -119,13 +119,26 @@ robot:image:
   before_script:
     - docker info
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - |
+      push_with_retry() {
+        image="$1"
+        for attempt in 1 2 3; do
+          if docker push "$image"; then
+            return 0
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            sleep $((attempt * 5))
+          fi
+        done
+        return 1
+      }
   script:
     - docker build --pull --tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" robot
-    - docker push "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA"
     - |
       if [ -n "$CI_COMMIT_TAG" ]; then
         docker tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
-        docker push "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
+        push_with_retry "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
       fi
 
 website:images:
@@ -146,15 +159,28 @@ website:images:
   before_script:
     - docker info
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - |
+      push_with_retry() {
+        image="$1"
+        for attempt in 1 2 3; do
+          if docker push "$image"; then
+            return 0
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            sleep $((attempt * 5))
+          fi
+        done
+        return 1
+      }
   script:
     - docker build --pull --tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" website/frontend
     - docker build --pull --tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" website/backend
-    - docker push "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
-    - docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
     - |
       if [ -n "$CI_COMMIT_TAG" ]; then
         docker tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
         docker tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
-        docker push "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
-        docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+        push_with_retry "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
+        push_with_retry "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
       fi

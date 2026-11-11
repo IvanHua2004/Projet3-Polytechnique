@@ -4,6 +4,36 @@
   min-height: 100dvh;
 }
 
+.edit-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.edit-toggle {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--cyan);
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--cyan-dim);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.edit-toggle.active {
+  color: var(--bg);
+  background: var(--cyan);
+}
+
+.edit-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .map-layout {
   display: flex;
   align-items: flex-start;
@@ -27,6 +57,12 @@
 .map-frame {
   position: relative;
   max-height: 100%;
+}
+
+.map-frame.editing {
+  cursor: crosshair;
+  outline: 2px dashed var(--cyan-dim);
+  outline-offset: 2px;
 }
 
 .map-image {
@@ -81,26 +117,27 @@
   border: 1px solid rgba(34, 211, 238, 0.6);
 }
 
+.legend-swatch.placed {
+  background: #e6661a;
+  outline: 1px solid #ffffff;
+}
+
 .marker {
   position: absolute;
   transform: translate(-50%, -50%);
 }
 
-.marker.obstacle {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 50%;
-  background: var(--red);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
+.placed-obstacle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 6px;
+  min-height: 6px;
+  outline: 1px solid #ffffff;
+  border-radius: 2px;
 }
 
-.marker.obstacle .marker-label {
-  font-size: 0.58rem;
-  font-weight: 700;
-  color: #2a0a0a;
+.placed-obstacle.cylinder {
+  border-radius: 50%;
 }
 
 .robot-marker {
@@ -154,8 +191,15 @@
   color: var(--text-muted);
 }
 
-.legend {
+.side {
   flex-shrink: 0;
+  width: 15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.panel {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -164,6 +208,21 @@
   border-radius: 10px;
   background: var(--bg);
   font-size: 0.78rem;
+}
+
+.legend {
+  gap: 0.75rem;
+}
+
+.legend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.legend-section + .legend-section {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
 }
 
 .legend-title {
@@ -197,16 +256,24 @@
     flex: none;
   }
 
+  .side {
+    width: auto;
+  }
+
   .legend {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.9rem;
     padding: 0.5rem 0.75rem;
     font-size: 0.7rem;
   }
 
+  .legend-section {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+  }
+
   .legend-title {
+    flex-basis: 100%;
     margin-bottom: 0;
   }
 
@@ -218,14 +285,6 @@
     font-size: 0.62rem;
   }
 
-  .marker.obstacle {
-    width: 2.25rem;
-    height: 2.25rem;
-  }
-
-  .marker.obstacle .marker-label {
-    font-size: 0.5rem;
-  }
 }
 
 /* Touch screens: give the robot markers a finger-sized hit area. */

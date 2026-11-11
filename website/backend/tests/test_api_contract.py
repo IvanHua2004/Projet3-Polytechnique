@@ -163,7 +163,7 @@ def test_list_robots_returns_every_configured_robot_offline_until_it_reports(cli
 
     assert response.status_code == 200, response.status_code
     assert response.get_json() == {
-        "robots": [{"id": robot_id, "state": "OFFLINE", "battery": None}
+        "robots": [{"id": robot_id, "state": "OFFLINE", "battery": None, "distanceToHome": None}
                    for robot_id in extensions.robot_client.robot_ids]}
 
 

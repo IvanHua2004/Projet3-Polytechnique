@@ -5,3 +5,4 @@ class SocketEvent(StrEnum):
     MAP_UPDATE = "map_update"
     ROBOT_POSITIONS = "robot_positions"
     BATTERY_UPDATE = "battery_update"
+    OBSTACLES_UPDATE = "obstacles_update"

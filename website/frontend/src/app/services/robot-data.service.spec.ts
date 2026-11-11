@@ -77,6 +77,19 @@ describe('RobotDataService', () => {
     expect(service.getById('go2_1')?.status).toBe(RobotStatus.Identifying);
   });
 
+  it('should report a RETURNING robot as returning and keep the mission active', () => {
+    answerRobots([{ id: 'go2_1', state: ContractState.Returning, battery: null }]);
+
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Returning);
+    expect(service.missionInProgress()).toBe(true);
+  });
+
+  it('should expose the robot distance to home', () => {
+    answerRobots([{ id: 'go2_1', state: ContractState.Idle, battery: null, distanceToHome: 0.75 }]);
+
+    expect(service.getById('go2_1')?.distanceToHome).toBe(0.75);
+  });
+
   it('should let no robot be selected while a mission is starting or running', () => {
     answerRobots([
       { id: 'go2_1', state: ContractState.Idle, battery: null },
@@ -132,6 +145,6 @@ describe('RobotDataService', () => {
   it('should report an ERROR robot as in error', () => {
     answerRobots([{ id: 'go2_1', state: ContractState.Error, battery: null }]);
 
-    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Error);
+    expect(service.getById('go2_1')?.status).toBe(RobotStatus.Maintenance);
   });
 });

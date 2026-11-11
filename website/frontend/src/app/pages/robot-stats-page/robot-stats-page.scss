@@ -49,13 +49,15 @@
   }
 }
 
-.robot-card.status-not-ready { border-color: rgba(245, 158, 11, 0.45); }
+.robot-card.status-not-ready { border-color: rgba(250, 204, 21, 0.45); }
 .robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
-.robot-card.status-starting,
+.robot-card.status-starting { border-color: rgba(167, 139, 250, 0.45); }
 .robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
+.robot-card.status-returning { border-color: rgb(136, 0, 255); }
+.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
 .robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
-.robot-card.status-identifying { border-color: rgba(34, 211, 238, 0.6); }
-.robot-card.status-error { border-color: rgba(239, 68, 68, 0.45); }
+.robot-card.status-identifying { border-color: rgba(244, 114, 182, 0.6); }
+.robot-card.status-error { border-color: rgba(249, 115, 22, 0.45); }
 
 .card-top {
   display: flex;
@@ -116,13 +118,15 @@
   flex-shrink: 0;
 }
 
-.status-not-ready .dot { background: var(--amber); }
+.status-not-ready .dot { background: var(--yellow); }
 .status-online .dot { background: var(--green); }
-.status-starting .dot { background: var(--blue); }
+.status-starting .dot { background: var(--violet); }
 .status-mission .dot { background: var(--blue); }
+.status-returning .dot { background: var(--blue); }
+.status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
-.status-identifying .dot { background: var(--cyan); }
-.status-error .dot { background: var(--red); }
+.status-identifying .dot { background: var(--pink); }
+.status-error .dot { background: var(--orange); }
 
 .robot-status {
   margin: 0;
@@ -149,8 +153,10 @@
 }
 
 .status-online .battery-value { color: var(--green); }
-.status-starting .battery-value { color: var(--blue); }
+.status-starting .battery-value { color: var(--violet); }
 .status-mission .battery-value { color: var(--blue); }
+.status-returning .battery-value { color: var(--blue); }
+.status-maintenance .battery-value { color: var(--amber); }
 
 .battery-bar {
   height: 0.5rem;
@@ -166,10 +172,12 @@
 
 .status-not-ready .battery-fill { background: var(--text-muted); }
 .status-online .battery-fill { background: var(--green); }
-.status-starting .battery-fill { background: var(--blue); }
+.status-starting .battery-fill { background: var(--violet); }
 .status-mission .battery-fill { background: var(--blue); }
+.status-returning .battery-fill { background: var(--blue); }
+.status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }
-.status-identifying .battery-fill { background: var(--cyan); }
+.status-identifying .battery-fill { background: var(--pink); }
 .status-error .battery-fill { background: var(--text-muted); }
 
 .mission-line {
@@ -268,8 +276,15 @@
   transition: background 0.2s ease, opacity 0.2s ease;
 }
 
-.rth-mission-btn:hover {
+.rth-mission-btn:hover:not(:disabled) {
   background: rgba(245, 158, 11, 0.12);
+}
+
+.rth-mission-btn:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .card-buttons {

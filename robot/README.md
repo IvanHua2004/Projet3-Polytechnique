@@ -47,12 +47,6 @@ lives in the container.
 
 ## First time setup
 
-Run this once per host reboot so the container can open windows on your display:
-
-```bash
-xhost +local:
-```
-
 Generate your `.env`. This records your user id, and your GPU group ids if you
 have a GPU, so the container writes files you own and can actually use your
 graphics card:
@@ -67,11 +61,13 @@ cd robot
   else
     printf 'COMPOSE_FILE=docker-compose.yml\n'
   fi; } > .env
+ln -sf robot/.env ../.env
 ```
 
-Docker Compose reads `.env` automatically, so this is a one-off, and it is why
-none of the commands in this file need `-f` flags. Do not skip it. Three things
-depend on it:
+The link gives the whole system, started from the repository root, the same
+settings. Docker Compose reads `.env` automatically, so this is a one-off, and
+it is why none of the commands in this file need `-f` flags. Do not skip it.
+Three things depend on it:
 
 - `UID` and `GID`. Bash does not set `GID` at all and makes `UID` readonly, so
   passing them on the command line does not work. Without them the container
@@ -114,6 +110,43 @@ source install/setup.bash
 
 That `source` is needed only this once, because the workspace did not exist when
 the shell opened. Every shell you open from now on sources it for you.
+
+Windows open from the container without `xhost`: it reads your session's X
+cookie, named by `XAUTHORITY`.
+
+## The whole system in one command
+
+From the repository root, not `robot/`:
+
+```bash
+docker compose up
+```
+
+That starts the ground station on <http://localhost:8080>, its backend, and
+this container, which builds the workspace and then launches the two-robot
+exploration with rosbridge. Neither the website nor the robots need any network
+setting. The first run builds the images and the workspace, and takes a while.
+
+Launch arguments go through `LAUNCH_ARGS`. The website lists the robots named in
+`ROBOT_IDS`, so change both together:
+
+```bash
+LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
+LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d   # no Gazebo or RViz window
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LAUNCH_ARGS` | *empty*: two robots, a new random world, the Gazebo window and RViz | Any `exploration.launch.py` argument, listed under [Running](#running) |
+| `ROBOT_IDS` | `go2_1,go2_2` | Robots the website lists |
+
+The website's images are rebuilt at each `up`, so its code and dependencies
+always match the checkout. `docker compose logs -f robot` follows the launch.
+
+It is the same `go2_robot` container as the one below, launching instead of
+idling, so only one of the two runs at a time: `docker compose down` in one
+directory before `docker compose up` in the other. While the system runs,
+`docker compose exec robot bash` from the root opens a shell in it.
 
 ## Every day use
 
@@ -162,8 +195,8 @@ rviz2                # RViz opens
 gz sim --versions    # reports 8.x
 ```
 
-If a window hangs on "not responding", re-run `xhost +local:` on the host, not
-in the container.
+If windows stop opening after you log out and back in, run `docker compose up -d`
+on the host: it recreates the container with the new session's X cookie.
 
 ### Shutting down
 
@@ -178,6 +211,21 @@ Either one kills every process inside the container, including the Gazebo
 instances that ignore Ctrl-C, which is why this is the reliable way to stop.
 Ctrl-C in your terminals first is optional. Use `docker compose restart robot`
 instead when you want a clean slate but intend to keep working.
+
+To restart only the simulation, keeping the container and your open terminals:
+
+```bash
+docker compose run --rm reset
+```
+
+It kills every launch and node in the robot container (SIGTERM, then SIGKILL
+for anything that ignores it, Gazebo included). It works from `robot/` and from
+the repo root:
+
+- In the full system (`docker compose up -d` at the root), it relaunches the
+  exploration on its own. Follow it with `docker compose logs -f robot`.
+- In the dev container, your shells stay at a prompt; relaunch by hand in
+  terminal 1.
 
 Nothing is lost either way. Your source, and `build`, `install` and `log`, live
 on the host and are only bind-mounted in.
@@ -221,11 +269,12 @@ pgrep -c -f "gz sim"        # expect 1 while running, 0 when stopped
 pgrep -af "ros2 launch"     # expect one line, not several
 ```
 
-The reliable fix is to restart the container, which clears every stray process
-at once:
+The reliable fix is to clear every stray process at once, either without
+restarting the container or by restarting it:
 
 ```bash
-docker compose restart robot
+docker compose run --rm reset     # keeps the container and your shells
+docker compose restart robot      # full restart
 ```
 
 Your shells stay usable, but anything they were running is gone, so relaunch in
@@ -270,6 +319,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 |---|---|---|
 | `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
 | `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
+| `nav_stagger_sec` | `15` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
 
 `sim.launch.py` also takes:
 
@@ -281,13 +331,29 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `disable_d455` | `true` | Leave out the RealSense depth camera |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
+| `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
+| `lock_battery_percent` | `false` | Keep the battery fixed at `initial_battery_percent` |
+
+To test the low-battery return-home threshold without waiting for the battery
+model to drain, start the simulation at or below the default 30% threshold:
+
+```bash
+ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
+```
+
+To keep the value fixed for the entire run, add
+`lock_battery_percent:=true`.
+
+The same argument is available on `slam.launch.py`, `nav.launch.py`,
+`exploration.launch.py`, and `multi_robot.launch.py`. Values outside 0--100 are
+clamped by the state manager.
 
 `ros2 launch go2_bringup <file> --show-args` lists the rest.
 
-Use `gui:=false` to run without a display, for CI or over plain SSH. Do not
-unset `DISPLAY` instead: with no display reachable, the Gazebo window aborts and
-takes the physics server down with it. With no X display at all, also pass
-`headless_rendering:=true`, or the Velodyne publishes nothing.
+Use `gui:=false` to run without a display, for CI or over plain SSH. With no X
+display at all, also pass `headless_rendering:=true`, or the Velodyne publishes
+nothing. The Gazebo window runs in its own process: if it crashes, as it can
+when a model is removed, it reopens within seconds and the simulation runs on.
 
 `arena.sdf` (in `go2_sim_world/worlds/`) is a bounded 12 m by 10 m room with
 three interior walls and four free-standing obstacles. The vendored
@@ -376,6 +442,17 @@ $R "{}"                                    # every obstacle the bridge added
 
 The reply gives `success`, a `message` with the reason when refused, the
 `name`, and the `x`, `y` where it went.
+
+From the Gazebo window, drag `obstacle_box` or `obstacle_cylinder` from the
+Resource Spawner panel, on the right, into the scene. The panel opens on Gazebo
+Fuel's online models, which the bridge does not follow: click the
+`go2_sim_world/models` path, first under Local resources, to list ours. Both are the default
+`/spawn_obstacle` obstacle, static and orange. Move one with the translate tool
+(T) or turn it with the rotate tool (R); delete it with right-click, Remove, or
+`$R "{name: obstacle_box}"`. Gazebo names repeats `obstacle_box_0`, `_1` and so
+on. The bridge follows them in Gazebo's poses within half a second: its
+placement rules keep off them, and `$R "{}"` removes them too. The Shapes
+toolbar's box, sphere and cylinder are not followed, and a robot can push them.
 
 ### `map_world` vs frontier exploration
 
@@ -547,4 +624,3 @@ is relative for exactly that reason.
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier
 explorer works that way, and `node_controller` cancels its goals on stop.
-

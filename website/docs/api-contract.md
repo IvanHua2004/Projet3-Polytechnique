@@ -114,6 +114,32 @@ the frontend receives.
 //         "resolution": 0.05, "origin": { "x": -6.1, "y": -5.1 } }
 ```
 
+### Obstacles (R.F.18, simulation)
+
+The map page's edit mode drops obstacles into the simulated world: the backend
+forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
+`/remove_obstacle`), whose placement rules may refuse a spot unless `force`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/obstacles` | The obstacles the dashboard added → `{ obstacles: [obstacle, …] }` |
+| POST | `/api/obstacles` | Drop one at a world point → 200 `{ obstacle, message }`, 400 bad request, 409 refused with the reason, 503 robot unreachable |
+| DELETE | `/api/obstacles/:name` | Remove one → 200, 409 unknown to the bridge, 503 |
+| DELETE | `/api/obstacles` | Remove every obstacle the bridge added, dashboard's and Gazebo window's |
+
+```jsonc
+// POST /api/obstacles. Metres, in the map's frame; only x and y are required.
+{ "shape": "box",          // "box" | "cylinder"
+  "color": "#e6661a",      // #rrggbb
+  "size": 0.5,             // side or diameter, 0.2 to 2
+  "height": 1.0,           // 0.3 to 2: below 0.30 m the lidar misses it
+  "x": 2.0, "y": -1.5,
+  "force": false }         // skip the placement rules, never onto a robot
+// → 200 { "obstacle": { "name": "obstacle_1", "shape": "box", "color": "#e6661a",
+//                       "size": 0.5, "height": 1.0, "x": 2.0, "y": -1.5 },
+//         "message": "spawned obstacle_1 at (2.00, -1.50)" }
+```
+
 ### Config
 
 | Method | Path | Description |
@@ -132,7 +158,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `state_update` | `{ id, state }` | On every state change |
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
-| `obstacle_added` | `{ position }` | Only if implementing R.F.18 |
+| `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -161,6 +187,8 @@ entry below must be added there too.
 | `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
 | `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
 | `/{robot_id}/set_battery_threshold` | — `{ value }` | R.F.7 | To define |
+| `/spawn_obstacle` | `go2_msgs/srv/SpawnObstacle` `{ at_position, x, y, shape, color, size, height, force }` → also `{ name, x, y }` | R.F.18, `obstacle_bridge` | Implemented (sim) |
+| `/remove_obstacle` | `go2_msgs/srv/RemoveObstacle` `{ name }`, empty for all | R.F.18 | Implemented (sim) |
 
 **Topics (robot → backend)**
 
@@ -196,6 +224,9 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `GET /api/missions?limit=&sort=&order=` | none → `{ missions, total }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET`, `POST`, `DELETE /api/obstacles` | see Obstacles above | `api_routes.py` |
+| backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
+| backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |

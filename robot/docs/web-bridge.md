@@ -33,19 +33,17 @@ Every command gets an answer. The backend turns it into the HTTP status the
 dashboard sees: 200 when the robot accepted, 409 with the reason when it
 refused, 503 when rosbridge could not be reached.
 
-It comes up with the simulation, rosbridge included. The exploration needs a
-map and Nav2 as well, so start the launch file that brings up both:
+`docker compose up` at the repository root starts all of it: the website, and
+the simulation through `exploration.launch.py`, which brings up the map, Nav2
+and rosbridge. The website lists `go2_1` and `go2_2` by default. For one robot,
+change both together:
 
 ```bash
-ros2 launch go2_bringup exploration.launch.py num_robots:=2
+LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
 ```
 
-The website lists `go2_1` and `go2_2` by default. For another count, set its
-IDs to match the launch when starting it:
-
-```bash
-cd website && ROBOT_IDS=go2_1,go2_2,go2_3 docker compose up -d
-```
+To run the halves yourself, launch `exploration.launch.py` in the robot
+container and run `docker compose up -d` in `website/`.
 
 Then open <http://localhost:8080>, pick the robots, and press "Lancer la
 mission". The Go2 card turns "En mission" and the robot explores the arena while
@@ -95,7 +93,7 @@ comma separated).
 | Call | Answer |
 |---|---|
 | start, all fine | `success: true`, "Mission 'frontier_exploration' started", once launched |
-| start, robot never ready (60 s) | `success: false`, saying what to check |
+| start, robot not ready | `success: false`, "The robot is not ready: its Nav2 is not active yet" |
 | start, then stop before it launched | `success: false`, "Mission cancelled before the robot was ready" |
 | start, unknown algorithm | `success: false`, with the ids it knows |
 | start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
@@ -105,21 +103,14 @@ comma separated).
 | identify, robot idle | `success: true`, "Identifying", at once |
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
-| identify, joint controller not active yet (just after launch) | `success: false`, "The robot is not ready yet" |
 
-Until `joint_group_effort_controller` is active, `robot_state` says `NOT_READY`
-instead of `IDLE`: the robot is there but its legs are not driven. The
-dashboard shows it as "Pas prêt" and keeps it unselectable, so neither button
-can be pressed too early.
-
-`start_mission` answers only once the mission is launched. The robot's legs
-have no controller until `joint_group_effort_controller` is spawned, and a gait
-nothing executes throws the robot over once it catches up. So a mission is held
-until that controller is active and, for an algorithm that uses Nav2, until
-Nav2's `navigate_to_pose` server is up. While it waits, `robot_state` says
-`STARTING`. After `ready_timeout` (60 s) it gives up, answers with the reason
-and goes back to `IDLE`. rosbridge's `default_call_service_timeout` is raised
-to 70 s in `sim.launch.py` so the call survives that wait.
+When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
+`NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
+(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
+"Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
+refuse it. A robot stuck there had its Nav2 abort its own bringup, which
+leaves the servers up but inactive: relaunch, as in
+[troubleshooting.md](troubleshooting.md).
 
 ## Identify (R.F.1)
 

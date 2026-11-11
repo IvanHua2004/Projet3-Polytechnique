@@ -6,6 +6,14 @@
 #include <string>
 #include <vector>
 
+#include <sdf/Box.hh>
+#include <sdf/Collision.hh>
+#include <sdf/Cylinder.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Link.hh>
+#include <sdf/Model.hh>
+#include <sdf/Root.hh>
+
 #include "go2_sim_tools/obstacle_request.hpp"
 #include "go2_sim_tools/world_geometry.hpp"
 
@@ -223,4 +231,85 @@ TEST(Place, even_forced_it_never_lands_on_a_robot)
   EXPECT_NE(refused.reason.find("on a robot"), std::string::npos) << refused.reason;
   request.x = -1.0;   // 0.5 m from its centre to the box's face
   EXPECT_TRUE(place(request, walking_east()).shape);
+}
+
+TEST(PanelObstacle, the_two_models_and_their_renamed_repeats)
+{
+  const auto box = bridge::panel_obstacle("obstacle_box", 1.0, 2.0, 0.3);
+  ASSERT_TRUE(box);
+  EXPECT_EQ(box->kind, Shape::Kind::BOX);
+  EXPECT_DOUBLE_EQ(box->size_x, bridge::DEFAULT_SIZE);
+  EXPECT_DOUBLE_EQ(box->x, 1.0);
+  EXPECT_DOUBLE_EQ(box->yaw, 0.3);
+  EXPECT_TRUE(bridge::panel_obstacle("obstacle_box_12", 0.0, 0.0, 0.0));
+  const auto cylinder = bridge::panel_obstacle("obstacle_cylinder_0", 1.0, 2.0, 0.0);
+  ASSERT_TRUE(cylinder);
+  EXPECT_EQ(cylinder->kind, Shape::Kind::CYLINDER);
+  EXPECT_DOUBLE_EQ(cylinder->radius, bridge::DEFAULT_SIZE / 2);
+}
+
+// Gazebo's poses cover every entity: the bridge's own obstacles, the robots'
+// links and the world's models are not the panel's.
+TEST(PanelObstacle, nothing_else_is_taken_for_one)
+{
+  for (const char * name :
+    {"obstacle_3", "obstacle_box_", "obstacle_box_a", "obstacle_boxes", "link", "go2_1",
+      "wall_north", ""})
+  {
+    EXPECT_FALSE(bridge::panel_obstacle(name, 0.0, 0.0, 0.0)) << name;
+  }
+}
+
+TEST(Registry, removes_the_panels_obstacles_too)
+{
+  bridge::Registry registry;
+  registry.add(Shape::box("obstacle_1", 0.0, 0.0, 0.5, 0.5, 0.0));
+  const std::vector<Shape> panel = {*bridge::panel_obstacle("obstacle_box", 2.0, 0.0, 0.0)};
+  EXPECT_EQ(
+    registry.to_remove("", panel).first,
+    (std::vector<std::string>{"obstacle_1", "obstacle_box"}));
+  EXPECT_EQ(
+    registry.to_remove("obstacle_box", panel).first, (std::vector<std::string>{"obstacle_box"}));
+  EXPECT_FALSE(registry.to_remove("obstacle_box_0", panel).second.empty());
+}
+
+TEST(Place, keeps_off_an_obstacle_dropped_from_the_panel)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.x = 2.5;
+  const std::vector<Shape> panel = {*bridge::panel_obstacle("obstacle_box", 2.0, 0.0, 0.0)};
+  const auto refused = bridge::place(request, {}, room(), {}, panel, "obstacle_1");
+  EXPECT_FALSE(refused.shape);
+  EXPECT_NE(refused.reason.find("obstacle_box"), std::string::npos) << refused.reason;
+}
+
+// The panel's models are what panel_obstacle takes them for, the default
+// /spawn_obstacle, standing on the floor.
+TEST(PanelModels, match_what_the_bridge_assumes)
+{
+  for (const std::string model : {bridge::PANEL_BOX, bridge::PANEL_CYLINDER}) {
+    sdf::Root root;
+    const sdf::Errors errors = root.Load(std::string(PANEL_MODELS) + "/" + model + "/model.sdf");
+    ASSERT_TRUE(errors.empty()) << errors.front().Message();
+    const sdf::Model * sdf_model = root.Model();
+    ASSERT_NE(sdf_model, nullptr);
+    EXPECT_EQ(sdf_model->Name(), model);
+    EXPECT_TRUE(sdf_model->Static());
+    const sdf::Link * link = sdf_model->LinkByIndex(0);
+    ASSERT_NE(link, nullptr);
+    EXPECT_NEAR(link->RawPose().Pos().Z(), bridge::DEFAULT_HEIGHT / 2, 1e-9);
+    const sdf::Geometry & geometry = *link->CollisionByIndex(0)->Geom();
+    const Shape expected = *bridge::panel_obstacle(model, 0.0, 0.0, 0.0);
+    if (expected.kind == Shape::Kind::BOX) {
+      ASSERT_NE(geometry.BoxShape(), nullptr) << model;
+      EXPECT_NEAR(geometry.BoxShape()->Size().X(), expected.size_x, 1e-9);
+      EXPECT_NEAR(geometry.BoxShape()->Size().Y(), expected.size_y, 1e-9);
+      EXPECT_NEAR(geometry.BoxShape()->Size().Z(), bridge::DEFAULT_HEIGHT, 1e-9);
+    } else {
+      ASSERT_NE(geometry.CylinderShape(), nullptr) << model;
+      EXPECT_NEAR(geometry.CylinderShape()->Radius(), expected.radius, 1e-9);
+      EXPECT_NEAR(geometry.CylinderShape()->Length(), bridge::DEFAULT_HEIGHT, 1e-9);
+    }
+  }
 }

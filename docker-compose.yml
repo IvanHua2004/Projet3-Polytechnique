@@ -1,0 +1,8 @@
+# The whole system: `docker compose up`. See robot/README.md.
+name: inf3995-102
+
+include:
+  - path:
+      - robot/docker-compose.yml
+      - robot/docker-compose.system.yml
+  - path: website/docker-compose.yml

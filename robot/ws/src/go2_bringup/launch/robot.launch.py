@@ -181,11 +181,25 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
+    # A configured home is in world coordinates, the shared map's; a recorded one
+    # is in odom's, which starts where the robot's own map does.
+    # Nav2 runs exactly when SLAM or AMCL publishes map->odom instead of us.
+    nav2_runs = LaunchConfiguration("publish_map_odom_tf").perform(context).lower() not in (
+        "true", "1")
+    home_configured = LaunchConfiguration("home_pose_configured").perform(context).lower() in (
+        "true", "1")
     state_manager_node = Node(
         package="go2_state_manager",
         executable="state_manager_node",
         output="screen",
-        parameters=[{"robot_id": robot_name}],
+        parameters=[{"robot_id": robot_name,
+                     "home_frame_id": "map" if home_configured else prefix + "map",
+                     "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
+                     "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
+                     "wait_for_nav2": nav2_runs,
+                     "home_pose_configured": LaunchConfiguration("home_pose_configured"),
+                     "home_x": LaunchConfiguration("home_x"),
+                     "home_y": LaunchConfiguration("home_y"), }],
     )
 
     exploration_node = Node(
@@ -329,10 +343,25 @@ def generate_launch_description():
         DeclareLaunchArgument("world_init_x", default_value="0.0"),
         DeclareLaunchArgument("world_init_y", default_value="0.0"),
         DeclareLaunchArgument(
+            "home_pose_configured", default_value="false",
+            description="Use the configured map-frame home pose instead of the "
+                        "first odometry pose.",
+        ),
+        DeclareLaunchArgument("home_x", default_value="0.0"),
+        DeclareLaunchArgument("home_y", default_value="0.0"),
+        DeclareLaunchArgument(
             "world_init_z", default_value="0.25",
             description="Spawn height",
         ),
         DeclareLaunchArgument("world_init_heading", default_value="0.0"),
+        DeclareLaunchArgument(
+            "initial_battery_percent", default_value="100.0",
+            description="Battery percentage at simulation startup.",
+        ),
+        DeclareLaunchArgument(
+            "lock_battery_percent", default_value="false",
+            description="Keep the simulated battery fixed at initial_battery_percent.",
+        ),
         DeclareLaunchArgument(
             "command_interface", default_value="effort",
             description="ros2_control joint command interface: effort or position.",
