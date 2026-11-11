@@ -159,6 +159,16 @@ def test_a_mission_over_before_the_first_map_has_none(logger):
     assert logger.mission_map(999) is None
 
 
+def test_a_mission_does_not_save_a_map_from_before_it_started(logger):
+    logger.start(["go2_1"])
+    logger.update_map(MAP)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission_map(2) is None
+
+
 def test_each_mission_keeps_its_own_map(logger):
     for mission_map in (MAP, NEWER_MAP):
         logger.start(["go2_1"])

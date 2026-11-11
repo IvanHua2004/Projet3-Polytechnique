@@ -34,6 +34,7 @@ class MissionLogger:
         with self._lock:
             self._current_id = self._missions.insert({"started_at": _now(), "events": []})
             self._running_robots = set(robot_ids)
+            self._latest_map = None
             if since is not None:
                 for arrived_at, entry in self._recent:
                     if arrived_at >= since:
