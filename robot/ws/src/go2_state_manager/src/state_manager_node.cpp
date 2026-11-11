@@ -921,11 +921,8 @@ private:
       go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
-<<<<<<< HEAD
     message.mission_distance = static_cast<float>(mission_distance_);
-=======
     message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
->>>>>>> 3ceef531887ddb7d19cf852d55ad6b6f247a51c7
     publisher_->publish(message);
   }
 
