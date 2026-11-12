@@ -29,11 +29,11 @@ SPAWNER_RETRIES = 3
 
 CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
 
+# Only the cloud, which go2_nav's cliff_guard reads on every robot: a bridge
+# converts whatever it is given whether or not anything listens. Add
+# d455/image, d455/depth_image or d455/camera_info here when something does.
 D455_BRIDGES = (
-    "d455/image@sensor_msgs/msg/Image[gz.msgs.Image",
-    "d455/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
     "d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
-    "d455/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
 )
 
 LIDAR_L1_BRIDGES = (
@@ -118,6 +118,8 @@ def launch_setup(context, *args, **kwargs):
     robot_name = LaunchConfiguration("robot_name").perform(context)
     if not robot_name:
         robot_name = namespace or "go2"
+    guarded = LaunchConfiguration("disable_d455").perform(context).lower() not in (
+        "true", "1")
 
     description_command = Command([
         "xacro ", model_path,
@@ -158,7 +160,23 @@ def launch_setup(context, *args, **kwargs):
             {"close_loop_odom": True},
         ],
         # All its topics are relative, so it follows the namespace on its own.
-        remappings=[("cmd_vel/smooth", "cmd_vel")],
+        # With the depth camera, every command reaches the gait through
+        # cliff_guard; without it there is nothing to guard with.
+        remappings=[("cmd_vel/smooth", "cmd_vel_safe" if guarded else "cmd_vel")],
+    )
+
+    # The priority stop short of a drop: cmd_vel in, from anyone, cmd_vel_safe
+    # out, to the gait alone.
+    cliff_guard_node = Node(
+        package="go2_nav",
+        executable="cliff_guard",
+        output="screen",
+        parameters=[{
+            "robot_id": robot_name,
+            "target_frame": prefix + "base_footprint",
+            "odom_frame": prefix + "odom",
+        }],
+        remappings=[("cloud", "d455/points")],
     )
 
     foot_contacts_bridge_node = Node(
@@ -308,6 +326,7 @@ def launch_setup(context, *args, **kwargs):
         spawn_robot,
         *bridges,
         quadruped_controller_node,
+        *([cliff_guard_node] if guarded else []),
         foot_contacts_bridge_node,
         state_estimator_node,
         state_manager_node,
@@ -377,9 +396,10 @@ def generate_launch_description():
             description="Leave out the mono camera.",
         ),
         DeclareLaunchArgument(
-            "disable_d455", default_value="true",
-            description="Leave out the RealSense D455. On by default because "
-                        "rendering it is expensive.",
+            "disable_d455", default_value="false",
+            description="Leave out the RealSense D455, and with it the stop "
+                        "short of a drop, which is found in its cloud: the "
+                        "gait then takes cmd_vel unguarded.",
         ),
         DeclareLaunchArgument(
             "disable_lidar_l1", default_value="true",

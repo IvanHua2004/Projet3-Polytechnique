@@ -255,6 +255,11 @@
   text-align: center;
 }
 
+.event-alert {
+  color: var(--red);
+  font-weight: 600;
+}
+
 // The only state without a text colour in the shared status utilities.
 .status-not-ready {
   color: var(--amber);

@@ -66,9 +66,10 @@ constexpr double FLOOR_TOP = 0.05;
 constexpr double OVERHEAD = 0.6;
 
 
-// Boxes and cylinders that stand on the floor and reach the robot's height. A
-// model with no collision, or with a mesh, plane or heightmap one, is terrain
-// or decoration and left out; any other shape is refused.
+// Boxes and cylinders that stand on the floor and reach the robot's height,
+// one for each collision, named after its model, or after the collision when
+// the model has several. A mesh, plane or heightmap is terrain and left out,
+// as is a model with no collision; any other shape is refused.
 World read_world(const std::string & path);
 
 

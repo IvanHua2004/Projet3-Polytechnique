@@ -284,6 +284,31 @@ TEST(ReadWorld, floor_roof_terrain_and_paint_are_left_out)
   EXPECT_EQ(world.shapes[0].name, "wall_north");
 }
 
+// tunnels.sdf's walls are collisions of one model, each with its own pose.
+TEST(ReadWorld, a_model_of_several_parts_gives_one_shape_a_collision)
+{
+  const auto path = scratch("parts.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"parts\">"
+    "<model name=\"structure\"><static>true</static><pose>1 0 0 0 0 0</pose>"
+    "<link name=\"body\">"
+    "<collision name=\"wall_north\"><pose>0 4 0.75 0 0 0</pose>"
+    "<geometry><box><size>10 0.3 1.5</size></box></geometry></collision>"
+    "<collision name=\"pillar\"><pose>2 1 0.75 0 0 0</pose>"
+    "<geometry><cylinder><radius>0.4</radius><length>1.5</length></cylinder></geometry>"
+    "</collision>"
+    "<collision name=\"slab\"><pose>0 0 -0.1 0 0 0</pose>"
+    "<geometry><box><size>12 10 0.2</size></box></geometry></collision>"
+    "</link></model></world></sdf>";
+  const go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
+  ASSERT_EQ(world.shapes.size(), 2u);
+  EXPECT_EQ(world.shapes[0].name, "wall_north");
+  EXPECT_TRUE(go2_sim_tools::is_wall(world.shapes[0]));
+  EXPECT_NEAR(world.shapes[0].x, 1.0, 1e-9);
+  EXPECT_NEAR(world.shapes[0].y, 4.0, 1e-9);
+  EXPECT_EQ(world.shapes[1].name, "pillar");
+  EXPECT_NEAR(world.shapes[1].x, 3.0, 1e-9);
+}
+
 TEST(ReadWorld, a_shape_it_cannot_rasterise_is_refused)
 {
   const auto path = scratch("sphere.sdf");

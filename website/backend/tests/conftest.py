@@ -12,6 +12,7 @@ from main import app as flask_app
 
 import extensions
 from constants.mission import MISSIONS_TABLE
+from constants.safety_alert import ALERTS_TABLE
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +22,12 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_current_id", None)
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.robot_client, "_mission_distances", {})
+
+
+@pytest.fixture(autouse=True)
+def empty_alert_store(monkeypatch):
+    """The same for the alerts: none of the tests writes to data/alerts.json."""
+    monkeypatch.setattr(extensions.alert_logger, "_alerts", TinyDB(storage=MemoryStorage).table(ALERTS_TABLE))
 
 
 @pytest.fixture

@@ -7,6 +7,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(go2_msgs REQUIRED)
 find_package(nav2_behaviors REQUIRED)
 find_package(nav2_core REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
@@ -52,6 +53,26 @@ target_link_libraries(ground_filter
   tf2::tf2
   tf2_ros::tf2_ros
   ${geometry_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+)
+
+# Drops found in the depth camera's cloud, and which commands head for one.
+# Free of ROS, so it is unit tested.
+add_library(go2_nav_cliff STATIC src/cliff_detector.cpp src/cliff_guard.cpp)
+target_include_directories(go2_nav_cliff PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+# Between every velocity command and the gait, started by go2_bringup's
+# robot.launch.py on every robot that has its depth camera.
+add_executable(cliff_guard src/cliff_guard_node.cpp)
+target_link_libraries(cliff_guard
+  go2_nav_cliff
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${go2_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
 )
 
@@ -103,7 +124,7 @@ target_link_libraries(go2_nav_escape
 )
 pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
 
-install(TARGETS ground_filter map_merger robot_scan_filter
+install(TARGETS cliff_guard ground_filter map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 install(TARGETS go2_nav_escape
@@ -128,6 +149,12 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_map_merge test/test_map_merge.cpp)
   target_link_libraries(test_map_merge go2_nav_map_merge)
+
+  ament_add_gtest(test_cliff_detector test/test_cliff_detector.cpp)
+  target_link_libraries(test_cliff_detector go2_nav_cliff)
+
+  ament_add_gtest(test_cliff_guard test/test_cliff_guard.cpp)
+  target_link_libraries(test_cliff_guard go2_nav_cliff)
 
   ament_add_gtest(test_ground_filter test/test_ground_filter.cpp)
   target_link_libraries(test_ground_filter go2_nav_ground_filter)

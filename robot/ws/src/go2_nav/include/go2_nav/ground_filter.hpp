@@ -18,8 +18,9 @@
 // A step down is not told from a slope down, and so not reported: the lidar
 // cannot. Its lowest beams meet the ground 1.3 to 3.9 m out and far apart, so
 // the 7 degree ramp seen from its top falls 0.65 m between two beams 5 m
-// apart, as the floor beyond a 1.6 m ledge does seen from 2.5 m. A robot can
-// walk off tunnels.sdf's gallery for all this filter knows.
+// apart, as the floor beyond a 1.6 m ledge does seen from 2.5 m. For all this
+// filter knows a robot can walk off tunnels.sdf's gallery: what stops it there
+// is cliff_guard, from the depth camera (cliff_detector.hpp).
 //
 // Points are in a gravity-aligned frame whose origin is on the ground under the
 // robot: base_footprint.

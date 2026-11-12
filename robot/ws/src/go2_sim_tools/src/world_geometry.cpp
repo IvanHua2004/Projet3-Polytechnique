@@ -28,15 +28,16 @@ namespace go2_sim_tools
 namespace
 {
 
-const sdf::Collision * first_collision(const sdf::Model & model)
+std::vector<const sdf::Collision *> collisions_of(const sdf::Model & model)
 {
+  std::vector<const sdf::Collision *> collisions;
   for (uint64_t i = 0; i < model.LinkCount(); ++i) {
     const sdf::Link * link = model.LinkByIndex(i);
-    if (link->CollisionCount() > 0) {
-      return link->CollisionByIndex(0);
+    for (uint64_t j = 0; j < link->CollisionCount(); ++j) {
+      collisions.push_back(link->CollisionByIndex(j));
     }
   }
-  return nullptr;
+  return collisions;
 }
 
 gz::math::Pose3d resolve(
@@ -163,35 +164,41 @@ World read_world(const std::string & path)
     if (name == "ground_plane") {
       continue;
     }
-    const sdf::Collision * collision = first_collision(model);
-    // Paint on the floor, or anything else only seen.
-    if (collision == nullptr) {
+    // None at all: paint on the floor, or anything else only seen.
+    const std::vector<const sdf::Collision *> collisions = collisions_of(model);
+    if (collisions.empty()) {
       continue;
     }
-    const sdf::Geometry & geometry = *collision->Geom();
-    // The ground, and terrain the robot walks over, like tunnels.sdf's hills.
-    if (geometry.MeshShape() || geometry.PlaneShape() || geometry.HeightmapShape()) {
-      continue;
+    const gz::math::Pose3d placed = resolve(model.SemanticPose(), "world", name);
+    for (const sdf::Collision * collision : collisions) {
+      // A model built of several parts, as tunnels.sdf's walls are, names each
+      // after its collision.
+      const std::string & part = collisions.size() > 1 ? collision->Name() : name;
+      const sdf::Geometry & geometry = *collision->Geom();
+      // The ground, and terrain the robot walks over, like tunnels.sdf's hills.
+      if (geometry.MeshShape() || geometry.PlaneShape() || geometry.HeightmapShape()) {
+        continue;
+      }
+      const gz::math::Pose3d pose = placed *
+        resolve(collision->SemanticPose(), "__model__", part);
+      Shape shape;
+      double height = 0.0;
+      if (const sdf::Box * box = geometry.BoxShape()) {
+        shape = Shape::box(
+          part, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
+          pose.Rot().Yaw());
+        height = box->Size().Z();
+      } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
+        shape = Shape::cylinder(part, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius());
+        height = cylinder->Length();
+      } else {
+        throw std::runtime_error("model " + part + " is neither a box nor a cylinder");
+      }
+      if (pose.Pos().Z() + height / 2 <= FLOOR_TOP || pose.Pos().Z() - height / 2 > OVERHEAD) {
+        continue;
+      }
+      result.shapes.push_back(shape);
     }
-    const gz::math::Pose3d pose = resolve(model.SemanticPose(), "world", name) *
-      resolve(collision->SemanticPose(), "__model__", name);
-    Shape shape;
-    double height = 0.0;
-    if (const sdf::Box * box = geometry.BoxShape()) {
-      shape = Shape::box(
-        name, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
-        pose.Rot().Yaw());
-      height = box->Size().Z();
-    } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
-      shape = Shape::cylinder(name, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius());
-      height = cylinder->Length();
-    } else {
-      throw std::runtime_error("model " + name + " is neither a box nor a cylinder");
-    }
-    if (pose.Pos().Z() + height / 2 <= FLOOR_TOP || pose.Pos().Z() - height / 2 > OVERHEAD) {
-      continue;
-    }
-    result.shapes.push_back(shape);
   }
 
   // Bounded by the boxes, its walls: cylinders stand inside them.

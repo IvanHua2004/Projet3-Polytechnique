@@ -23,6 +23,7 @@ from constants.trajectory import (
     TRAJECTORY_STATUS_TYPE,
     TrajectoryStatus,
 )
+from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
     OFFLINE_TIMEOUT_SEC,
@@ -50,6 +51,7 @@ class _RobotInterface(NamedTuple):
     follow_trajectory: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
+    alert: roslibpy.Topic
 
 
 class RobotClient:
@@ -187,7 +189,7 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None):
+    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None, on_alert=None):
         def on_message(robot_id, message):
             state = self.record_state(robot_id, message)
             if state is not None:
@@ -203,6 +205,9 @@ class RobotClient:
             if on_trajectory is not None:
                 robot.trajectory.subscribe(
                     lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
+            if on_alert is not None:
+                robot.alert.subscribe(
+                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(message)))
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -263,6 +268,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            alert=roslibpy.Topic(
+                self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
         )
 
     def _on_trajectory(self, robot_id, message, on_trajectory):
@@ -294,6 +301,12 @@ class RobotClient:
             2.0 * (orientation["w"] * orientation["z"] + orientation["x"] * orientation["y"]),
             1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
+
+    @staticmethod
+    def alert(message):
+        """Return the cause's name and the distance to the hazard, in metres, of a safety_alert message."""
+        cause = CAUSE_NAMES.get(message.get("cause"), SafetyCause.UNKNOWN)
+        return cause, round(float(message.get("distance") or 0.0), 2)
 
     @staticmethod
     def _state_name(message):

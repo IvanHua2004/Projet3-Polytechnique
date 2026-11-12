@@ -10,6 +10,7 @@ from tinydb.operations import add
 
 from constants.mission import DEFAULT_MISSION_SORT, MISSION_DB_PATH, MISSIONS_TABLE, RECENT_EVENTS_KEPT
 from constants.mission_record_status import MissionRecordStatus
+from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.robot_state import MISSION_END_STATES, RobotState
 
 
@@ -29,7 +30,9 @@ def _robots(document):
 def _last_events(document):
     last = {}
     for event in document["events"]:
-        last[event["robot"]] = event["event"]
+        # An alert is not a state: the robot is still in the one before it.
+        if not event["event"].startswith(ALERT_EVENT_PREFIX):
+            last[event["robot"]] = event["event"]
     return last
 
 

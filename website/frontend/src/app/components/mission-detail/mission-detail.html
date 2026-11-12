@@ -44,12 +44,12 @@
               <ol class="event-log">
                 @for (event of timeline.events; track $index; let last = $last) {
                   <li
-                    [class]="'event status-' + statusForState.get(event.event)"
+                    [class]="'event ' + eventClass(event.event)"
                     [class.is-current]="last"
                     [class.is-live]="last && isRunning(entry.status)"
                   >
                     <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
-                    <span [class]="'event-state status-' + statusForState.get(event.event)">{{ event.event }}</span>
+                    <span [class]="'event-state ' + eventClass(event.event)">{{ eventLabel(event.event) }}</span>
                   </li>
                 } @empty {
                   <li class="message">Aucun événement pour ce robot.</li>

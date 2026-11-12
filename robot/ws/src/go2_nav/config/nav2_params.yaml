@@ -179,10 +179,23 @@ controller_server:
       ay_max: 1.0
       ay_min: -1.0
       az_max: 2.0
-      vx_std: 0.2
+      # vx_std, and PathFollowCritic's weight below, were set together on
+      # 12 November 2026. As shipped, 0.2 here and 5.0 there, MPPI asked for a
+      # median 0.16 m/s on open flat floor, whatever vx_max was, and the robot
+      # made 0.13 to 0.16. At that speed a step is 3 cm long: up tunnels.sdf's
+      # 7 degree hills the robot made 0.08 m/s, trotting more than walking,
+      # where told 0.25 directly it climbs them at 0.22. Halving this alone
+      # changed nothing (0.15 asked), the critic at 15 alone gave 0.20, both
+      # give 0.23 asked and 0.20 to 0.23 made: six legs of 6.4 m across a room
+      # against three as shipped, the settings changed as the robot ran.
+      vx_std: 0.1
       # Keep lateral exploration available for tight obstacles, but make
       # forward motion the default
       vy_std: 0.05
+      # Left at 0.4. At 0.2, with vx_std and the critic as they now are, the
+      # robot stood still for 1.2 and 1.9 s before picking a side of a dropped
+      # box in 2 obstacle_trial legs of 11; at 0.4 its longest stop in 5 was
+      # 0.5 s, against 0.8 s in 6 with everything as shipped.
       wz_std: 0.4
       # Kept BELOW the gait limits in
       # unitree_go2_ros2/unitree_go2_sim/config/gait/gait.yaml
@@ -206,7 +219,8 @@ controller_server:
       # obstacle-free leg 10% quicker. Most of that comes from the yaw limit:
       # MPPI rarely commands the forward ceiling, its median is about 0.15 m/s
       # either way, but every leg starts with a turn. Raise the gait first if
-      # you want more than this.
+      # you want more than this. (That median is 0.23 m/s since 12 November:
+      # see vx_std above.)
       vx_max: 0.25
       vx_min: -0.10
       vy_max: 0.04
@@ -270,7 +284,8 @@ controller_server:
       PathFollowCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        # Was 5.0: see the note at vx_std.
+        cost_weight: 15.0
         offset_from_furthest: 5
         threshold_to_consider: 1.4
       PathAngleCritic:
@@ -311,7 +326,7 @@ local_costmap:
       # stalled in every trial. This 2D layer clears every cell a scan ray
       # crosses, so the same leak lasts one update: at most 7 cells, mostly
       # none. The cloud is in the global costmap too; see the note there.
-      plugins: ["obstacle_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "cliff_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
@@ -361,6 +376,25 @@ local_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 3.0
           obstacle_min_range: 0.45
+      # Where cliff_guard has seen the ground end, so the planner goes round a
+      # drop instead of being stopped at it again and again. A layer of its
+      # own, with nothing in it that clears: the lidar's rays cross a drop to
+      # the wall beyond, and in obstacle_layer they would wipe these marks at
+      # every scan. The edges cliff_guard remembers come back at every look,
+      # so a costmap a recovery has cleared has them again at once.
+      cliff_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: cliff
+        cliff:
+          topic: /cliff_edges
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          clearing: False
+          marking: True
+          obstacle_max_range: 5.0
+          obstacle_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
@@ -376,7 +410,7 @@ global_costmap:
       robot_radius: 0.35  # Go2 body plus gait margin
       resolution: 0.05
       track_unknown_space: true
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "cliff_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -418,6 +452,25 @@ global_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 1.5
           obstacle_min_range: 0.45
+      # Where cliff_guard has seen the ground end, so the planner goes round a
+      # drop instead of being stopped at it again and again. A layer of its
+      # own, with nothing in it that clears: the lidar's rays cross a drop to
+      # the wall beyond, and in obstacle_layer they would wipe these marks at
+      # every scan. The edges cliff_guard remembers come back at every look,
+      # so a costmap a recovery has cleared has them again at once.
+      cliff_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: cliff
+        cliff:
+          topic: /cliff_edges
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          clearing: False
+          marking: True
+          obstacle_max_range: 5.0
+          obstacle_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True

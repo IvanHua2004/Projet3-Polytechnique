@@ -254,7 +254,8 @@ Expected rates:
 | `/plan` | 1 Hz | `planner_server` is producing a path |
 | `/cmd_vel_nav` | 10 Hz | `controller_server`, matches `controller_frequency` |
 | `/cmd_vel_smoothed` | 20 Hz | `velocity_smoother` |
-| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, what CHAMP consumes |
+| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, and anyone else driving the robot |
+| `/cmd_vel_safe` | as `/cmd_vel` | `cliff_guard`, what CHAMP consumes: `/cmd_vel` with the translation taken out while it heads for a drop |
 
 Two traps in that table.
 
@@ -345,6 +346,70 @@ hold the step away from it.
   tucked into corners are not. That is why exploration should pick frontier
   centroids in open space, not points hard against a wall.
 
+## Stopping short of a drop
+
+A downward step too deep to take stops the robot before it reaches the edge,
+whatever is driving it: Nav2 exploring or following waypoints, a recovery, a
+person on the keyboard. The detection comes from the depth camera alone, not
+from the map or the world file.
+
+```
+d455/points --> cliff_guard --> cmd_vel_safe --> CHAMP
+cmd_vel -------^      |------> cliff_edges --> both costmaps' cliff_layer
+(from anyone)         `------> safety_alert --> rosbridge --> dashboard
+```
+
+`cliff_guard` (`go2_nav`, started by `robot.launch.py` on every robot that has
+its D455) is the only thing the gait listens to. It does three things.
+
+It finds the edges. Each column of the camera's 160 x 120 cloud is walked up
+from its lowest ray. A ray that passes over an edge lands far beyond and far
+below the ground seen so far; when the gentlest ground that could join the two
+is steeper than 17 degrees and falls more than 0.15 m, the ground is not there.
+That is what tells a ledge from a hill: over a crest a ray also lands low, but
+along a line a walkable slope explains. It also means a ledge is only called
+one from about 1.3 m; further off it reads as a slope, and nothing is lost,
+because the robot stops 0.9 m from it. A ray that returns nothing counts as a
+drop too. The reasoning is in `include/go2_nav/cliff_detector.hpp`.
+
+It stops the robot. A command whose direction of travel leads the robot's
+centre to within 0.9 m of an edge has its translation taken out, for as long as
+it keeps asking; the gait walks on the last command it was given, so a command
+let through earlier is overridden too. Turning on the spot and walking away are
+always let through. The camera looks ahead only, so edges are remembered while
+the robot is within 3 m of them, and backing or stepping sideways into one is
+stopped as well. With the camera silent for a second, no translation gets
+through at all; after three, that is an alert too.
+
+It says so. One `go2_msgs/SafetyAlert` on `safety_alert` as a stop begins,
+which the dashboard shows with the robot, the cause and the time, and which the
+backend logs ([api-contract.md](../../website/docs/api-contract.md#safety-alerts)).
+The remembered edges go to `cliff_edges`, which each costmap marks in a
+`cliff_layer` of its own, so the planner routes round a drop it has seen.
+
+To see it, put a robot on `tunnels.sdf`'s gallery, 1.6 m up and 5.8 m from its
+open edge at x = 68.8, and drive it at the edge:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py num_robots:=1 \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
+  world_init_x:=63.0 world_init_y:=0.0 world_init_z:=1.85
+ros2 topic echo /go2_1/safety_alert &
+ros2 topic pub -r 20 /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.25}}"
+```
+
+Measured that way on 11 November 2026: with one forward command and then
+silence, with the command repeated at 20 Hz for 20 s more, and with a Nav2 goal
+on the floor beyond the edge, the robot stopped 0.96 to 1.07 m short of the
+edge each time and stayed on the gallery; backing away at 0.1 m/s was let
+through; one alert per approach.
+
+What it does not do: a drop shallower than about 0.4 m that is already under
+the camera's lowest ray when the robot starts, 0.7 m ahead of its centre, is
+not seen until the robot has looked at it from further back. And
+`disable_d455:=true` removes the guard with the camera: CHAMP then takes
+`/cmd_vel` directly.
+
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
@@ -374,9 +439,25 @@ instead of stopping and then turning; their comments there say why:
   locally, 1.5 m globally.
 - **A flat obstacle layer** in the local costmap, instead of a voxel layer.
 
-MPPI's critics are unchanged. A 2 Hz global costmap and `temperature: 0.15`
-were tried and reverted: neither shortened the pause of about 1 s while the
-robot picks a side, and the second made it fall once.
+A 2 Hz global costmap and `temperature: 0.15` were tried and reverted: neither
+shortened the pause of about 1 s while the robot picks a side, and the second
+made it fall once.
+
+Of MPPI's critics only `PathFollowCritic` has changed, its weight from 5 to 15
+with `vx_std` halved to 0.1, on 12 November 2026, for speed: as shipped MPPI
+asked for a median 0.16 m/s whatever `vx_max` allowed, and at that speed the
+robot trots more than it walks up a slope. Measured, on the flat with the
+settings changed on a running controller:
+
+| | as shipped | now |
+|---|---|---|
+| flat floor, mid-leg: asked, made | 0.16, 0.13 to 0.16 m/s | 0.23, 0.20 to 0.23 m/s |
+| over a `tunnels.sdf` hill, 10.8 m in three goals | 98 s | 70 s |
+| up its 7 degree slope, a goal half-way; down it | 0.08; 0.14 m/s | 0.10; 0.19 m/s |
+| `obstacle_trial`, leads 1.0 to 2.0 m: passed, longest stop, leg | 6 of 6, 0.8 s, 45 to 55 s | 5 of 5, 0.5 s, 34 to 43 s |
+
+`wz_std` stays at 0.4: at 0.2 the robot stood still for more than a second
+before picking a side in 2 legs of 11.
 
 ### Measuring it
 

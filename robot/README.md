@@ -328,7 +328,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
-| `disable_d455` | `true` | Leave out the RealSense depth camera |
+| `disable_d455` | `false` | Leave out the RealSense depth camera, and with it the stop short of a drop |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
@@ -367,24 +367,15 @@ ros2 launch go2_bringup sim.launch.py \
   world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
 ```
 
-`tunnels.sdf` is the course's world, from
-[lajoiepy/inf3995-simulation](https://github.com/lajoiepy/inf3995-simulation):
-88 m by 38 m of 3.2 m corridors with hills up to 0.45 m and a ramp up to a
-gallery 1.6 m above the floor. Its header lists what was changed for our robots.
-The launch files' default spawns put the second robot on a hill there, so start
-both in its flat north-west room:
+`tunnels.sdf` is the course's world
+([source](https://github.com/lajoiepy/inf3995-simulation)): corridors, hills
+and a ramp up to a gallery. Start the robots in its flat north-west room:
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py \
   world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
   world_init_x:=-8.8 world_init_y:=14.4
 ```
-
-The robots cross the hills because `go2_nav`'s `ground_filter` takes the ground
-out of the lidar cloud by its slope before anything reads it; a height band
-alone maps a hill as a wall. It cannot see a drop, so nothing stops a robot at
-the gallery's open edge, at x = 68.8. Two robots run at about 0.4 of real time
-there without the Gazebo window, against about 0.75 in the arena.
 
 ### Driving the robot
 
@@ -634,11 +625,14 @@ of obstacles, too high and low obstacles are missed.
 
 Velocity commands reach the robot as
 `controller_server` to `/cmd_vel_nav` to `velocity_smoother` to
-`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel`, which CHAMP
-subscribes to. Every link in that chain has to be configured or the robot sits
-still while Nav2 reports a perfectly good plan. Under a namespace every one of
-those is prefixed, `/go2_1/cmd_vel` and so on, and the remap that feeds CHAMP
-is relative for exactly that reason.
+`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel` to `cliff_guard` to
+`/cmd_vel_safe`, which CHAMP subscribes to. Every link in that chain has to be
+configured or the robot sits still while Nav2 reports a perfectly good plan.
+Under a namespace every one of those is prefixed, `/go2_1/cmd_vel` and so on,
+and the remap that feeds CHAMP is relative for exactly that reason.
+
+`cliff_guard` stops any command that heads for a drop; see
+[navigation.md](docs/navigation.md#stopping-short-of-a-drop).
 
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier

@@ -5,9 +5,10 @@ import logging
 from flask_socketio import emit
 
 from constants.robot_state import RobotState
+from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from extensions import mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, mission_logger, obstacles, socketio, robot_client
 
 from map_image import map_update
 
@@ -25,6 +26,15 @@ def emit_state_update(robot_id, state):
 
 def emit_missions_update():
     socketio.emit(SocketEvent.MISSIONS_UPDATE)
+
+
+def emit_safety_alert(robot_id, cause, distance):
+    """A robot stopped itself: keep the alert, put it in the running mission's log, tell the dashboard."""
+    logger.warning("Safety alert from %s: %s, %.2f m away", robot_id, cause, distance)
+    alert = alert_logger.log(robot_id, cause, distance)
+    if mission_logger.log(robot_id, ALERT_EVENT_PREFIX + cause):
+        emit_missions_update()
+    socketio.emit(SocketEvent.SAFETY_ALERT, alert)
 
 
 def emit_map_update(grid):

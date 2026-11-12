@@ -1,7 +1,7 @@
-import { ContractState } from '@app/constants/types/contract-state.type';
+import { MissionEventName } from '@app/constants/types/mission-event-name.type';
 
 export interface MissionEvent {
   robot: string;
-  event: ContractState;
+  event: MissionEventName;
   at: string;
 }
