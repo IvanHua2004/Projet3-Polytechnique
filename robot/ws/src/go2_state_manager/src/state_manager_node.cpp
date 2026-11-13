@@ -114,9 +114,6 @@ public:
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
     max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
     trajectory_abort_limit_ = this->declare_parameter<int>("trajectory_abort_limit", 1);
-    trajectory_stall_timeout_ = this->declare_parameter<double>("trajectory_stall_timeout", 45.0);
-    trajectory_stall_distance_ =
-      this->declare_parameter<double>("trajectory_stall_distance", 0.3);
     // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
     // own bringup and leave its servers up but inactive. robot.launch.py turns
     // this on when Nav2 runs.
@@ -719,7 +716,6 @@ private:
     trajectory_abort_count_ = 0;
     trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
     trajectory_message_ = "Driving to waypoint 1";
-    reset_trajectory_stall();
     transition_to(
       go2_msgs::msg::RobotState::NAVIGATING,
       "Manual trajectory of " + std::to_string(trajectory_.size()) + " waypoint(s)");
@@ -797,7 +793,6 @@ private:
   {
     ++trajectory_index_;
     trajectory_abort_count_ = 0;
-    reset_trajectory_stall();
     if (trajectory_index_ >= trajectory_.size()) {
       trajectory_index_ = trajectory_.size() - 1;
       end_trajectory(go2_msgs::msg::TrajectoryStatus::SUCCEEDED, "Trajectory completed");
@@ -840,34 +835,6 @@ private:
     trajectory_message_.clear();
     stop_robot();
     publish_trajectory_status();
-  }
-
-  void reset_trajectory_stall()
-  {
-    trajectory_stall_anchor_ = pose_.position;
-    trajectory_stall_since_ = std::chrono::steady_clock::now();
-  }
-
-  void check_trajectory_stall()
-  {
-    if (state_ != go2_msgs::msg::RobotState::NAVIGATING) {
-      return;
-    }
-    const double moved = std::hypot(
-      pose_.position.x - trajectory_stall_anchor_.x,
-      pose_.position.y - trajectory_stall_anchor_.y);
-    if (moved >= trajectory_stall_distance_) {
-      reset_trajectory_stall();
-      return;
-    }
-    const double stalled = std::chrono::duration<double>(
-      std::chrono::steady_clock::now() - trajectory_stall_since_).count();
-    if (stalled >= trajectory_stall_timeout_) {
-      end_trajectory(
-        go2_msgs::msg::TrajectoryStatus::BLOCKED,
-        "No progress towards waypoint " + std::to_string(trajectory_index_ + 1) +
-        " for " + std::to_string(static_cast<int>(stalled)) + " s");
-    }
   }
 
   void publish_trajectory_status()
@@ -1164,10 +1131,6 @@ private:
       return_home();
     }
 
-    if (from_timer) {
-      check_trajectory_stall();
-    }
-
     if (state_ == go2_msgs::msg::RobotState::RETURNING) {
       RCLCPP_INFO_THROTTLE(
         get_logger(), *get_clock(), 2000,
@@ -1253,10 +1216,6 @@ private:
   std::string trajectory_message_;
   int trajectory_abort_limit_{1};
   int trajectory_abort_count_{0};
-  double trajectory_stall_timeout_{45.0};
-  double trajectory_stall_distance_{0.3};
-  geometry_msgs::msg::Point trajectory_stall_anchor_;
-  std::chrono::steady_clock::time_point trajectory_stall_since_;
   uint64_t trajectory_goal_sequence_{0};
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;

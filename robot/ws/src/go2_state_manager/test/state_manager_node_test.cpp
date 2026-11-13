@@ -733,7 +733,6 @@ void start_trajectory_without_nav2(
   manager.trajectory_ = waypoints;
   manager.trajectory_index_ = 0;
   manager.trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
-  manager.reset_trajectory_stall();
   manager.transition_to(go2_msgs::msg::RobotState::NAVIGATING);
 }
 
@@ -802,18 +801,6 @@ TEST_F(StateManagerTest, AbortedWaypointBlocksTrajectoryOnceRetriesAreSpent)
   EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
   EXPECT_EQ(manager->trajectory_index_, 0u);
   EXPECT_EQ(manager->trajectory_message_, "Waypoint 1 cannot be reached");
-}
-
-TEST_F(StateManagerTest, StalledTrajectoryIsBlocked)
-{
-  start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0)});
-  manager->trajectory_stall_since_ =
-    std::chrono::steady_clock::now() - std::chrono::seconds(120);
-
-  manager->check_trajectory_stall();
-
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
 }
 
 TEST_F(StateManagerTest, StopMissionClearsBlockedTrajectory)
