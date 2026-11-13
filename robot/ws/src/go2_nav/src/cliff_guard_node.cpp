@@ -20,13 +20,19 @@
 //   cmd_vel       in   what anyone wants the robot to do
 //   cmd_vel_safe  out  what the gait is given
 //   cliff_edges   out  the edges it remembers, as points for the costmaps
-//   safety_alert  out  one go2_msgs/SafetyAlert as a stop begins
+//   safety_alert  out  one go2_msgs/SafetyAlert as a stop begins, with where
+//                      the edge is in the shared map
+//   cliff_stop    out  the same, at most once a second for as long as a
+//                      command for the robot to walk is held: what the
+//                      explorer drops its goal on
 //
 // Parameters:
 //   robot_id         name the alerts carry
 //   target_frame     gravity-aligned frame on the ground under the robot.
 //                    Default base_footprint
 //   odom_frame       frame the edges are remembered in. Default odom
+//   map_frame        shared frame alerts give the edge's position in.
+//                    Default map
 //   horizontal_fov   of the depth camera, in radians, as in
 //                    realsense_d455.xacro. Default 1.489
 //   sensor_timeout   how old the last look may be before the robot is held
@@ -82,6 +88,13 @@ constexpr double SAME_STOP = 5.0;
 // seconds. Two robots exploring for eight minutes had one cloud arrive more
 // than a second late, under load: worth holding the robot for, not an alert.
 constexpr double SILENT_ALERT = 3.0;
+// Cosine of the tilt past which a look is not read: 35 degrees.
+constexpr double TILTED = 0.82;
+// A held command walking slower than this, in m/s, does not tell the
+// explorer its goal lies over a drop: MPPI's turns carry a little speed.
+constexpr double WALKING = 0.05;
+// How often a held command is reported on cliff_stop, in seconds.
+constexpr double CLIFF_STOP_PERIOD = 1.0;
 // How far the camera's image may be from what horizontal_fov says, in
 // radians, before the node says so.
 constexpr double FOV_TOLERANCE = 0.035;
@@ -107,6 +120,7 @@ public:
     robot_id_ = declare_parameter<std::string>("robot_id", "");
     target_frame_ = declare_parameter<std::string>("target_frame", "base_footprint");
     odom_frame_ = declare_parameter<std::string>("odom_frame", "odom");
+    map_frame_ = declare_parameter<std::string>("map_frame", "map");
     horizontal_fov_ = declare_parameter<double>("horizontal_fov", 1.489);
     sensor_timeout_ = declare_parameter<double>("sensor_timeout", 1.0);
     cliff_.max_slope = std::tan(declare_parameter<double>("max_slope_deg", 17.0) * M_PI / 180.0);
@@ -126,6 +140,7 @@ public:
     command_publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel_safe", 10);
     edges_publisher_ = create_publisher<sensor_msgs::msg::PointCloud2>("cliff_edges", 5);
     alert_publisher_ = create_publisher<SafetyAlert>("safety_alert", 10);
+    cliff_stop_publisher_ = create_publisher<SafetyAlert>("cliff_stop", 10);
     cloud_subscription_ = create_subscription<sensor_msgs::msg::PointCloud2>(
       "cloud", rclcpp::SensorDataQoS(),
       [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud) {on_cloud(*cloud);},
@@ -171,6 +186,15 @@ private:
     } catch (const tf2::TransformException & error) {
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 5000, "dropping a look: %s", error.what());
+      return;
+    }
+
+    // A body tilted past 35 degrees is falling or fallen: what its camera
+    // sees then says nothing about the ground. In simulation a robot on its
+    // side reported a drop beside its fall.
+    if ((to_target.getBasis() * tf2::Vector3(0.0, 0.0, 1.0)).z() < TILTED) {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      last_look_ = rclcpp::Time(cloud.header.stamp, get_clock()->get_clock_type());
       return;
     }
 
@@ -325,13 +349,19 @@ private:
     const bool silent = !looked || quiet_for > sensor_timeout_;
     std::optional<double> ahead;
     bool lost = false;
+    tf2::Vector3 edge_in_odom;
     if (!silent && !edges.empty()) {
       try {
         const tf2::Transform pose = to_tf(
           tf_buffer_.lookupTransform(odom_frame_, target_frame_, tf2::TimePointZero));
+        const double yaw = tf2::getYaw(pose.getRotation());
         ahead = edge_ahead(
-          {pose.getOrigin().x(), pose.getOrigin().y(), tf2::getYaw(pose.getRotation())},
-          velocity, edges, guard_);
+          {pose.getOrigin().x(), pose.getOrigin().y(), yaw}, velocity, edges, guard_);
+        if (ahead) {
+          const double heading = yaw + std::atan2(velocity.y, velocity.x);
+          edge_in_odom = pose.getOrigin() +
+            tf2::Vector3(std::cos(heading), std::sin(heading), 0.0) * *ahead;
+        }
       } catch (const tf2::TransformException &) {
         lost = true;
       }
@@ -344,13 +374,37 @@ private:
         get_logger(), *get_clock(), 5000,
         "holding the robot still until the depth camera's first look");
     } else if (ahead) {
-      alert(SafetyAlert::CLIFF, *ahead, now);
+      SafetyAlert message;
+      message.robot_id = robot_id_;
+      message.cause = SafetyAlert::CLIFF;
+      message.stamp = now;
+      message.distance = static_cast<float>(*ahead);
+      try {
+        const tf2::Vector3 edge = to_tf(
+          tf_buffer_.lookupTransform(map_frame_, odom_frame_, tf2::TimePointZero)) * edge_in_odom;
+        message.has_position = true;
+        message.x = edge.x();
+        message.y = edge.y();
+      } catch (const tf2::TransformException &) {
+        // No map yet: the alert goes without a position.
+      }
+      if (std::hypot(velocity.x, velocity.y) >= WALKING &&
+        (!last_cliff_stop_ || (now - *last_cliff_stop_).seconds() >= CLIFF_STOP_PERIOD))
+      {
+        last_cliff_stop_ = now;
+        cliff_stop_publisher_->publish(message);
+      }
+      alert(message);
     } else if (lost) {
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 5000,
         "holding the robot still: edges are remembered, but not where the robot is among them");
     } else if (quiet_for > SILENT_ALERT) {
-      alert(SafetyAlert::SENSOR_SILENT, 0.0, now);
+      SafetyAlert message;
+      message.robot_id = robot_id_;
+      message.cause = SafetyAlert::SENSOR_SILENT;
+      message.stamp = now;
+      alert(message);
     } else {
       RCLCPP_INFO_THROTTLE(
         get_logger(), *get_clock(), 5000,
@@ -359,27 +413,27 @@ private:
     return true;
   }
 
-  void alert(uint8_t cause, double distance, const rclcpp::Time & now)
+  // Published once as a stop begins: a stop that resumes within SAME_STOP of
+  // the last, for the same cause, is the same stop.
+  void alert(const SafetyAlert & message)
   {
+    const rclcpp::Time now(message.stamp, get_clock()->get_clock_type());
     {
       const std::lock_guard<std::mutex> lock(mutex_);
-      const bool same_stop = last_stop_ && last_cause_ == cause &&
+      const bool same_stop = last_stop_ && last_cause_ == message.cause &&
         (now - *last_stop_).seconds() < SAME_STOP;
       last_stop_ = now;
-      last_cause_ = cause;
+      last_cause_ = message.cause;
       if (same_stop) {
         return;
       }
     }
-    SafetyAlert message;
-    message.robot_id = robot_id_;
-    message.cause = cause;
-    message.stamp = now;
-    message.distance = static_cast<float>(distance);
     alert_publisher_->publish(message);
-    if (cause == SafetyAlert::CLIFF) {
+    if (message.cause == SafetyAlert::CLIFF) {
       RCLCPP_WARN(
-        get_logger(), "drop %.2f m ahead: stopping, whatever the command", distance);
+        get_logger(), "drop %.2f m ahead, its edge at (%.2f, %.2f) in %s: stopping, whatever "
+        "the command", message.distance, message.x, message.y,
+        message.has_position ? map_frame_.c_str() : "no map yet");
     } else {
       RCLCPP_WARN(
         get_logger(), "the depth camera has gone quiet: stopping until it looks again");
@@ -389,6 +443,7 @@ private:
   std::string robot_id_;
   std::string target_frame_;
   std::string odom_frame_;
+  std::string map_frame_;
   double horizontal_fov_;
   double sensor_timeout_;
   CliffParameters cliff_;
@@ -402,6 +457,7 @@ private:
   std::optional<rclcpp::Time> last_look_;
   std::optional<geometry_msgs::msg::Twist> standing_command_;
   std::optional<rclcpp::Time> last_stop_;
+  std::optional<rclcpp::Time> last_cliff_stop_;
   uint8_t last_cause_{SafetyAlert::CLIFF};
 
   rclcpp::CallbackGroup::SharedPtr looking_;
@@ -409,6 +465,7 @@ private:
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr command_publisher_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr edges_publisher_;
   rclcpp::Publisher<SafetyAlert>::SharedPtr alert_publisher_;
+  rclcpp::Publisher<SafetyAlert>::SharedPtr cliff_stop_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_subscription_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr command_subscription_;
   rclcpp::TimerBase::SharedPtr tick_;

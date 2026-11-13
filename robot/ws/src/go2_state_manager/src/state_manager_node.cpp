@@ -2,9 +2,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/msg/trajectory_status.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
+#include "go2_msgs/msg/safety_alert.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
@@ -26,6 +29,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 using namespace std::chrono_literals;
@@ -101,6 +105,12 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
       "odom", 10, std::bind(&StateManager::odom_callback, this, std::placeholders::_1));
+    // The fall check reads the IMU itself: odom comes from a 2D filter, whose
+    // roll and pitch are always zero, so a robot on its back went unnoticed.
+    imu_subscription_ = this->create_subscription<sensor_msgs::msg::Imu>(
+      "imu/data", rclcpp::SensorDataQoS(),
+      std::bind(&StateManager::imu_callback, this, std::placeholders::_1));
+    safety_alert_publisher_ = this->create_publisher<go2_msgs::msg::SafetyAlert>("safety_alert", 10);
     nav_status_subscription_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
       "navigate_to_pose/_action/status", 10,
       std::bind(&StateManager::nav_status_callback, this, std::placeholders::_1));
@@ -212,6 +222,7 @@ private:
       abandon_trajectory(go2_msgs::msg::TrajectoryStatus::CANCELED, reason);
     }
 
+    error_reason_ = next_state == go2_msgs::msg::RobotState::ERROR ? reason : "";
     if (next_state == go2_msgs::msg::RobotState::ERROR) {
       RCLCPP_ERROR(
         get_logger(), "State transition: %u -> %u (reason: %s)",
@@ -1005,21 +1016,6 @@ private:
         home_frame_id_.c_str());
     }
 
-    // Fall detection: check roll and pitch tilt from orientation quaternion
-    const auto &q = message->pose.pose.orientation;
-    const double sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z);
-    const double cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
-    const double roll = std::atan2(sinr_cosp, cosr_cosp);
-
-    const double sinp = std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0);
-    const double pitch = std::asin(sinp);
-
-    constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
-    if (std::abs(roll) > MAX_TILT_RAD || std::abs(pitch) > MAX_TILT_RAD) {
-      transition_to(go2_msgs::msg::RobotState::ERROR, "Robot fell over (tilt > 60 deg)");
-      return;
-    }
-
     // Check if robot has returned to starting point (within tolerance) and stopped
     if (state_ == go2_msgs::msg::RobotState::RETURNING && navigation_active_) {
       const double dist = distance_to_home();
@@ -1029,6 +1025,42 @@ private:
         complete_return_home();
       }
     }
+  }
+
+  // A robot whose body stays tilted past 60 degrees for half a second has
+  // fallen: it goes to ERROR, the operator's maintenance, and says so once.
+  void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
+  {
+    const auto & q = message->orientation;
+    const double roll = std::atan2(2.0 * (q.w * q.x + q.y * q.z), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+    const double pitch = std::asin(std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0));
+    constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
+    constexpr double FALL_CONFIRM_SEC = 0.5;
+    const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
+    if (std::abs(roll) <= MAX_TILT_RAD && std::abs(pitch) <= MAX_TILT_RAD) {
+      tilted_since_.reset();
+      return;
+    }
+    if (!tilted_since_) {
+      tilted_since_ = stamp;
+    }
+    if ((stamp - *tilted_since_).seconds() < FALL_CONFIRM_SEC || fall_reported_) {
+      return;
+    }
+    fall_reported_ = true;
+    char reason[96];
+    std::snprintf(
+      reason, sizeof(reason), "Robot fell over (roll %.0f deg, pitch %.0f deg)",
+      roll * 180.0 / M_PI, pitch * 180.0 / M_PI);
+    stop_robot();
+    navigation_active_ = false;
+    active_algorithm_.clear();
+    transition_to(go2_msgs::msg::RobotState::ERROR, reason);
+    go2_msgs::msg::SafetyAlert alert;
+    alert.robot_id = robot_id_;
+    alert.cause = go2_msgs::msg::SafetyAlert::FALLEN;
+    alert.stamp = this->get_clock()->now();
+    safety_alert_publisher_->publish(alert);
   }
 
   void exploration_status_callback(
@@ -1143,6 +1175,7 @@ private:
     message.pose = pose_;
     message.mission_distance = static_cast<float>(mission_distance_);
     message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
+    message.reason = state_ == go2_msgs::msg::RobotState::ERROR ? error_reason_ : "";
     publisher_->publish(message);
     if (from_timer) {
       publish_trajectory_status();
@@ -1221,6 +1254,11 @@ private:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
+  rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
+  std::optional<rclcpp::Time> tilted_since_;
+  bool fall_reported_{false};
+  std::string error_reason_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
   struct BehaviorClients

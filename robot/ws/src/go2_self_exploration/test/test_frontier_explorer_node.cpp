@@ -81,6 +81,23 @@ protected:
   std::size_t bans() const {return node->banned_goals_.size();}
   int failures() const {return node->consecutive_goal_failures_;}
 
+  // A goal under way, sent age seconds ago.
+  void goalUnderWay(robot_utils::Point2D goal, double age)
+  {
+    node->goal_active_ = true;
+    node->last_goal_position_ = goal;
+    node->last_goal_sent_at_ = node->get_clock()->now() - rclcpp::Duration::from_seconds(age);
+  }
+
+  void cliffStop(uint8_t cause = go2_msgs::msg::SafetyAlert::CLIFF)
+  {
+    go2_msgs::msg::SafetyAlert stop;
+    stop.cause = cause;
+    node->onCliffStop(stop);
+  }
+
+  bool givingWay() const {return node->giving_way_;}
+
   std::shared_ptr<FrontierExplorerNode> node;
 };
 
@@ -172,6 +189,36 @@ TEST_F(FrontierExplorerNodeTest, SetsAReachedGoalAsideWithoutCountingAFailure)
   finishGoal({3.0, 4.0}, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(bans(), 2u);
   EXPECT_EQ(failures(), 1);
+}
+
+// cliff_guard holds the robot short of a drop on the way to the goal.
+TEST_F(FrontierExplorerNodeTest, SetsAGoalPastADropAsideAtOnce)
+{
+  // Just sent: the robot may still be turning away from an edge behind it.
+  goalUnderWay({5.0, 1.0}, 0.0);
+  cliffStop();
+  EXPECT_EQ(bans(), 0u);
+
+  goalUnderWay({5.0, 1.0}, 5.0);
+  cliffStop();
+  EXPECT_EQ(bans(), 1u);
+  EXPECT_TRUE(givingWay());
+  // Once is enough: the stops that follow until the cancel lands change nothing.
+  cliffStop();
+  EXPECT_EQ(bans(), 1u);
+
+  // And the cancel's result counts no failure.
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(failures(), 0);
+}
+
+TEST_F(FrontierExplorerNodeTest, IgnoresAStopWithNoGoalOrForAnotherCause)
+{
+  cliffStop();
+  EXPECT_EQ(bans(), 0u);
+  goalUnderWay({5.0, 1.0}, 5.0);
+  cliffStop(go2_msgs::msg::SafetyAlert::SENSOR_SILENT);
+  EXPECT_EQ(bans(), 0u);
 }
 
 TEST_F(FrontierExplorerNodeTest, WaitsWhenAFrontierIsLeftOnlyForAnotherRobot)

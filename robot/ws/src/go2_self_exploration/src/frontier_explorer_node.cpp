@@ -34,6 +34,13 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
     "/exploration_goals", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onGoalAnnounced, this, std::placeholders::_1));
 
+  // go2_nav's cliff_guard holds the robot short of a drop, whatever Nav2
+  // asks: the goal past it is set aside at once, rather than after Nav2 has
+  // tried and recovered for a minute against the edge.
+  cliff_stops_ = this->create_subscription<go2_msgs::msg::SafetyAlert>(
+    "cliff_stop", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onCliffStop, this, std::placeholders::_1));
+
   state_publish_timer_ = this->create_wall_timer(
     STATE_PUBLISH_PERIOD,
     std::bind(&FrontierExplorerNode::publishCurrentState, this));
@@ -286,6 +293,23 @@ void FrontierExplorerNode::giveWayIfGoalTaken()
   }
 }
 
+void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
+{
+  if (!goal_active_ || giving_way_ || stop.cause != go2_msgs::msg::SafetyAlert::CLIFF ||
+    this->get_clock()->now() - last_goal_sent_at_ < CLIFF_GRACE)
+  {
+    return;
+  }
+  RCLCPP_WARN(
+    this->get_logger(),
+    "A drop stands between the robot and its goal (x=%.2f, y=%.2f), banning it for %lds.",
+    last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
+  banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+  // Not a failure of Nav2's: the result of the cancel is not counted.
+  giving_way_ = true;
+  nav_client_->async_cancel_all_goals();
+}
+
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
 {
   try {
@@ -324,6 +348,7 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   goal_active_ = true;
   giving_way_ = false;
   last_goal_position_ = {pose.pose.position.x, pose.pose.position.y};
+  last_goal_sent_at_ = this->get_clock()->now();
   announceGoal();
 
   RCLCPP_INFO(

@@ -20,6 +20,7 @@
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_goal.hpp"
+#include "go2_msgs/msg/safety_alert.hpp"
 
 class FrontierExplorerNodeTest;
 
@@ -70,6 +71,9 @@ private:
   static constexpr std::chrono::milliseconds ACTION_SERVER_WAIT{100};
   static constexpr std::chrono::milliseconds WARNING_THROTTLE_PERIOD{5000};
   static constexpr std::chrono::seconds ANNOUNCEMENT_TIMEOUT{5};
+  // A goal this young is still being turned towards: a drop reported now was
+  // on the way to the goal before it.
+  static constexpr std::chrono::seconds CLIFF_GRACE{2};
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -80,6 +84,7 @@ private:
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
   rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
   rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
+  rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stops_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -97,6 +102,7 @@ private:
   bool goal_active_{false};
   bool giving_way_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
+  rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
@@ -114,6 +120,7 @@ private:
   bool isRecent(const AnnouncedGoal & goal);
   std::vector<robot_utils::Point2D> otherRobotGoals();
   void giveWayIfGoalTaken();
+  void onCliffStop(const go2_msgs::msg::SafetyAlert & stop);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);
