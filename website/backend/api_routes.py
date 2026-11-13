@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
+from pydantic import ValidationError
 
 from constants.http_status import (
     BAD_REQUEST_CODE,
@@ -35,6 +36,8 @@ from constants.obstacle import (
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
+from schemas import TrajectorySchema, validation_message
+from socket_events import emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
@@ -78,6 +81,40 @@ def return_home_robot(robot_id):
         accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
     logger.info("Return-to-base %s: %s", robot_id, message)
     return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
+def follow_trajectory(robot_id):
+    try:
+        waypoints = _waypoints_from(request.get_json(silent=True))
+    except ValidationError as error:
+        return jsonify(id=robot_id, accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
+    try:
+        accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Trajectory of %d waypoint(s) for %s: %s", len(waypoints), robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["DELETE"])
+def cancel_trajectory(robot_id):
+    try:
+        accepted, message = robot_client.stop_mission(robot_id)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Cancel trajectory of %s: %s", robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+def _waypoints_from(body):
+    return TrajectorySchema.model_validate(body).model_dump()["waypoints"]
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])

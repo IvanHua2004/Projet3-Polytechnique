@@ -1,0 +1,80 @@
+<section class="planner" aria-label="Trajectoire manuelle">
+  <div class="planner-title">Trajectoire manuelle</div>
+
+  <div class="planner-subtitle">Robot</div>
+  <div class="robot-choice" role="radiogroup" aria-label="Robot">
+    @for (robot of robots(); track robot.id) {
+      <button
+        type="button"
+        role="radio"
+        [attr.aria-checked]="plannedRobotId() === robot.id"
+        [class.chosen]="plannedRobotId() === robot.id"
+        (click)="select(robot)"
+      >
+        <span [class]="'robot-dot status-' + robot.status + '-bg'"></span>
+        <span class="robot-name">{{ robot.name }}</span>
+        <span class="robot-status">{{ statusLabel[robot.status] }}</span>
+      </button>
+    }
+  </div>
+
+  @if (plannedRobot(); as robot) {
+    @if (active(); as active) {
+      @if (active.status === trajectoryStatus.Running) {
+        <div class="progress" role="status">
+          <span>Point {{ active.waypointIndex + 1 }}/{{ active.waypointCount }} en cours</span>
+          <button type="button" class="stop" (click)="stop(robot.id)">Arrêter</button>
+        </div>
+      } @else if (active.status === trajectoryStatus.Blocked) {
+        <p class="blocked" role="alert">
+          Obstacle : le point {{ active.waypointIndex + 1 }} est
+          inaccessible. Tracez une nouvelle trajectoire.
+        </p>
+      }
+    }
+
+    @if (!isAvailable(robot)) {
+      <p class="hint">Le robot doit être « En ligne » pour recevoir une trajectoire.</p>
+    } @else {
+      <p class="hint">Cliquez sur la carte pour ajouter les points de passage, dans l'ordre.</p>
+    }
+
+    <div class="planner-subtitle">Points de passage ({{ draft().length }}/{{ maxWaypoints }})</div>
+    @if (draft().length) {
+      <ol class="waypoint-list">
+        @for (point of draft(); track $index) {
+          <li>
+            <span class="waypoint-index">{{ $index + 1 }}</span>
+            <span class="waypoint-coords"
+              >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
+            >
+            <button
+              type="button"
+              class="link"
+              [attr.aria-label]="'Retirer le point ' + ($index + 1)"
+              (click)="remove($index)"
+            >
+              Retirer
+            </button>
+          </li>
+        }
+      </ol>
+      <div class="draft-actions">
+        <button type="button" class="secondary" (click)="removeLast()">Annuler le dernier</button>
+        <button type="button" class="secondary" (click)="clear()">Effacer</button>
+      </div>
+    } @else {
+      <p class="empty">Aucun point.</p>
+    }
+
+    <button type="button" class="send" [disabled]="!canSend()" (click)="send()">
+      {{ sending() ? 'Envoi…' : 'Envoyer la trajectoire' }}
+    </button>
+  } @else {
+    <p class="hint">Choisissez le robot à guider, ici ou sur la carte.</p>
+  }
+
+  @if (result(); as result) {
+    <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
+  }
+</section>

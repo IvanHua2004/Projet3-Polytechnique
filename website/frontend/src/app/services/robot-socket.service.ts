@@ -7,10 +7,12 @@ import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
+import { TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
 import { MapDataService } from '@app/services/map-data.service';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
+import { TrajectoryService } from '@app/services/trajectory.service';
 import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -19,6 +21,7 @@ export class RobotSocketService {
   private readonly mapData = inject(MapDataService);
   private readonly obstacleData = inject(ObstacleService);
   private readonly missionHistory = inject(MissionHistoryService);
+  private readonly trajectoryData = inject(TrajectoryService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -44,5 +47,8 @@ export class RobotSocketService {
     });
     this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
     this.socket.on(SocketEvent.MissionsUpdate, () => this.missionHistory.notifyChanged());
+    this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
+      this.trajectoryData.update(trajectory),
+    );
   }
 }

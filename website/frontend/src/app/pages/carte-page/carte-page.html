@@ -1,13 +1,41 @@
 <app-dashboard-header />
 
 <app-page-shell title="Carte combinée de l'exploration">
+  <div class="edit-bar">
+    <button
+      type="button"
+      class="edit-toggle"
+      [class.active]="editing()"
+      [attr.aria-pressed]="editing()"
+      (click)="toggleEditing()"
+    >
+      {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
+    </button>
+    <button
+      type="button"
+      class="edit-toggle"
+      [class.active]="planning()"
+      [attr.aria-pressed]="planning()"
+      (click)="togglePlanning()"
+    >
+      {{ planning() ? 'Quitter la trajectoire' : 'Définir une trajectoire' }}
+    </button>
+    @if (editing()) {
+      <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
+    } @else if (planning()) {
+      <span class="edit-hint"
+        >Choisissez un robot, puis cliquez sur la carte pour placer ses points de passage.</span
+      >
+    }
+  </div>
+
   <div class="map-layout">
     <div class="combined-map">
       @if (map(); as map) {
         <div
           #frame
           class="map-frame"
-          [class.editing]="editing()"
+          [class.editing]="editing() || canPlaceWaypoints()"
           [style.aspect-ratio]="map.width + ' / ' + map.height"
           [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
           (click)="clickMap($event, frame)"
@@ -41,14 +69,57 @@
             ></div>
           }
 
+          <svg
+            class="path-layer"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            @for (path of activePaths(); track path.id) {
+              <polyline
+                class="path-line"
+                [class.blocked]="path.blocked"
+                [attr.points]="path.line"
+              />
+              @if (path.currentLine; as currentLine) {
+                <polyline class="path-line current" [attr.points]="currentLine" />
+              }
+            }
+            @if (draftPath(); as draft) {
+              <polyline class="path-line draft" [attr.points]="draft.line" />
+            }
+          </svg>
+
+          @for (path of activePaths(); track path.id) {
+            @for (point of path.points; track $index) {
+              <span
+                class="waypoint"
+                [class.reached]="!path.blocked && $index < path.current"
+                [class.current]="!path.blocked && $index === path.current"
+                [class.blocked]="path.blocked && $index === path.current"
+                [style.left.%]="point.left"
+                [style.top.%]="point.top"
+                [title]="path.id + ' : point ' + ($index + 1)"
+                >{{ $index + 1 }}</span
+              >
+            }
+          }
+          @if (draftPath(); as draft) {
+            @for (point of draft.points; track $index) {
+              <span class="waypoint draft" [style.left.%]="point.left" [style.top.%]="point.top">{{
+                $index + 1
+              }}</span>
+            }
+          }
+
           @for (marker of robotMarkers(); track marker.robot.id) {
             <button
               type="button"
               class="marker robot-marker"
-              [class.selected]="isSelected(marker.robot.id)"
-              [disabled]="!isSelectable(marker.robot)"
-              [attr.aria-pressed]="isSelected(marker.robot.id)"
-              (click)="toggleSelect(marker.robot)"
+              [class.selected]="isHighlighted(marker.robot)"
+              [disabled]="!planning() && !isSelectable(marker.robot)"
+              [attr.aria-pressed]="isHighlighted(marker.robot)"
+              (click)="clickRobot(marker.robot)"
               [style.left.%]="marker.point.left"
               [style.top.%]="marker.point.top"
             >
@@ -83,6 +154,9 @@
       @if (editing()) {
         <app-obstacle-palette />
       }
+      @if (planning()) {
+        <app-trajectory-planner />
+      }
 
       <div class="panel legend">
         <section class="legend-section" aria-label="États des robots">
@@ -107,6 +181,14 @@
           <div class="legend-item">
             <span class="legend-swatch placed"></span>
             <span>Obstacle ajouté</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch path"></span>
+            <span>Trajectoire</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-swatch path-blocked"></span>
+            <span>Trajectoire bloquée</span>
           </div>
           <div class="legend-item">
             <span class="legend-swatch unknown"></span>

@@ -29,6 +29,7 @@ the frontend receives.
 | `4` | `IDENTIFYING` | Identifying itself |
 | `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
 | `6` | `NOT_READY` | Connected, but its leg controller is not active yet (simulation still starting): it can neither identify itself nor walk. Becomes `IDLE` by itself |
+| `7` | `NAVIGATING` | Following a manual trajectory (R.F.13) |
 | — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
@@ -46,7 +47,8 @@ the frontend receives.
 |---|---|---|
 | GET | `/api/robots` | List the configured robots (`ROBOT_IDS`) with their last state/battery |
 | POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1). Simulation only for now, see below |
-| POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
+| POST | `/api/robots/:id/trajectory` | Send waypoints to follow in order (R.F.13) |
+| DELETE | `/api/robots/:id/trajectory` | Stop that robot's trajectory, or clear a blocked one |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
 | POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
@@ -59,9 +61,10 @@ the frontend receives.
 // says IDENTIFYING for the length of the gesture, then IDLE.
 // → 200 { "id": "go2_1", "accepted": true, "message": "Identifying" }
 
-// POST goto
-{ "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
-// → 202 { "id": "robot-1", "status": "accepted" }
+// POST trajectory: 1 to 50 waypoints in the map frame. 200 accepted, 400 bad
+// waypoints, 409 refused (robot not IDLE, Nav2 not ready), 503 unreachable.
+{ "waypoints": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
+// → 200 { "id": "go2_1", "accepted": true, "message": "Following 2 waypoint(s)" }
 
 // GET paths?x=1&y=2
 // → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
@@ -238,6 +241,10 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
+| frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
+| backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
+| robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
+| backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
 
 Each robot is sent the command in turn, and the body carries one result per
 robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them up:

@@ -119,6 +119,16 @@
   border: 1px solid rgba(34, 211, 238, 0.6);
 }
 
+.legend-swatch.path {
+  height: 0.2em;
+  background: var(--teal);
+}
+
+.legend-swatch.path-blocked {
+  height: 0.2em;
+  background: var(--red);
+}
+
 .legend-swatch.placed {
   background: #e6661a;
   outline: 1px solid #ffffff;
@@ -140,6 +150,78 @@
 
 .placed-obstacle.cylinder {
   border-radius: 50%;
+}
+
+.path-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.path-line {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.path-line.draft {
+  stroke: var(--cyan);
+  stroke-dasharray: 6 4;
+}
+
+.path-line.current {
+  stroke-width: 3.5;
+  animation: path-blink 0.9s ease-in-out infinite;
+}
+
+@keyframes path-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.path-line.blocked {
+  stroke: var(--red);
+  stroke-dasharray: 3 3;
+}
+
+.waypoint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  border: 1px solid #ffffff;
+  background: var(--teal);
+  color: var(--bg);
+  font-size: 0.65rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.waypoint.draft {
+  background: var(--cyan);
+}
+
+.waypoint.reached {
+  opacity: 0.45;
+}
+
+.waypoint.current {
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.45);
+}
+
+.waypoint.blocked {
+  background: var(--red);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.45);
 }
 
 .robot-marker {
@@ -288,7 +370,6 @@
   .marker-zone {
     font-size: 0.62rem;
   }
-
 }
 
 /* Touch screens: give the robot markers a finger-sized hit area. */
@@ -296,5 +377,11 @@
   .robot-marker {
     min-height: 2.75rem;
     padding: 0.35rem 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-line.current {
+    animation: none;
   }
 }
