@@ -1,37 +1,6 @@
 // Copyright 2026 INF3995-102
-//
-// Find where the ground ends in a drop too deep to step down, from the depth
-// camera's point cloud: the edge of tunnels.sdf's gallery, 1.6 m up, or a
-// stair. The Velodyne cannot do it (see ground_filter.hpp); the camera can,
-// because its rays are half a degree apart where the lidar's are two.
-//
-// A ray that passes over an edge lands on whatever lies below, far beyond where
-// the ground it should have met was. So each column of the image is walked from
-// its lowest ray up, the ground it has seen so far in hand, and each ray is
-// asked what the gentlest ground from there to its landing point would be: a
-// straight line. Steeper than the Go2 can walk down, and deeper than it can
-// step, and the ground is not there: the edge is at the last ground seen.
-//
-// Asking for the gentlest ground is what tells a ledge from a hill. Over a
-// crest a ray also lands far and low, but along a line of a few degrees, which
-// a walkable slope explains; seen from 1 m, a ledge's line is the ray's own
-// 17 degrees or more, which nothing walkable does. A ledge further off than
-// that reads as a slope too, until the robot is close enough for it not to.
-//
-// A ray that comes back with nothing counts the same way when ground falling
-// at the steepest walkable slope would still have been within the camera's
-// range: a void deeper than that range returns nothing at all.
-//
-// Under the camera's lowest ray, 0.7 m ahead of the robot's centre, there is
-// no ground in hand to compare with, only the robot's own footing, and that
-// is a poor ruler: walking down an 8 degree slope with the cloud placed by a
-// transform a few degrees late, the first ray lands 0.2 m below the feet, and
-// in simulation the robot was stopped four times down one hill. So a drop
-// there has to be deeper, blind_step, to count. Shallower ones are seen before
-// they come that close, which is why cliff_guard remembers them.
-//
-// Rays are in a gravity-aligned frame whose origin is on the ground under the
-// robot, base_footprint, as the ground filter's points are.
+// Find where the ground ends in a drop too deep to step down, from the depth camera's point
+// cloud.
 #pragma once
 
 #include <cstddef>

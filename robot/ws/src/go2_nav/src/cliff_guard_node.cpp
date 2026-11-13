@@ -1,47 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// The priority stop short of a drop. Every velocity command for the gait goes
-// through this node, whoever sends it: Nav2 exploring or following waypoints,
-// a recovery, a person driving. It finds the drops in the depth camera's cloud
-// (go2_nav/cliff_detector.hpp) and takes the translation out of any command
-// that heads for one (go2_nav/cliff_guard.hpp), for as long as it does.
-//
-// The gait keeps walking on the last command it was given, so a command that
-// was fine when it was sent is checked again at every look and every tick, and
-// overridden as soon as it is not.
-//
-// With the camera silent it cannot tell, so it lets no translation through
-// either: a robot that cannot look does not walk. A cloud a second late does
-// that for a moment, unannounced; three seconds of silence are a fault, and
-// raise an alert.
-//
-// Topics, relative so they follow the robot's namespace:
-//   cloud         in   the depth camera's organized cloud
-//   cmd_vel       in   what anyone wants the robot to do
-//   cmd_vel_safe  out  what the gait is given
-//   cliff_edges   out  the edges it remembers, as points for the costmaps
-//   safety_alert  out  one go2_msgs/SafetyAlert as a stop begins, with where
-//                      the edge is in the shared map
-//   cliff_stop    out  the same, at most once a second for as long as a
-//                      command for the robot to walk is held: what the
-//                      explorer drops its goal on
-//
-// Parameters:
-//   robot_id         name the alerts carry
-//   target_frame     gravity-aligned frame on the ground under the robot.
-//                    Default base_footprint
-//   odom_frame       frame the edges are remembered in. Default odom
-//   map_frame        shared frame alerts give the edge's position in.
-//                    Default map
-//   horizontal_fov   of the depth camera, in radians, as in
-//                    realsense_d455.xacro. Default 1.489
-//   sensor_timeout   how old the last look may be before the robot is held
-//                    still, in seconds. Default 1.0
-//   max_slope_deg    steepest slope walked down. Default 17
-//   max_step         deepest step walked down, in m. Default 0.15
-//   stop_distance    how near the robot's centre comes to an edge, in m.
-//                    Default 0.9
-//   half_width       half the lane the robot sweeps, in m. Default 0.4
+// The priority stop short of a drop.
 
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>

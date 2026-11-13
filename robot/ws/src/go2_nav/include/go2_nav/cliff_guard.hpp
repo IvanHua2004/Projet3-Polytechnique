@@ -1,19 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// Stop the robot short of the edges cliff_detector finds, whatever is driving
-// it: this stands between every velocity command and the gait.
-//
-// A command is let through unless it would carry the robot's centre to within
-// stop_distance of an edge: then its translation is taken out, for as long as
-// the command keeps asking. Turning on the spot is always let through, and so
-// is walking away, so the robot is never held at an edge with no way out.
-//
-// The camera looks ahead, 85 degrees wide, and sees no ground nearer than
-// 0.7 m from the robot's centre. So the edges it has seen are remembered, in
-// the odometry frame, while the robot is near them: an edge that has passed
-// under the camera's view, or that the robot has turned its back on, still
-// stops a command that heads for it. An edge is forgotten when the robot has
-// gone away from it, or when a later look sees unbroken ground where it was.
+// Stop the robot short of the edges cliff_detector finds, whatever is driving it.
 #pragma once
 
 #include <cstdint>

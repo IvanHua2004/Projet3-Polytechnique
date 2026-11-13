@@ -1,8 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// How far a map made by exploring matches the reference map_world made of the
-// same world: how much of the floor it covers, and whether its walls sit where
-// the reference's do. Free of ROS, so compare_maps and the tests share it.
+// How far a map made by exploring matches the reference map_world made of the same world.
 #pragma once
 
 #include <cstdint>

@@ -51,10 +51,8 @@ struct Look
   std::size_t width;
 };
 
-// What the camera sees with the robot standing at x on the scene's ground,
-// its body pitched nose-down by pitch. The rays come back in the robot's
-// footprint frame; believed_pitch is what the transform says the pitch is,
-// different from the truth when that transform is late.
+// What the camera sees with the robot standing at x on the scene's ground, its body pitched nose-
+// down by pitch.
 Look look(
   const Scene & scene, double robot_x = 0.0, double pitch = 0.0, double believed_pitch = NAN,
   std::size_t width = WIDTH)

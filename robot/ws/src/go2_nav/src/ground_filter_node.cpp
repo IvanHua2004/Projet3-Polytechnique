@@ -1,19 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// Publish cloud_out, the Velodyne cloud with the ground taken out, from
-// cloud_in. How the ground is told apart, and why, is in
-// go2_nav/ground_filter.hpp. scan_converter.launch.py starts one per robot,
-// ahead of pointcloud_to_laserscan; the costmaps and the collision monitor
-// read its output too.
-//
-// Parameters:
-//   target_frame       gravity-aligned frame on the ground under the robot,
-//                      which the output is in. Default base_footprint
-//   transform_timeout  how long to wait for the cloud's transform, in seconds,
-//                      before using the latest one instead. Default 0.1
-//   max_slope_deg      steepest slope still ground. Default 20
-//   self_radius        points closer are the robot itself, in m. Default 0.45
-//   columns            columns the full turn is split into. Default 440
+// Publish cloud_out, the Velodyne cloud with the ground taken out, from cloud_in.
 
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/LinearMath/Transform.h>
