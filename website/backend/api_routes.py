@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
+from pydantic import ValidationError
 
 from constants.http_status import (
     BAD_REQUEST_CODE,
@@ -26,9 +27,9 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from constants.trajectory import MAX_WAYPOINTS
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
+from schemas import TrajectorySchema, validation_message
 from socket_events import emit_obstacles_update
 
 api = Blueprint("api", __name__)
@@ -77,9 +78,10 @@ def return_home_robot(robot_id):
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
 def follow_trajectory(robot_id):
-    waypoints, invalid = _waypoints_from(request.get_json(silent=True) or {})
-    if invalid:
-        return jsonify(id=robot_id, accepted=False, message=invalid), BAD_REQUEST_CODE
+    try:
+        waypoints = _waypoints_from(request.get_json(silent=True))
+    except ValidationError as error:
+        return jsonify(id=robot_id, accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
     try:
         accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
@@ -105,14 +107,7 @@ def cancel_trajectory(robot_id):
 
 
 def _waypoints_from(body):
-    """Return the requested waypoints and None, or None and why they are refused."""
-    waypoints = body.get("waypoints")
-    if not isinstance(waypoints, list) or not 1 <= len(waypoints) <= MAX_WAYPOINTS:
-        return None, f"waypoints must be a list of 1 to {MAX_WAYPOINTS} points"
-    for point in waypoints:
-        if not isinstance(point, dict) or not _number(point.get("x")) or not _number(point.get("y")):
-            return None, "each waypoint must have numeric x and y"
-    return [{"x": float(point["x"]), "y": float(point["y"])} for point in waypoints], None
+    return TrajectorySchema.model_validate(body).model_dump()["waypoints"]
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])

@@ -33,6 +33,9 @@ def test_a_trajectory_is_sent_to_the_selected_robot(client, monkeypatch):
     {"waypoints": [{"x": 1.0}]},
     {"waypoints": [{"x": "a", "y": 1.0}]},
     {"waypoints": [{"x": True, "y": 1.0}]},
+    {"waypoints": [{"x": "1.0", "y": 1.0}]},
+    {"waypoints": {"x": 1.0, "y": 1.0}},
+    [],
     {"waypoints": [{"x": 0.0, "y": 0.0}] * (MAX_WAYPOINTS + 1)},
 ])
 def test_a_bad_trajectory_is_refused_before_reaching_the_robot(client, monkeypatch, body):
@@ -115,3 +118,22 @@ def test_a_dashboard_that_connects_gets_the_current_trajectories(monkeypatch):
     received = extensions.socketio.test_client(app).get_received()
 
     assert {"name": SocketEvent.TRAJECTORY_UPDATE, "args": [trajectory], "namespace": "/"} in received
+
+
+def test_a_refused_trajectory_says_which_field_is_wrong(client):
+    body = {"waypoints": [{"x": 1.0, "y": 2.0}, {"x": "a", "y": 1}]}
+
+    response = client.post("/api/robots/go2_1/trajectory", json=body)
+
+    assert response.get_json()["message"] == "waypoints.1.x: Input should be a valid number"
+
+
+def test_integer_coordinates_reach_the_robot_as_floats(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(extensions.robot_client, "follow_trajectory",
+                        lambda robot_id, waypoints: calls.append(waypoints) or (True, "Following"))
+
+    client.post("/api/robots/go2_1/trajectory", json={"waypoints": [{"x": 1, "y": -2}]})
+
+    assert calls == [[{"x": 1.0, "y": -2.0}]]
+    assert all(isinstance(value, float) for value in calls[0][0].values())
