@@ -9,6 +9,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExplorationGoal.msg"
   "msg/RobotState.msg"
   "msg/ExplorationStatus.msg"
+  "msg/TrajectoryStatus.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"
@@ -17,6 +18,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/StopExploration.srv"
   "srv/SpawnObstacle.srv"
   "srv/RemoveObstacle.srv"
+  "srv/FollowTrajectory.srv"
   DEPENDENCIES geometry_msgs
 )
 

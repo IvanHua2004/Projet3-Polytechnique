@@ -1,0 +1,6 @@
+# FollowTrajectory.srv
+string robot_id
+geometry_msgs/Point[] waypoints
+---
+bool success
+string message

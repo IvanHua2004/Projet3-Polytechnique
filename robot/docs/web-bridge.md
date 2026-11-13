@@ -232,7 +232,7 @@ allocation, can deadlock on a lock one of those threads held.
 ## What rosbridge lets through
 
 Only what the backend uses: calls to `/*/start_mission`, `/*/stop_mission`,
-`/*/identify` and `/*/return_home`, and subscriptions to `/*/robot_state`. Publishing on any topic, calling any
+`/*/identify`, `/*/return_home` and `/*/follow_trajectory`, and subscriptions to `/*/robot_state` and `/*/trajectory_status`. Publishing on any topic, calling any
 other service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
