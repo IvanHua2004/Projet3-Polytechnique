@@ -1,9 +1,15 @@
 <app-dashboard-header />
 
-<app-page-shell title="Historique des missions">
+<app-page-shell title="Missions" [compact]="true">
   <div class="toolbar">
-    <div class="limit-filter" role="group" aria-label="Nombre de missions à afficher">
-      <span class="limit-label">Les plus récentes&nbsp;:</span>
+    @if (missionList.hasValue() && missionList.value().total > 0) {
+      <span class="mission-total">
+        {{ missionList.value().missions.length }} sur {{ missionList.value().total }}
+        mission{{ missionList.value().total > 1 ? 's' : '' }}
+      </span>
+    }
+    <div class="segmented" role="group" aria-label="Nombre de missions à afficher">
+      <span class="segmented-label">Afficher</span>
       @for (option of limitOptions; track option.limit) {
         <button
           class="limit-btn"
@@ -15,109 +21,84 @@
         </button>
       }
     </div>
-    <div class="limit-filter" role="group" aria-label="Attribut de tri des missions">
-      <span class="limit-label">Trier par&nbsp;:</span>
+  </div>
+
+  <div class="mission-table">
+    <div class="list-head" role="group" aria-label="Trier les missions">
+      <span class="head-sort-label">Trier par</span>
       @for (option of sortOptions; track option.sort) {
         <button
-          class="limit-btn sort-btn"
+          class="sort-btn"
+          [class]="'sort-btn head-' + option.sort"
           [class.active]="sort() === option.sort"
           [attr.aria-pressed]="sort() === option.sort"
           (click)="sortBy(option.sort)"
         >
           {{ option.label }}
-          @if (sort() === option.sort) {
-            <span class="sort-arrow" aria-hidden="true">{{ order() === descending ? '↓' : '↑' }}</span>
-          }
+          <span class="sort-arrow" aria-hidden="true">
+            @if (sort() === option.sort) {
+              {{ order() === descending ? '↓' : '↑' }}
+            } @else {
+              ↕
+            }
+          </span>
         </button>
       }
+      <span class="head-static head-status">Statut</span>
+      <span class="head-static head-events">Événements</span>
     </div>
-    @if (missionList.hasValue() && missionList.value().total > 0) {
-      <span class="mission-total">
-        {{ missionList.value().missions.length }} sur {{ missionList.value().total }}
-        mission{{ missionList.value().total > 1 ? 's' : '' }}
-      </span>
+
+    @if (missionList.hasValue()) {
+      <ul class="missions" [class.refreshing]="missionList.isLoading()">
+        @for (mission of missionList.value().missions; track mission.id) {
+          <li class="mission" [class.open]="openedId() === mission.id" [class]="'mission is-' + mission.status">
+            <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
+              <span class="cell cell-date">
+                <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
+                <span class="mission-time">{{ mission.startedAt | date: timeFormat }}</span>
+              </span>
+              <span class="cell cell-status">
+                <span [class]="'mission-status status-' + mission.status">{{ statusLabel[mission.status] }}</span>
+              </span>
+              <span class="cell cell-robots">
+                <span class="mission-robots">
+                  @for (robot of mission.robots; track robot) {
+                    <span class="robot-chip">{{ robot }}</span>
+                  }
+                </span>
+              </span>
+              <span class="cell cell-duration" data-label="Durée">
+                @if (mission.duration !== null) {
+                  <span class="mission-duration">{{ formatDuration(mission.duration) }}</span>
+                } @else {
+                  <span class="placeholder">—</span>
+                }
+              </span>
+              <span class="cell cell-distance" data-label="Distance">
+                @if (mission.distance !== null) {
+                  <span class="mission-distance">{{ mission.distance | number: distanceFormat }} m</span>
+                } @else {
+                  <span class="placeholder">—</span>
+                }
+              </span>
+              <span class="cell cell-events">
+                <span class="mission-count">{{ mission.eventCount }} événement{{ mission.eventCount > 1 ? 's' : '' }}</span>
+              </span>
+              <span class="chevron" aria-hidden="true"></span>
+            </button>
+
+            @if (openedId() === mission.id) {
+              <app-mission-detail [log]="openedLog" [map]="openedMap" />
+            }
+          </li>
+        } @empty {
+          <li class="message empty-state">Aucune mission enregistrée pour le moment.</li>
+        }
+      </ul>
+    } @else if (missionList.error()) {
+      <p class="message message-error">{{ unreachableMessage }}</p>
+    } @else {
+      <p class="message loading">Chargement…</p>
     }
   </div>
-
-  @if (missionList.hasValue()) {
-    <ul class="missions">
-      @for (mission of missionList.value().missions; track mission.id) {
-        <li class="mission" [class.open]="openedId() === mission.id">
-          <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
-            <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
-            <span class="mission-time">{{ mission.startedAt | date: timeFormat }}</span>
-            <span class="mission-robots">{{ mission.robots.join(', ') }}</span>
-            <span class="mission-count">{{ mission.eventCount }} événement{{ mission.eventCount > 1 ? 's' : '' }}</span>
-            @if (mission.duration !== null) {
-              <span class="mission-duration">{{ formatDuration(mission.duration) }}</span>
-            }
-            @if (mission.distance !== null) {
-              <span class="mission-distance">{{ mission.distance | number: distanceFormat }} m</span>
-            }
-            <span class="chevron" aria-hidden="true"></span>
-          </button>
-
-          @if (openedId() === mission.id) {
-            <div class="mission-log">
-              <div class="mission-events">
-                @if (openedLog.hasValue()) {
-                  <ul class="mission-summary">
-                    @let duration = openedLog.value().duration;
-                    @if (duration !== null) {
-                      <li><span class="event-robot">Durée</span> : {{ formatDuration(duration) }}</li>
-                    }
-                    @if (openedLog.value().robots.length > 0) {
-                      <li><span class="event-robot">Robots</span> : {{ openedLog.value().robots.join(', ') }}</li>
-                    }
-                  </ul>
-                  <ul class="distance-list">
-                    @for (distance of openedLog.value().distances | keyvalue; track distance.key) {
-                      <li>
-                        <span class="event-robot">{{ distance.key }}</span> :
-                        {{ distance.value | number: distanceFormat }} m parcourus
-                      </li>
-                    }
-                  </ul>
-                  <ol class="event-log">
-                    @for (event of openedLog.value().events; track $index) {
-                      <li>
-                        <span class="event-robot">{{ event.robot }}</span> :
-                        <span [class]="'status-' + statusForState.get(event.event)">{{ event.event }}</span>&ngsp;<time class="event-time">{{ event.at | date: eventTimeFormat }}</time>
-                      </li>
-                    } @empty {
-                      <li class="message">Aucun événement enregistré pour cette mission.</li>
-                    }
-                  </ol>
-                } @else if (openedLog.error()) {
-                  <p class="message message-error">{{ unreachableMessage }}</p>
-                } @else {
-                  <p class="message">Chargement…</p>
-                }
-              </div>
-
-              <div class="mission-map">
-                @if (openedMap.hasValue()) {
-                  @if (openedMap.value(); as map) {
-                    <img class="mission-map-image" [src]="map.image" alt="Carte des zones explorées à la fin de la mission" />
-                  } @else {
-                    <p class="message">Aucune carte enregistrée pour cette mission.</p>
-                  }
-                } @else if (openedMap.error()) {
-                  <p class="message message-error">{{ unreachableMessage }}</p>
-                } @else {
-                  <p class="message">Chargement de la carte…</p>
-                }
-              </div>
-            </div>
-          }
-        </li>
-      } @empty {
-        <li class="message">Aucune mission enregistrée pour le moment.</li>
-      }
-    </ul>
-  } @else if (missionList.error()) {
-    <p class="message message-error">{{ unreachableMessage }}</p>
-  } @else {
-    <p class="message">Chargement…</p>
-  }
 </app-page-shell>

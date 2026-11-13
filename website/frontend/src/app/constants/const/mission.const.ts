@@ -4,13 +4,11 @@ import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 
 export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
-  [MissionStatus.Starting]: 'Démarrage',
   [MissionStatus.InProgress]: 'En cours',
   [MissionStatus.Finished]: 'Terminée',
   [MissionStatus.Failed]: 'Échouée',
+  [MissionStatus.Interrupted]: 'Interrompue',
 };
-
-export const MISSION_ID_LENGTH = 4;
 
 export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';
 
@@ -30,7 +28,7 @@ export const MISSION_SORT_OPTIONS: MissionSortOption[] = [
 ];
 
 export const MISSION_TIME_FORMAT = 'h:mm a';
-export const EVENT_TIME_FORMAT = 'yyyy-MM-dd h:mm:ss a';
+export const EVENT_TIME_FORMAT = 'h:mm:ss a';
 export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const DISTANCE_FORMAT = '1.1-1';

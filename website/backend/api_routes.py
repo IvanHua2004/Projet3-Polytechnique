@@ -34,7 +34,7 @@ from constants.obstacle import (
 )
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
-from socket_events import emit_obstacles_update
+from socket_events import emit_missions_update, emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
@@ -282,6 +282,7 @@ def start_mission():
     if status_code == OK_CODE:
         mission_id = mission_logger.start(
             [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        emit_missions_update()
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,

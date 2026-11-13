@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 
 import mission_logger as mission_logger_module
+from constants.mission_record_status import MissionRecordStatus
 from constants.robot_state import RobotState
 from mission_logger import MissionLogger
 
@@ -198,8 +199,8 @@ def test_the_map_is_neither_in_the_log_nor_in_the_list(logger):
     logger.update_map(MAP)
     logger.log("go2_1", RobotState.IDLE)
 
-    assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots"}
-    assert set(logger.missions()[0]) == {"id", "startedAt", "eventCount", "distance", "duration", "robots"}
+    assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots", "status"}
+    assert set(logger.missions()[0]) == {"id", "startedAt", "eventCount", "distance", "duration", "robots", "status"}
 
 
 def test_a_saved_map_survives_a_backend_restart(logger, db_path):
@@ -319,4 +320,54 @@ def test_the_limit_applies_after_the_sort(logger, clock):
     run_mission(logger, clock, ["go2_1"], 20)
 
     assert [mission["id"] for mission in logger.missions(2, "duration", True)] == [1, 3]
+
+
+def statuses(logger):
+    return {mission["id"]: mission["status"] for mission in logger.missions()}
+
+
+def test_a_mission_is_in_progress_until_its_last_robot_ends_it(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert statuses(logger) == {1: MissionRecordStatus.IN_PROGRESS}
+    assert logger.mission(1)["status"] == MissionRecordStatus.IN_PROGRESS
+
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert statuses(logger) == {1: MissionRecordStatus.FINISHED}
+
+
+def test_a_mission_a_robot_left_in_error_has_failed(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.log("go2_1", RobotState.ERROR)
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert logger.mission(1)["status"] == MissionRecordStatus.FAILED
+
+
+def test_a_mission_never_ended_is_interrupted_once_another_starts(logger):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.start(["go2_1"])
+
+    assert statuses(logger) == {1: MissionRecordStatus.INTERRUPTED, 2: MissionRecordStatus.IN_PROGRESS}
+
+
+def test_a_mission_left_open_is_interrupted_after_a_restart(logger, db_path):
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.EXPLORING)
+
+    assert MissionLogger(db_path).mission(1)["status"] == MissionRecordStatus.INTERRUPTED
+
+
+def test_log_says_whether_the_event_went_into_a_mission(logger):
+    assert logger.log("go2_1", RobotState.IDLE) is False
+
+    logger.start(["go2_1"])
+
+    assert logger.log("go2_2", RobotState.EXPLORING) is False
+    assert logger.log("go2_1", RobotState.EXPLORING) is True
+    assert logger.log("go2_1", RobotState.IDLE) is True
+    assert logger.log("go2_1", RobotState.EXPLORING) is False
 

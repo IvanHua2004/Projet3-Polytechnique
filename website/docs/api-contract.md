@@ -100,12 +100,16 @@ the frontend receives.
 // 400 for any other value. Missions without the sorted attribute come last. The limit
 // applies after the sort.
 // → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6,
-//                        "distance": 19.85, "duration": 125, "robots": ["go2_1", "go2_2"] }], "total": 37 }
+//                        "distance": 19.85, "duration": 125, "robots": ["go2_1", "go2_2"],
+//                        "status": "finished" }], "total": 37 }
+// status: inProgress while it records, finished once every robot left it, failed if one
+// left it in ERROR, interrupted if it never ended (another start, or a backend restart).
 
 // GET missions/3/logs: 404 if there is no such mission
 // → 200 { "id": 3, "startedAt": "2026-10-30T18:02:11+00:00",
 //         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }],
-//         "distances": { "go2_1": 12.35, "go2_2": 7.5 }, "duration": 125, "robots": ["go2_1", "go2_2"] }
+//         "distances": { "go2_1": 12.35, "go2_2": 7.5 }, "duration": 125, "robots": ["go2_1", "go2_2"],
+//         "status": "finished" }
 
 // GET missions/3/map: the map the dashboard last received before the mission ended,
 // in the shape of map_update. 404 if there is no such mission, or it has no map:
@@ -159,6 +163,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
+| `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -222,11 +227,12 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions?limit=&sort=&order=` | none → `{ missions, total }` | `api_routes.py` |
-| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots, status }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET`, `POST`, `DELETE /api/obstacles` | see Obstacles above | `api_routes.py` |
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -265,7 +271,7 @@ robot leaves the mission when it reports `IDLE` or `ERROR`, whether it was stopp
 or finished on its own, and recording ends once the last one has. `OFFLINE` does
 not count: the link can come back with the robot still exploring. When recording
 ends, the mission also keeps the last map the backend received on `/map`, as the
-same PNG it sends in `map_update`; the "Historique" page shows it next to the
+same PNG it sends in `map_update`; the "Missions" page shows it next to the
 events. It keeps as well the distance each robot travelled, in metres: the
 `mission_distance` of the `robot_state` message in which the robot left the
 mission, which the robot's state manager sums from its odometry while it is

@@ -1,21 +1,6 @@
 <app-dashboard-header />
 
 <app-page-shell title="Carte combinée de l'exploration">
-  <div class="edit-bar">
-    <button
-      type="button"
-      class="edit-toggle"
-      [class.active]="editing()"
-      [attr.aria-pressed]="editing()"
-      (click)="toggleEditing()"
-    >
-      {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
-    </button>
-    @if (editing()) {
-      <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
-    }
-  </div>
-
   <div class="map-layout">
     <div class="combined-map">
       @if (map(); as map) {
@@ -81,6 +66,20 @@
     </div>
 
     <div class="side">
+      <div class="edit-bar">
+        <button
+          type="button"
+          class="edit-toggle"
+          [class.active]="editing()"
+          [attr.aria-pressed]="editing()"
+          (click)="toggleEditing()"
+        >
+          {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
+        </button>
+        @if (editing()) {
+          <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
+        }
+      </div>
       @if (editing()) {
         <app-obstacle-palette />
       }

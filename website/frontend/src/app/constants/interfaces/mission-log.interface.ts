@@ -1,3 +1,4 @@
+import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 
 export interface MissionLog {
@@ -7,4 +8,5 @@ export interface MissionLog {
   distances: Record<string, number>;
   duration: number | null;
   robots: string[];
+  status: MissionStatus;
 }

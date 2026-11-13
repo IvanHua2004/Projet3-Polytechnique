@@ -6,3 +6,4 @@ class SocketEvent(StrEnum):
     ROBOT_POSITIONS = "robot_positions"
     BATTERY_UPDATE = "battery_update"
     OBSTACLES_UPDATE = "obstacles_update"
+    MISSIONS_UPDATE = "missions_update"

@@ -10,6 +10,7 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.robot_state import RobotState
+from constants.socket_event import SocketEvent
 import socket_events
 from map_image import map_update
 from socket_events import emit_map_update, emit_state_update
@@ -210,6 +211,22 @@ def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeyp
 
     assert (first, second) == (1, 2)
     assert client.get(f"/api/missions/{second}/logs").status_code == 200
+
+
+def test_the_dashboard_is_told_when_a_mission_starts_or_records_an_event(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(socket_events.socketio, "emit", lambda event, *args, **kwargs: sent.append(event))
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    emit_state_update("go2_1", RobotState.IDLE)
+    assert SocketEvent.MISSIONS_UPDATE not in sent
+
+    client.post("/api/mission/start", json=ROBOTS)
+    assert sent.count(SocketEvent.MISSIONS_UPDATE) == 1
+
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+    assert sent.count(SocketEvent.MISSIONS_UPDATE) == 3
 
 
 def test_a_refused_mission_start_returns_no_mission_id(client, monkeypatch):

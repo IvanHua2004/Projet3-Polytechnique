@@ -1,18 +1,18 @@
-import { DatePipe, DecimalPipe, KeyValuePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { MissionDetail } from '@app/components/mission-detail/mission-detail';
 import { PageShell } from '@app/components/page-shell/page-shell';
 import {
   BACKEND_UNREACHABLE_MESSAGE,
   DISTANCE_FORMAT,
-  EVENT_TIME_FORMAT,
   MISSION_DAY_FORMAT,
   MISSION_LIMIT_OPTIONS,
   MISSION_SORT_OPTIONS,
+  MISSION_STATUS_LABEL,
   MISSION_TIME_FORMAT,
 } from '@app/constants/const/mission.const';
-import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
@@ -20,7 +20,7 @@ import { formatDuration } from '@app/utils/duration';
 
 @Component({
   selector: 'app-mission-history-page',
-  imports: [DatePipe, DecimalPipe, KeyValuePipe, DashboardHeader, PageShell],
+  imports: [DatePipe, DecimalPipe, DashboardHeader, MissionDetail, PageShell],
   templateUrl: './mission-history-page.html',
   styleUrl: './mission-history-page.scss',
 })
@@ -34,9 +34,8 @@ export class MissionHistoryPage {
   protected readonly unreachableMessage = BACKEND_UNREACHABLE_MESSAGE;
   protected readonly dayFormat = MISSION_DAY_FORMAT;
   protected readonly timeFormat = MISSION_TIME_FORMAT;
-  protected readonly eventTimeFormat = EVENT_TIME_FORMAT;
   protected readonly distanceFormat = DISTANCE_FORMAT;
-  protected readonly statusForState = STATUS_FOR_STATE;
+  protected readonly statusLabel = MISSION_STATUS_LABEL;
 
   protected readonly limit = signal(MISSION_LIMIT_OPTIONS[0].limit);
   protected readonly sort = signal(MissionSort.Date);
@@ -58,6 +57,21 @@ export class MissionHistoryPage {
     params: () => this.openedId(),
     stream: ({ params }) => this.missionHistory.map(params),
   });
+
+  constructor() {
+    effect(() => {
+      if (this.missionHistory.changes() === 0) {
+        return;
+      }
+      untracked(() => {
+        this.missionList.reload();
+        if (this.openedId() !== undefined) {
+          this.openedLog.reload();
+          this.openedMap.reload();
+        }
+      });
+    });
+  }
 
   protected sortBy(sort: MissionSort): void {
     if (this.sort() === sort) {

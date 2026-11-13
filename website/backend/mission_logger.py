@@ -9,7 +9,8 @@ from tinydb import TinyDB
 from tinydb.operations import add
 
 from constants.mission import DEFAULT_MISSION_SORT, MISSION_DB_PATH, MISSIONS_TABLE, RECENT_EVENTS_KEPT
-from constants.robot_state import MISSION_END_STATES
+from constants.mission_record_status import MissionRecordStatus
+from constants.robot_state import MISSION_END_STATES, RobotState
 
 
 def _now():
@@ -23,6 +24,13 @@ def _total(distances):
 
 def _robots(document):
     return document.get("robots") or sorted({event["robot"] for event in document["events"]})
+
+
+def _last_events(document):
+    last = {}
+    for event in document["events"]:
+        last[event["robot"]] = event["event"]
+    return last
 
 
 _SORT_KEYS = {
@@ -64,10 +72,11 @@ class MissionLogger:
             return mission_id
 
     def log(self, robot_id, event, distance=None):
+        """Return whether the event went into the mission running."""
         with self._lock:
             entry = {"robot": robot_id, "event": event, "at": _now()}
             self._recent.append((time.monotonic(), entry, distance))
-            self._record(entry, distance)
+            return self._record(entry, distance)
 
     def update_map(self, latest_map):
         """Keep the last map the robots sent: a mission saves it when it ends."""
@@ -76,7 +85,7 @@ class MissionLogger:
 
     def _record(self, entry, distance=None):
         if self._current_id is None or entry["robot"] not in self._running_robots:
-            return
+            return False
         self._missions.update(add("events", [entry]), doc_ids=[self._current_id])
         # A robot can end its mission on its own: the mission is over once the last one has.
         if entry["event"] in MISSION_END_STATES:
@@ -91,11 +100,24 @@ class MissionLogger:
                     closing["distances"] = self._distances
                 self._missions.update(closing, doc_ids=[self._current_id])
                 self._current_id = None
+        return True
+
+    def _status(self, document):
+        if document.doc_id == self._current_id:
+            return MissionRecordStatus.IN_PROGRESS
+        last = _last_events(document)
+        robots = _robots(document)
+        if not robots or any(last.get(robot) not in MISSION_END_STATES for robot in robots):
+            return MissionRecordStatus.INTERRUPTED
+        if any(last[robot] == RobotState.ERROR for robot in robots):
+            return MissionRecordStatus.FAILED
+        return MissionRecordStatus.FINISHED
 
     def missions(self, limit=None, sort=DEFAULT_MISSION_SORT, descending=True):
         """Return the missions sorted by one attribute, without their events. Missions without it come last."""
         with self._lock:
             documents = self._missions.all()
+            statuses = {document.doc_id: self._status(document) for document in documents}
         key = _SORT_KEYS[sort]
         known = [document for document in documents if key(document) is not None]
         unknown = [document for document in documents if key(document) is None]
@@ -106,7 +128,8 @@ class MissionLogger:
                  "eventCount": len(document["events"]),
                  "distance": _total(document.get("distances")),
                  "duration": document.get("duration"),
-                 "robots": _robots(document)}
+                 "robots": _robots(document),
+                 "status": statuses[document.doc_id]}
                 for document in ordered[:limit]]
 
     def count(self):
@@ -117,11 +140,12 @@ class MissionLogger:
         """Return a mission with all its events, or None if there is no such mission."""
         with self._lock:
             document = self._missions.get(doc_id=mission_id)
+            status = None if document is None else self._status(document)
         if document is None:
             return None
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
                 "distances": document.get("distances", {}), "duration": document.get("duration"),
-                "robots": _robots(document)}
+                "robots": _robots(document), "status": status}
 
     def mission_map(self, mission_id):
         """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""

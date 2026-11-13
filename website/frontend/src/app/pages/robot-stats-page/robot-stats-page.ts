@@ -6,12 +6,9 @@ import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
-import { MissionStartResponse } from '@app/constants/interfaces/mission-start-response.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
-import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
-import { MissionDataService } from '@app/services/mission-data.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
@@ -24,7 +21,6 @@ import { environment } from '@environments/environment';
 export class RobotStatsPage {
   private static readonly homeToleranceMeters = 1;
   private readonly robotData = inject(RobotDataService);
-  private readonly missionData = inject(MissionDataService);
   private readonly http = inject(HttpClient);
 
   // Covers the start request; afterwards the robots' states say whether a mission is on.
@@ -103,21 +99,18 @@ export class RobotStatsPage {
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
     this.returnHomeRequested.set(false);
-    this.missionData.start(this.selectedNames());
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http.post<MissionStartResponse>(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: (response) => {
+    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
+      next: () => {
         this.startRequested.set(false);
-        this.missionData.markRunning(response.missionId);
         this.actionStatus.set(MissionActionStatus.Moving);
       },
       error: (error: HttpErrorResponse) => {
         this.startRequested.set(false);
         // A stop during start makes the start fail on purpose.
         if (this.actionStatus() === MissionActionStatus.Starting) {
-          this.missionData.end(MissionStatus.Failed);
           this.actionError.set(this.refusalReason(error));
           this.actionStatus.set(MissionActionStatus.Error);
         }
@@ -130,7 +123,6 @@ export class RobotStatsPage {
     const robotIds = this.targetRobotIds();
     this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
       next: () => {
-        this.missionData.end(MissionStatus.Finished);
         this.actionStatus.set(MissionActionStatus.Stopped);
       },
       error: (error: HttpErrorResponse) => {

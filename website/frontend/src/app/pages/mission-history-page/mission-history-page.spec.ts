@@ -1,3 +1,4 @@
+import { formatDate } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
@@ -5,18 +6,37 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { ApiEndpoint } from '@app/constants/const/api.const';
-import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
+import { FULL_PERCENT } from '@app/constants/const/map.const';
+import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/const/mission.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
+import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
 import { MissionHistoryPage } from './mission-history-page';
 
 const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
 const MISSIONS = [
-  { id: 2, startedAt: '2026-10-30T18:02:11+00:00', eventCount: 2, distance: 19.85, duration: 125, robots: ['go2_1', 'go2_2'] },
-  { id: 1, startedAt: '2026-10-29T09:00:00+00:00', eventCount: 1, distance: null, duration: null, robots: ['go2_1'] },
+  {
+    id: 2,
+    startedAt: '2026-10-30T18:02:11+00:00',
+    eventCount: 2,
+    distance: 19.85,
+    duration: 125,
+    robots: ['go2_1', 'go2_2'],
+    status: MissionStatus.Finished,
+  },
+  {
+    id: 1,
+    startedAt: '2026-10-29T09:00:00+00:00',
+    eventCount: 1,
+    distance: null,
+    duration: null,
+    robots: ['go2_1'],
+    status: MissionStatus.Interrupted,
+  },
 ];
 const DEFAULT_LIMIT = '10';
 
@@ -72,6 +92,17 @@ describe('MissionHistoryPage', () => {
     return buttons.filter((button) => button.textContent?.trim() === label)[0];
   }
 
+  function cellTexts(line: Element): string {
+    return [...line.children]
+      .map((cell) => cell.textContent?.trim() ?? '')
+      .filter((cell) => cell !== '')
+      .join(' ');
+  }
+
+  function chips(row: HTMLElement): string[] {
+    return [...row.querySelectorAll('.robot-chip')].map((chip) => chip.textContent?.trim() ?? '');
+  }
+
   function missionRow(index: number): HTMLButtonElement {
     return page().querySelectorAll<HTMLButtonElement>('.mission-row')[index];
   }
@@ -107,8 +138,8 @@ describe('MissionHistoryPage', () => {
     map: object | null = null,
     distances: Record<string, number> = {},
   ): Promise<void> {
-    const { startedAt, duration, robots } = MISSIONS.filter((mission) => mission.id === id)[0];
-    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots });
+    const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === id)[0];
+    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots, status });
     flushMap(id, map);
     await fixture.whenStable();
   }
@@ -151,12 +182,31 @@ describe('MissionHistoryPage', () => {
     ]);
 
     expect(missionRow(0).getAttribute('aria-expanded')).toBe('true');
-    const lines = [...page().querySelectorAll('.event-log li')].map((line) => line.textContent?.trim().replace(/\s+/g, ' ') ?? '');
-    expect(lines.length).toBe(2);
-    const [, robot, event, shownAt] = /^(\S+) : (\S+) (\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2} [AP]M)$/.exec(lines[0]) ?? [];
-    expect([robot, event]).toEqual(['go2_1', ContractState.Exploring]);
-    // Without an offset, Date reads shownAt as local time: it is the same instant only if it was shown in local time.
-    expect(new Date(shownAt).getTime()).toBe(new Date(EVENT_AT).getTime());
+    const columns = [...page().querySelectorAll('.event-column')];
+    expect(columns.map((column) => column.querySelector('.event-robot')?.textContent?.trim())).toEqual(['go2_1', 'go2_2']);
+    const states = columns.map((column) => [...column.querySelectorAll('.event-state')].map((state) => state.textContent?.trim()));
+    expect(states).toEqual([[ContractState.Exploring], [ContractState.Returning]]);
+    const firstTime = columns[0].querySelector('.event-time')?.textContent?.trim();
+    expect(firstTime).toBe(formatDate(EVENT_AT, EVENT_TIME_FORMAT, 'en-US'));
+  });
+
+  it('should light the dot of the state each robot is in now, and make it live while the mission runs', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [
+      { robot: 'go2_1', event: ContractState.Exploring, at: EVENT_AT },
+      { robot: 'go2_1', event: ContractState.Idle, at: EVENT_AT },
+      { robot: 'go2_2', event: ContractState.Exploring, at: EVENT_AT },
+    ]);
+
+    const events = [...page().querySelectorAll('.event-column')].map((column) => [...column.querySelectorAll('.event')]);
+    expect(events.map((column) => column.map((event) => event.classList.contains('is-current')))).toEqual([
+      [false, true],
+      [true],
+    ]);
+    expect(events[0][1].classList).toContain(`status-${RobotStatus.Online}`);
+    expect(page().querySelector('.event.is-live')).toBeNull();
   });
 
   it('should colour an event like the status of its state on the dashboard', async () => {
@@ -165,7 +215,7 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
-    expect(page().querySelector(`.event-log .status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
+    expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
@@ -197,7 +247,7 @@ describe('MissionHistoryPage', () => {
     expect(page().querySelector('.event-log')).toBeNull();
     expect(page().querySelector('.mission-map-image')).toBeNull();
     expect(text('.mission-events')).toBe('Chargement…');
-    expect(text('.mission-map')).toBe('Chargement de la carte…');
+    expect(text('.mission-map .message')).toBe('Chargement de la carte…');
     await answerMission(1, []);
   });
 
@@ -210,10 +260,40 @@ describe('MissionHistoryPage', () => {
   it('should show the robots of each mission, and the duration of those that have one', async () => {
     await answerList();
 
-    expect(missionRow(0).querySelector('.mission-robots')?.textContent?.trim()).toBe('go2_1, go2_2');
+    expect(chips(missionRow(0))).toEqual(['go2_1', 'go2_2']);
     expect(missionRow(0).querySelector('.mission-duration')?.textContent?.trim()).toBe('2 min 5 s');
-    expect(missionRow(1).querySelector('.mission-robots')?.textContent?.trim()).toBe('go2_1');
+    expect(chips(missionRow(1))).toEqual(['go2_1']);
     expect(missionRow(1).querySelector('.mission-duration')).toBeNull();
+  });
+
+  it('should show the status of each mission', async () => {
+    await answerList();
+
+    expect(missionRow(0).querySelector('.mission-status')?.textContent?.trim()).toBe('Terminée');
+    expect(missionRow(1).querySelector('.mission-status')?.textContent?.trim()).toBe('Interrompue');
+    expect(missionRow(1).querySelector('.mission-status')?.classList).toContain('status-interrupted');
+  });
+
+  it('should fetch the missions again when the backend says they changed', async () => {
+    await answerList();
+
+    TestBed.inject(MissionHistoryService).notifyChanged();
+    TestBed.tick();
+
+    await answerList();
+  });
+
+  it('should fetch an opened mission again when the backend says the missions changed', async () => {
+    await answerList();
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    TestBed.inject(MissionHistoryService).notifyChanged();
+    TestBed.tick();
+
+    http.expectOne(listUrl()).flush({ missions: MISSIONS, total: 37 });
+    await answerMission(2, [{ robot: 'go2_1', event: ContractState.Idle, at: EVENT_AT }]);
+    expect(page().querySelectorAll('.event-log .event').length).toBe(1);
   });
 
   it('should show the duration and the robots of an opened mission', async () => {
@@ -222,8 +302,8 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, []);
 
-    const lines = [...page().querySelectorAll('.mission-summary li')].map((line) => line.textContent?.trim().replace(/\s+/g, ' ') ?? '');
-    expect(lines).toEqual(['Durée : 2 min 5 s', 'Robots : go2_1, go2_2']);
+    const lines = [...page().querySelectorAll('.mission-summary li')].map(cellTexts);
+    expect(lines).toEqual(['Statut Terminée', 'Durée 2 min 5 s', 'Robots go2_1, go2_2']);
   });
 
   it('should sort by the attribute clicked, most first, and reverse the order on a second click', async () => {
@@ -258,8 +338,19 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [], null, DISTANCES);
 
-    const lines = [...page().querySelectorAll('.distance-list li')].map((line) => line.textContent?.trim().replace(/\s+/g, ' ') ?? '');
-    expect(lines).toEqual(['go2_1 : 12.4 m parcourus', 'go2_2 : 7.5 m parcourus']);
+    const lines = [...page().querySelectorAll('.distance-list li')].map(cellTexts);
+    expect(lines).toEqual(['go2_1 12.4 m', 'go2_2 7.5 m']);
+  });
+
+  it('should draw the distance of each robot as a share of the longest one', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [], null, DISTANCES);
+
+    const fills = [...page().querySelectorAll<HTMLElement>('.distance-fill')].map((fill) => fill.style.width);
+    expect(fills[0]).toBe('100%');
+    expect(parseFloat(fills[1])).toBeCloseTo((DISTANCES[SECOND_ROBOT] / DISTANCES[FIRST_ROBOT]) * FULL_PERCENT);
   });
 
   it('should show no distance for an opened mission that has none', async () => {
@@ -287,7 +378,7 @@ describe('MissionHistoryPage', () => {
     await answerMission(2, []);
 
     expect(page().querySelector('.mission-map-image')).toBeNull();
-    expect(text('.mission-map')).toBe('Aucune carte enregistrée pour cette mission.');
+    expect(text('.mission-map .message')).toBe('Aucune carte enregistrée pour cette mission.');
   });
 
   it('should say so when the map of a mission cannot be fetched, and still show its events', async () => {
@@ -301,12 +392,13 @@ describe('MissionHistoryPage', () => {
       distances: {},
       duration: MISSIONS[0].duration,
       robots: MISSIONS[0].robots,
+      status: MISSIONS[0].status,
     });
     http.expectOne(`${MISSIONS_URL}/2/map`).error(new ProgressEvent('error'));
     await fixture.whenStable();
 
-    expect(text('.mission-map')).toBe(BACKEND_UNREACHABLE_MESSAGE);
-    expect(page().querySelectorAll('.event-log li').length).toBe(1);
+    expect(text('.mission-map .message')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+    expect(page().querySelectorAll('.event-log .event').length).toBe(1);
   });
 
   it('should keep only the answer to the latest filter', async () => {

@@ -1,3 +1,5 @@
+import { MissionStatus } from '@app/constants/types/mission-status.type';
+
 export interface MissionSummary {
   id: number;
   startedAt: string;
@@ -5,4 +7,5 @@ export interface MissionSummary {
   distance: number | null;
   duration: number | null;
   robots: string[];
+  status: MissionStatus;
 }
