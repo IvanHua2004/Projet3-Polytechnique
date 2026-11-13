@@ -326,8 +326,24 @@ def statuses(logger):
     return {mission["id"]: mission["status"] for mission in logger.missions()}
 
 
+def test_a_mission_is_starting_until_one_of_its_robots_gets_going(logger):
+    logger.start(["go2_1", "go2_2"])
+
+    assert statuses(logger) == {1: MissionRecordStatus.STARTING}
+
+    logger.log("go2_1", RobotState.STARTING)
+    logger.log("go2_2", RobotState.STARTING)
+
+    assert logger.mission(1)["status"] == MissionRecordStatus.STARTING
+
+    logger.log("go2_2", RobotState.EXPLORING)
+
+    assert logger.mission(1)["status"] == MissionRecordStatus.IN_PROGRESS
+
+
 def test_a_mission_is_in_progress_until_its_last_robot_ends_it(logger):
     logger.start(["go2_1", "go2_2"])
+    logger.log("go2_2", RobotState.EXPLORING)
     logger.log("go2_1", RobotState.IDLE)
 
     assert statuses(logger) == {1: MissionRecordStatus.IN_PROGRESS}
@@ -351,7 +367,7 @@ def test_a_mission_never_ended_is_interrupted_once_another_starts(logger):
     logger.log("go2_1", RobotState.EXPLORING)
     logger.start(["go2_1"])
 
-    assert statuses(logger) == {1: MissionRecordStatus.INTERRUPTED, 2: MissionRecordStatus.IN_PROGRESS}
+    assert statuses(logger) == {1: MissionRecordStatus.INTERRUPTED, 2: MissionRecordStatus.STARTING}
 
 
 def test_a_mission_left_open_is_interrupted_after_a_restart(logger, db_path):

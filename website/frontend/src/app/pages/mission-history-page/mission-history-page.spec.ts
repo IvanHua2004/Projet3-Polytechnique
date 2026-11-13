@@ -274,6 +274,13 @@ describe('MissionHistoryPage', () => {
     expect(missionRow(1).querySelector('.mission-status')?.classList).toContain('status-interrupted');
   });
 
+  it('should label a mission whose robots are still starting', async () => {
+    await answer(listUrl(), { missions: [{ ...MISSIONS[0], status: MissionStatus.Starting }], total: 1 });
+
+    expect(missionRow(0).querySelector('.mission-status')?.textContent?.trim()).toBe('Démarrage');
+    expect(missionRow(0).querySelector('.mission-status')?.classList).toContain('status-starting');
+  });
+
   it('should fetch the missions again when the backend says they changed', async () => {
     await answerList();
 

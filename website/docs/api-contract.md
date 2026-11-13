@@ -102,7 +102,7 @@ the frontend receives.
 // → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6,
 //                        "distance": 19.85, "duration": 125, "robots": ["go2_1", "go2_2"],
 //                        "status": "finished" }], "total": 37 }
-// status: inProgress while it records, finished once every robot left it, failed if one
+// status: starting until one of its robots gets past STARTING, inProgress while it records, finished once every robot left it, failed if one
 // left it in ERROR, interrupted if it never ended (another start, or a backend restart).
 
 // GET missions/3/logs: 404 if there is no such mission

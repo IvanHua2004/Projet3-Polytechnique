@@ -4,6 +4,7 @@ import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 
 export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
+  [MissionStatus.Starting]: 'Démarrage',
   [MissionStatus.InProgress]: 'En cours',
   [MissionStatus.Finished]: 'Terminée',
   [MissionStatus.Failed]: 'Échouée',

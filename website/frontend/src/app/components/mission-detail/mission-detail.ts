@@ -49,7 +49,10 @@ export class MissionDetail {
   protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly statusForState = STATUS_FOR_STATE;
   protected readonly statusLabel = MISSION_STATUS_LABEL;
-  protected readonly inProgress = MissionStatus.InProgress;
+
+  protected isRunning(status: MissionStatus): boolean {
+    return status === MissionStatus.Starting || status === MissionStatus.InProgress;
+  }
 
   protected hasDistances(distances: Record<string, number>): boolean {
     return Object.keys(distances).length > 0;

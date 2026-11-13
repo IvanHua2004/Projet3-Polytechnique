@@ -46,7 +46,7 @@
                   <li
                     [class]="'event status-' + statusForState.get(event.event)"
                     [class.is-current]="last"
-                    [class.is-live]="last && entry.status === inProgress"
+                    [class.is-live]="last && isRunning(entry.status)"
                   >
                     <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
                     <span [class]="'event-state status-' + statusForState.get(event.event)">{{ event.event }}</span>

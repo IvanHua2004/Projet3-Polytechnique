@@ -103,10 +103,12 @@ class MissionLogger:
         return True
 
     def _status(self, document):
-        if document.doc_id == self._current_id:
-            return MissionRecordStatus.IN_PROGRESS
         last = _last_events(document)
         robots = _robots(document)
+        if document.doc_id == self._current_id:
+            if all(last.get(robot) in (None, RobotState.STARTING) for robot in robots):
+                return MissionRecordStatus.STARTING
+            return MissionRecordStatus.IN_PROGRESS
         if not robots or any(last.get(robot) not in MISSION_END_STATES for robot in robots):
             return MissionRecordStatus.INTERRUPTED
         if any(last[robot] == RobotState.ERROR for robot in robots):
