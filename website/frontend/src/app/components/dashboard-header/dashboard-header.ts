@@ -3,7 +3,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { TrajectoryAlert } from '@app/components/trajectory-alert/trajectory-alert';
 import { NAV_TABS } from '@app/constants/const/navigation.const';
-import { ALERT_TIME_FORMAT, SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
+import { ALERT_TIME_FORMAT, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
 import { SafetyAlertService } from '@app/services/safety-alert.service';
@@ -26,6 +26,7 @@ export class DashboardHeader {
   protected readonly alerts = this.safetyAlerts.active;
   protected readonly causeLabel = SAFETY_CAUSE_LABEL;
   protected readonly alertTimeFormat = ALERT_TIME_FORMAT;
+  protected readonly formatPosition = formatPosition;
 
   protected retry(): void {
     this.robotData.reload();

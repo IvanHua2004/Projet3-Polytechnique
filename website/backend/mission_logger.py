@@ -74,10 +74,10 @@ class MissionLogger:
                         self._record(entry, distance)
             return mission_id
 
-    def log(self, robot_id, event, distance=None):
-        """Return whether the event went into the mission running."""
+    def log(self, robot_id, event, distance=None, **details):
+        """Record an event with its details, such as a reason or a position; return whether it went into the mission running."""
         with self._lock:
-            entry = {"robot": robot_id, "event": event, "at": _now()}
+            entry = {"robot": robot_id, "event": event, "at": _now(), **details}
             self._recent.append((time.monotonic(), entry, distance))
             return self._record(entry, distance)
 

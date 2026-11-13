@@ -13,6 +13,7 @@ ALERT_EVENT_PREFIX = "ALERT_"
 class SafetyCause(StrEnum):
     CLIFF = "CLIFF"
     SENSOR_SILENT = "SENSOR_SILENT"
+    FALLEN = "FALLEN"
     UNKNOWN = "UNKNOWN"
 
 
@@ -20,4 +21,5 @@ class SafetyCause(StrEnum):
 CAUSE_NAMES = {
     0: SafetyCause.CLIFF,
     1: SafetyCause.SENSOR_SILENT,
+    2: SafetyCause.FALLEN,
 }

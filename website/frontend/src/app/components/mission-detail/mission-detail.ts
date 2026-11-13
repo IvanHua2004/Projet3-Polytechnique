@@ -8,8 +8,9 @@ import {
   MISSION_STATUS_LABEL,
 } from '@app/constants/const/mission.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
-import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
+import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
 import { RobotTimeline } from '@app/constants/interfaces/robot-timeline.interface';
 import { ContractState } from '@app/constants/types/contract-state.type';
@@ -57,6 +58,14 @@ export class MissionDetail {
   protected eventLabel(event: MissionEventName): string {
     const cause = this.alertCause(event);
     return cause === undefined ? event : SAFETY_CAUSE_LABEL[cause];
+  }
+
+  // Where an alert's hazard is, or why a robot went to ERROR; empty for the rest.
+  protected eventDetail(event: MissionEvent): string {
+    if (event.position) {
+      return `près de ${formatPosition(event.position)}`;
+    }
+    return event.reason ? `(${event.reason})` : '';
   }
 
   // A state is coloured like its status on the dashboard.

@@ -3,6 +3,7 @@ import { SafetyCause } from '@app/constants/types/safety-cause.type';
 export const SAFETY_CAUSE_LABEL: Record<SafetyCause, string> = {
   [SafetyCause.Cliff]: 'Vide détecté devant le robot : arrêt prioritaire',
   [SafetyCause.SensorSilent]: 'Caméra de profondeur muette : déplacement bloqué',
+  [SafetyCause.Fallen]: 'Chute détectée : robot en maintenance',
   [SafetyCause.Unknown]: 'Arrêt de sécurité',
 };
 
@@ -15,3 +16,8 @@ export const ALERT_TIME_FORMAT = 'HH:mm:ss';
 // this many at most, and none older than this.
 export const ALERT_CATCH_UP_LIMIT = 5;
 export const ALERT_CATCH_UP_MS = 600_000;
+
+// Metres in the map, as the dashboard shows them.
+export function formatPosition(position: { x: number; y: number }): string {
+  return `(${position.x.toFixed(1)}, ${position.y.toFixed(1)})`;
+}

@@ -18,6 +18,7 @@ const CLIFF: SafetyAlert = {
   cause: SafetyCause.Cliff,
   at: new Date().toISOString(),
   distance: 0.83,
+  position: { x: 68.77, y: -0.2 },
 };
 
 describe('DashboardHeader', () => {
@@ -68,6 +69,14 @@ describe('DashboardHeader', () => {
     expect(text('.safety-alert-cause')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff]);
     expect(text('.safety-alert-time')).toMatch(/^\d{2}:\d{2}:\d{2}$/);
     expect(page().querySelector('.safety-alert-time')?.getAttribute('datetime')).toBe(CLIFF.at);
+    expect(text('.safety-alert-position')).toBe('près de (68.8, -0.2)');
+  });
+
+  it('should leave the position out when the alert has none', async () => {
+    alerts.raise({ ...CLIFF, cause: SafetyCause.SensorSilent, position: null });
+    await fixture.whenStable();
+
+    expect(page().querySelector('.safety-alert-position')).toBeNull();
   });
 
   it('should take an alert away once the operator closes it, and leave the others', async () => {

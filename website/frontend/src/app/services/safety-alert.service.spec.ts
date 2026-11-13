@@ -12,7 +12,7 @@ import { environment } from '@environments/environment';
 const URL = `${environment.apiUrl}${ApiEndpoint.Alerts}?limit=${ALERT_CATCH_UP_LIMIT}`;
 
 function alert(id: number, at = new Date().toISOString()): SafetyAlert {
-  return { id, robot: 'go2_1', cause: SafetyCause.Cliff, at, distance: 0.83 };
+  return { id, robot: 'go2_1', cause: SafetyCause.Cliff, at, distance: 0.83, position: { x: 68.77, y: -0.2 } };
 }
 
 describe('SafetyAlertService', () => {

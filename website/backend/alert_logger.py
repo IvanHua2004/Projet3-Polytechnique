@@ -20,9 +20,12 @@ class AlertLogger:
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
-    def log(self, robot_id, cause, distance):
-        """Store an alert, dated now, and return it as the dashboard gets it."""
-        entry = {"robot": robot_id, "cause": cause, "at": _now(), "distance": distance}
+    def log(self, robot_id, cause, distance, position=None):
+        """Store an alert, dated now, and return it as the dashboard gets it.
+
+        position is where the hazard is in the map, {x, y} in metres, or None.
+        """
+        entry = {"robot": robot_id, "cause": cause, "at": _now(), "distance": distance, "position": position}
         with self._lock:
             alert_id = self._alerts.insert(entry)
         return {"id": alert_id, **entry}

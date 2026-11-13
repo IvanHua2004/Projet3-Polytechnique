@@ -28,6 +28,9 @@
         <span class="safety-alert-icon" aria-hidden="true">⚠</span>
         <strong class="safety-alert-robot">{{ alert.robot }}</strong>
         <span class="safety-alert-cause">{{ causeLabel[alert.cause] }}</span>
+        @if (alert.position; as position) {
+          <span class="safety-alert-position">près de {{ formatPosition(position) }}</span>
+        }
         <time class="safety-alert-time" [attr.datetime]="alert.at">{{ alert.at | date: alertTimeFormat }}</time>
         <button
           type="button"

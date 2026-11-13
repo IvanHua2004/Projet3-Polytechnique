@@ -126,6 +126,7 @@ class RobotClient:
                 "state": state,
                 "battery": raw_battery,
                 "distanceToHome": message.get("distance_to_home"),
+                "reason": message.get("reason") or "",
             }
             self._last_seen[robot_id] = time.monotonic()
             self._mission_distances[robot_id] = message.get("mission_distance")
@@ -207,7 +208,7 @@ class RobotClient:
                     lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
             if on_alert is not None:
                 robot.alert.subscribe(
-                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(message)))
+                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -302,11 +303,26 @@ class RobotClient:
             1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
 
-    @staticmethod
-    def alert(message):
-        """Return the cause's name and the distance to the hazard, in metres, of a safety_alert message."""
+    def alert(self, robot_id, message):
+        """Return the cause, the distance to the hazard in metres, and where it is in the map.
+
+        The position is the robot's own last known one when the message gives none, as a fall's
+        does, or None when there is neither.
+        """
         cause = CAUSE_NAMES.get(message.get("cause"), SafetyCause.UNKNOWN)
-        return cause, round(float(message.get("distance") or 0.0), 2)
+        distance = round(float(message.get("distance") or 0.0), 2)
+        if message.get("has_position"):
+            position = {"x": round(float(message["x"]), 2), "y": round(float(message["y"]), 2)}
+        else:
+            with self._status_lock:
+                known = self._positions.get(robot_id)
+            position = {"x": round(known["x"], 2), "y": round(known["y"], 2)} if known else None
+        return cause, distance, position
+
+    def reason(self, robot_id):
+        """Why the robot is in its state, as it last said: empty unless it is in ERROR."""
+        with self._status_lock:
+            return self._status.get(robot_id, {}).get("reason", "")
 
     @staticmethod
     def _state_name(message):
