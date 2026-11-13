@@ -37,7 +37,6 @@ from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
 from schemas import TrajectorySchema, validation_message
-from socket_events import emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
