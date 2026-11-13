@@ -249,6 +249,15 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom/local")],
     )
 
+    lidar_odometry = LaunchConfiguration(
+        "disable_velodyne_lidar").perform(context).lower() not in ("true", "1")
+    # x, y and yaw from the lidar odometry, besides the legs' velocities.
+    lidar_odometry_inputs = {
+        "odom1": "lidar_odometry/odom",
+        "odom1_config": [True, True, False, False, False, True,
+                         False, False, False, False, False, False, False, False, False],
+    } if lidar_odometry else {}
+
     footprint_to_odom_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -260,9 +269,35 @@ def launch_setup(context, *args, **kwargs):
                 "odom_frame": prefix + "odom",
                 "base_link_frame": prefix + "base_footprint",
                 "world_frame": prefix + "odom",
+                **lidar_odometry_inputs,
             },
         ],
         remappings=[("odometry/filtered", "odom")],
+    )
+
+    # Where the robot is, from its lidar and IMU: the legs alone gave 0.65 to
+    # 1.05 of the distance walked, which bent the maps (docs/mapping.md). Its
+    # own base frame, so its transform hangs beside the EKF's, not against it.
+    lidar_odometry_node = Node(
+        package="rko_lio",
+        executable="online_node",
+        name="lidar_odometry",
+        output="screen",
+        parameters=[{
+            "imu_topic": "/" + prefix + "imu/data",
+            "lidar_topic": "/" + prefix + "velodyne_points/points",
+            "odom_frame": prefix + "odom",
+            "base_frame": prefix + "lidar_odometry_base",
+            "odom_topic": "lidar_odometry/odom",
+            # base_link to the Velodyne and to the IMU, as in the xacros.
+            "extrinsic_lidar2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.1177],
+            "extrinsic_imu2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            # Gazebo's cloud has no time per point; corridors 3.2 m wide.
+            "deskew": False,
+            "voxel_size": 0.3,
+            "min_range": 0.5,
+            "max_range": 30.0,
+        }],
     )
 
     # map is shared between robots; only the child frame is per robot.
@@ -333,6 +368,7 @@ def launch_setup(context, *args, **kwargs):
         exploration_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
+        *([lidar_odometry_node] if lidar_odometry else []),
         map_to_odom_tf_node,
         controller_spawner_js,
         controller_spawner_effort,
