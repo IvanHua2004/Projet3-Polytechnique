@@ -207,6 +207,7 @@ private:
     const CliffScan scan = find_cliffs(
       {origin.x(), origin.y(), origin.z()}, rays, width, height, cliff_);
 
+
     // Into the odometry frame, where they stay put as the robot moves.
     const double yaw = tf2::getYaw(to_odom.getRotation());
     std::vector<Point> edges;

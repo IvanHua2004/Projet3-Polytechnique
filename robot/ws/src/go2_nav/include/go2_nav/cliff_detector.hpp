@@ -30,7 +30,9 @@ struct CliffParameters
   double max_step{0.15};
   // The same for the first ground a column sees, measured from the robot's
   // own footing: see above.
-  double blind_step{0.35};
+  // 0.35 was not enough: stumbling down a hill, rolled 13 degrees, the robot
+  // saw its first ground 0.49 m below its feet.
+  double blind_step{0.6};
   // Steepest rise from one ground point to the next that is still ground and
   // not something standing on it, as in GroundFilterParameters.
   double max_rise{0.364};

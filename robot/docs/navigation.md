@@ -404,7 +404,7 @@ on the floor beyond the edge, the robot stopped 0.96 to 1.07 m short of the
 edge each time and stayed on the gallery; backing away at 0.1 m/s was let
 through; one alert per approach.
 
-What it does not do: a drop shallower than about 0.4 m that is already under
+What it does not do: a drop shallower than about 0.6 m that is already under
 the camera's lowest ray when the robot starts, 0.7 m ahead of its centre, is
 not seen until the robot has looked at it from further back. And
 `disable_d455:=true` removes the guard with the camera: CHAMP then takes
