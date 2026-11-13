@@ -5,4 +5,5 @@ export interface Mission {
   name: string;
   robots: string[];
   status: MissionStatus;
+  distance: number | null;
 }

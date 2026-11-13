@@ -6,6 +6,7 @@ import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
+import { MissionStartResponse } from '@app/constants/interfaces/mission-start-response.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
@@ -106,10 +107,10 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: () => {
+    this.http.post<MissionStartResponse>(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
+      next: (response) => {
         this.startRequested.set(false);
-        this.missionData.markRunning();
+        this.missionData.markRunning(response.missionId);
         this.actionStatus.set(MissionActionStatus.Moving);
       },
       error: (error: HttpErrorResponse) => {

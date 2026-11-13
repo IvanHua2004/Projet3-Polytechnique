@@ -48,10 +48,11 @@ class MissionLogger:
         self._lock = threading.Lock()
 
     def start(self, robot_ids, since=None):
-        """Open a mission, with the states those robots reported since `since` (time.monotonic())."""
+        """Open a mission, with the states those robots reported since `since` (time.monotonic()); return its id."""
         with self._lock:
-            self._current_id = self._missions.insert(
+            mission_id = self._missions.insert(
                 {"started_at": _now(), "robots": sorted(robot_ids), "events": []})
+            self._current_id = mission_id
             self._started = time.monotonic()
             self._running_robots = set(robot_ids)
             self._latest_map = None
@@ -60,6 +61,7 @@ class MissionLogger:
                 for arrived_at, entry, distance in self._recent:
                     if arrived_at >= since:
                         self._record(entry, distance)
+            return mission_id
 
     def log(self, robot_id, event, distance=None):
         with self._lock:

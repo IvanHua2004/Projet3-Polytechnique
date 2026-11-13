@@ -202,6 +202,22 @@ def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
     assert sent == {"go2_1": DEFAULT_ALGORITHM_ID}
 
 
+def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    first = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+    second = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+
+    assert (first, second) == (1, 2)
+    assert client.get(f"/api/missions/{second}/logs").status_code == 200
+
+
+def test_a_refused_mission_start_returns_no_mission_id(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (False, "busy"))
+
+    assert client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"] is None
+
+
 def test_mission_start_refused_answers_409_with_the_reason(client, monkeypatch):
     monkeypatch.setattr(extensions.robot_client, "start_mission",
                         lambda robot_id, algorithm_id: (False, "A mission is already running"))

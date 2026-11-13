@@ -278,12 +278,14 @@ def start_mission():
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
+    mission_id = None
     if status_code == OK_CODE:
-        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        mission_id = mission_logger.start(
+            [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
-                   results=results), status_code
+                   results=results, missionId=mission_id), status_code
 
 
 @api.route("/api/mission/stop", methods=["POST"])

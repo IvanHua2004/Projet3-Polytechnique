@@ -9,6 +9,7 @@
           <th>Mission</th>
           <th>Robot</th>
           <th>Statut</th>
+          <th>Distance</th>
         </tr>
       </thead>
       <tbody>
@@ -18,10 +19,17 @@
             <td class="mission-name" data-label="Mission">{{ mission.name }}</td>
             <td data-label="Robot">{{ mission.robots.length ? mission.robots.join(', ') : '-' }}</td>
             <td [class]="'status-' + mission.status" data-label="Statut">{{ statusLabel[mission.status] }}</td>
+            <td class="mission-distance" data-label="Distance">
+              @if (mission.distance !== null) {
+                {{ mission.distance | number: distanceFormat }} m
+              } @else {
+                -
+              }
+            </td>
           </tr>
         } @empty {
           <tr>
-            <td class="empty" colspan="4">Aucune mission lancée. Sélectionnez des robots dans Robot Stats pour en lancer une.</td>
+            <td class="empty" colspan="5">Aucune mission lancée. Sélectionnez des robots dans Robot Stats pour en lancer une.</td>
           </tr>
         }
       </tbody>
