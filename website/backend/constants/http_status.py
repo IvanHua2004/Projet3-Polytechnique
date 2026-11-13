@@ -1,4 +1,6 @@
 OK_CODE = 200
+# Started, not finished: a natural-language plan runs in the background.
+ACCEPTED_CODE = 202
 NOT_IMPLEMENTED_CODE = 418
 NOT_IMPLEMENTED_MESSAGE = "not implemented"
 BAD_REQUEST_CODE = 400
@@ -9,3 +11,5 @@ NOT_FOUND_CODE = 404
 MISSION_REFUSED_CODE = 409
 # No robot could be reached, or answered in time.
 ROBOT_UNAVAILABLE_CODE = 503
+# No API key, or the Claude API could not be reached.
+COMMAND_UNAVAILABLE_CODE = 503

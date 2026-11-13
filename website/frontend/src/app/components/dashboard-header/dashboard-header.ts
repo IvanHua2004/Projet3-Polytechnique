@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { CommandBox } from '@app/components/command-box/command-box';
 import { TrajectoryAlert } from '@app/components/trajectory-alert/trajectory-alert';
 import { NAV_TABS } from '@app/constants/const/navigation.const';
 import { RobotDataService } from '@app/services/robot-data.service';
@@ -7,7 +8,7 @@ import { RobotSocketService } from '@app/services/robot-socket.service';
 
 @Component({
   selector: 'app-dashboard-header',
-  imports: [RouterLink, RouterLinkActive, TrajectoryAlert],
+  imports: [RouterLink, RouterLinkActive, TrajectoryAlert, CommandBox],
   templateUrl: './dashboard-header.html',
   styleUrl: './dashboard-header.scss',
 })

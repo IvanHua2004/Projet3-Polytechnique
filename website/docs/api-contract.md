@@ -136,6 +136,29 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
 //         "message": "spawned obstacle_1 at (2.00, -1.50)" }
 ```
 
+### Natural-language commands (R.F.21)
+
+The operator types an instruction in French or English. The backend asks Claude
+(`nl_translator.py`, model `claude-opus-5-5`) to translate it into a plan of known
+actions, the dashboard shows the plan, and nothing runs until the operator confirms
+it. Needs `ANTHROPIC_API_KEY` in `website/.env`, which git ignores.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/command/interpret` | `{ text }`, 1 to 300 characters → 200 `{ understood, summary, steps }`. Runs nothing. 400 bad text, 503 no API key or Claude unreachable |
+| POST | `/api/command/execute` | `{ steps }`, checked again → 202, then runs in the background (`command_executor.py`). 400 bad plan, 409 another plan still running |
+
+```jsonc
+// A step. robots [] means every robot; seconds only for wait, page only for open_page.
+{ "action": "wait",   // start_mission | stop_mission | return_to_base | identify | wait | open_page
+  "robots": [], "seconds": 120,
+  "page": "" }        // "" | home | robot_stats | missions | history | maps (opened by the dashboard)
+```
+
+The plan stops at the first step no robot accepts. `POST /api/mission/stop`
+cancels whatever the plan had left to do. A mission started by a plan is recorded
+like any other.
+
 ### Config
 
 | Method | Path | Description |
@@ -232,6 +255,8 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
+| frontend → backend | HTTP | `POST /api/command/interpret`, `POST /api/command/execute` | see Natural-language commands above | `api_routes.py` |
+| backend → frontend | Socket.IO | `command_progress` | `{ step, status, message }` for each step (`running`, then `done`, `failed` or `cancelled`), then once with `step: null` for the plan (`finished`, `failed` or `cancelled`) | `command_executor.py` → `robot-socket.service.ts` |
 
 Each robot is sent the command in turn, and the body carries one result per
 robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them up:
