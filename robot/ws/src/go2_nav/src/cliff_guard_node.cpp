@@ -46,8 +46,11 @@ constexpr double SAME_STOP = 5.0;
 // seconds. Two robots exploring for eight minutes had one cloud arrive more
 // than a second late, under load: worth holding the robot for, not an alert.
 constexpr double SILENT_ALERT = 3.0;
-// Cosine of the tilt past which a look is not read: 35 degrees.
-constexpr double TILTED = 0.82;
+// Body tilt past which a look is not read, in radians: 8 degrees of roll and
+// 16 of pitch. tunnels.sdf's slopes pitch the robot 8 degrees and roll it
+// hardly at all; rolled 13 degrees in a stumble, it saw drops in sound floor.
+constexpr double MAX_ROLL = 0.14;
+constexpr double MAX_PITCH = 0.28;
 // A held command walking slower than this, in m/s, does not tell the
 // explorer its goal lies over a drop: MPPI's turns carry a little speed.
 constexpr double WALKING = 0.05;
@@ -150,7 +153,11 @@ private:
     // A body tilted past 35 degrees is falling or fallen: what its camera
     // sees then says nothing about the ground. In simulation a robot on its
     // side reported a drop beside its fall.
-    if ((to_target.getBasis() * tf2::Vector3(0.0, 0.0, 1.0)).z() < TILTED) {
+    double roll = 0.0;
+    double pitch = 0.0;
+    double unused_yaw = 0.0;
+    to_target.getBasis().getRPY(roll, pitch, unused_yaw);
+    if (std::abs(roll) > MAX_ROLL || std::abs(pitch) > MAX_PITCH) {
       const std::lock_guard<std::mutex> lock(mutex_);
       last_look_ = rclcpp::Time(cloud.header.stamp, get_clock()->get_clock_type());
       return;

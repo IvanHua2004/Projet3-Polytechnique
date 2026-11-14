@@ -20,6 +20,10 @@ class FrontierExplorer
   static constexpr int MIN_FRONTIER_CLUSTER_SIZE = 3;
   static constexpr double MIN_FRONTIER_DISTANCE = 0.5;  // in meters
   static constexpr double NODE_BAN_RADIUS = 0.3;         // in meters
+  // A frontier this close to a drop's edge, on its far side, is on the floor
+  // below: seen from above, reachable only by falling. In meters.
+  static constexpr double DROP_REACH = 8.0;
+
   static constexpr double K_EPSILON = 0.1;              // avoids division by zero
   // Nav2's robot_radius: its planner never puts the robot's centre nearer an
   // obstacle, so a goal there fails or is cut short.
@@ -29,6 +33,14 @@ class FrontierExplorer
 
 public:
   static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
+
+  // The edge of a drop the robot was stopped at, and the unit vector from the
+  // robot over it.
+  struct Drop
+  {
+    robot_utils::Point2D edge;
+    robot_utils::Point2D over;
+  };
 
   bool isFrontierCell(
     const nav_msgs::msg::OccupancyGrid & grid,
@@ -64,7 +76,10 @@ public:
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position,
     const std::vector<robot_utils::Point2D> & banned_goals = {},
-    const std::vector<robot_utils::Point2D> & other_robot_goals = {}) const;
+    const std::vector<robot_utils::Point2D> & other_robot_goals = {},
+    const std::vector<Drop> & drops = {}) const;
+  // Whether position lies over a drop: on its far side, within DROP_REACH.
+  static bool isPastDrop(const robot_utils::Point2D & position, const std::vector<Drop> & drops);
   static bool isNearAny(
     const robot_utils::Point2D & point,
     const std::vector<robot_utils::Point2D> & centers,

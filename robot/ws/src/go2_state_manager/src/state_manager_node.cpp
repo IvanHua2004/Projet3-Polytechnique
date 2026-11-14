@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -513,6 +514,7 @@ private:
     }
     rth_retry_count_ = 0;
     rth_abort_count_ = 0;
+    rth_abort_distance_ = std::numeric_limits<double>::infinity();
 
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -645,12 +647,29 @@ private:
       rth_abort_count_ < abort_limit_)
     {
       // Nav2 also aborts on a passing hiccup, such as a late transform under load.
+      // A robot that got nearer since the last abort is not stuck: start over.
+      if (dist < rth_abort_distance_ - 1.0) {
+        rth_abort_count_ = 0;
+      }
+      rth_abort_distance_ = dist;
       ++rth_abort_count_;
       RCLCPP_WARN(
         get_logger(),
-        "Return-home navigation aborted (dist=%.2f), sending it again (%d/%d).",
+        "Return-home navigation aborted (dist=%.2f), sending it again in 3 s (%d/%d).",
         dist, rth_abort_count_, abort_limit_);
-      send_return_home_goal();
+      // Not at once: sent again in the same instant, three goals were refused
+      // by the planner that had just refused the first, and the robot went to
+      // ERROR 16 m from home within a second.
+      rth_retry_timer_ = this->create_wall_timer(
+        std::chrono::seconds(3), [this]() {
+          if (rth_retry_timer_) {
+            rth_retry_timer_->cancel();
+            rth_retry_timer_.reset();
+          }
+          if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+            send_return_home_goal();
+          }
+        });
     } else {
       RCLCPP_WARN(
         get_logger(),
@@ -1228,6 +1247,7 @@ private:
   int max_rth_retries_{2};
   int rth_retry_count_{0};
   int rth_abort_count_{0};
+  double rth_abort_distance_{std::numeric_limits<double>::infinity()};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};

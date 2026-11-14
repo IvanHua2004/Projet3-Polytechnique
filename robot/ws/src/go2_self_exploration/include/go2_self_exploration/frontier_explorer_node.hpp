@@ -104,6 +104,8 @@ private:
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
+  // Drops the robot was stopped at this mission: what lies past them is never a goal.
+  std::vector<FrontierExplorer::Drop> drops_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
   void publishCurrentState();

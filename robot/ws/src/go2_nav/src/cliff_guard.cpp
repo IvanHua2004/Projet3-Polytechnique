@@ -44,10 +44,29 @@ void EdgeMemory::update(
     }
     cell = forget ? cells_.erase(cell) : std::next(cell);
   }
+  ++look_;
   for (const Point & edge : edges) {
-    cells_.emplace(
+    const std::pair<std::int64_t, std::int64_t> cell{
       static_cast<std::int64_t>(std::floor(edge.first / p_.cell)),
-      static_cast<std::int64_t>(std::floor(edge.second / p_.cell)));
+      static_cast<std::int64_t>(std::floor(edge.second / p_.cell))};
+    // Seen at the look before, here or a cell away: the robot has moved.
+    int streak = 1;
+    for (std::int64_t dx = -1; dx <= 1; ++dx) {
+      for (std::int64_t dy = -1; dy <= 1; ++dy) {
+        const auto before = pending_.find({cell.first + dx, cell.second + dy});
+        if (before != pending_.end() && before->second.look == look_ - 1) {
+          streak = std::max(streak, before->second.streak + 1);
+        }
+      }
+    }
+    Sighting & sighting = pending_[cell];
+    sighting = {look_, sighting.look == look_ ? std::max(sighting.streak, streak) : streak};
+    if (sighting.streak >= p_.confirm_looks) {
+      cells_.insert(cell);
+    }
+  }
+  for (auto sighting = pending_.begin(); sighting != pending_.end(); ) {
+    sighting = sighting->second.look < look_ - 1 ? pending_.erase(sighting) : std::next(sighting);
   }
 }
 

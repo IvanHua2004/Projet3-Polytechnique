@@ -288,3 +288,17 @@ TEST(FrontierExplorerTest, NoReachabilityForARobotOffTheMap)
   EXPECT_TRUE(explorer.reachableCells(createTestMap(), Point2D{.x = 1.0, .y = 1.0}).empty());
   EXPECT_FALSE(explorer.reachableCells(splitRoom(true), Point2D{.x = 0.5, .y = 0.5}).empty());
 }
+
+// The floor below a ledge, seen from above: past the edge, within reach.
+TEST(FrontierExplorerTest, APositionPastADropIsRecognised)
+{
+  using go2_self_exploration::FrontierExplorer;
+  // Stopped facing +x at an edge at x = 68.8.
+  const std::vector<FrontierExplorer::Drop> drops{{{68.8, 0.0}, {1.0, 0.0}}};
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({72.5, -1.3}, drops));
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({69.0, 0.9}, drops));
+  // On the robot's side of the edge, and far beyond it.
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({66.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({80.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({72.5, -1.3}, {}));
+}

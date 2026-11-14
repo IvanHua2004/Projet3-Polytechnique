@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace go2_self_exploration
 {
@@ -119,6 +120,7 @@ void FrontierExplorerNode::startExploration(
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
+  drops_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
   response->success = true;
   response->message = "Exploration started";
@@ -159,7 +161,7 @@ void FrontierExplorerNode::handleNoGoal(
   const robot_utils::Point2D & robot_position,
   const std::vector<robot_utils::Point2D> & banned_positions)
 {
-  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions)) {
+  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_)) {
     consecutive_empty_goals_ = 0;
     RCLCPP_INFO_THROTTLE(
       this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
@@ -215,7 +217,7 @@ void FrontierExplorerNode::explorationLoop()
   }
 
   const auto goal = explorer_.findNextGoal(
-    *latest_map_, robot_position, banned_positions, otherRobotGoals());
+    *latest_map_, robot_position, banned_positions, otherRobotGoals(), drops_);
 
   if (!goal) {
     handleNoGoal(robot_position, banned_positions);
@@ -305,6 +307,17 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
     "A drop stands between the robot and its goal (x=%.2f, y=%.2f), banning it for %lds.",
     last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
   banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+  // The ban runs out; the drop does not. Without this the robot went back to
+  // the floor below a ledge every 30 s, and the mission never ended.
+  robot_utils::Point2D robot;
+  if (stop.has_position && getRobotPosition(robot)) {
+    const double dx = stop.x - robot.x;
+    const double dy = stop.y - robot.y;
+    const double length = std::hypot(dx, dy);
+    if (length > 1e-3) {
+      drops_.push_back({{stop.x, stop.y}, {dx / length, dy / length}});
+    }
+  }
   // Not a failure of Nav2's: the result of the cancel is not counted.
   giving_way_ = true;
   nav_client_->async_cancel_all_goals();

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <utility>
@@ -32,6 +33,10 @@ struct GuardParameters
   // A column of the image vouches for edges this close to its direction, in
   // radians: two columns of the 160 across 85 degrees.
   double column_width{0.02};
+  // Looks in a row that must find an edge at the same place before it is
+  // remembered: a stumble shows a drop for a look or two, a ledge until the
+  // robot turns away.
+  int confirm_looks{3};
   // Commands slower than this are standing still, in m/s.
   double min_speed{0.005};
 };
@@ -71,6 +76,15 @@ public:
 private:
   GuardParameters p_;
   std::set<std::pair<std::int64_t, std::int64_t>> cells_;
+  // Edges not yet confirmed: the look each was last seen at, and how many in
+  // a row had seen it by then.
+  struct Sighting
+  {
+    std::int64_t look;
+    int streak;
+  };
+  std::map<std::pair<std::int64_t, std::int64_t>, Sighting> pending_;
+  std::int64_t look_{0};
 };
 
 // How far along its motion the robot's centre is from the nearest edge that

@@ -47,6 +47,14 @@ std::vector<GroundReach> fan(double facing, double run, double half_width = 0.74
 }
 
 const Velocity FORWARD{0.25, 0.0, 0.0};
+
+// For the tests that are about something else than confirming an edge.
+GuardParameters at_first_sight()
+{
+  GuardParameters p;
+  p.confirm_looks = 1;
+  return p;
+}
 }  // namespace
 
 TEST(EdgeAhead, a_command_toward_an_edge_is_caught_with_its_distance)
@@ -117,7 +125,7 @@ TEST(Halted, keeps_the_turn_and_drops_the_rest)
 
 TEST(EdgeMemory, remembers_edges_once_each)
 {
-  EdgeMemory memory{GuardParameters{}};
+  EdgeMemory memory{at_first_sight()};
   EXPECT_TRUE(memory.empty());
   memory.update({{1.01, 0.01}, {1.02, 0.02}, {1.2, 0.5}}, {0.28, 0.0}, {}, {0.0, 0.0});
   // The first two share a 5 cm cell.
@@ -129,7 +137,7 @@ TEST(EdgeMemory, remembers_edges_once_each)
 // Turned away from the edge, the camera sees none of it: it is still there.
 TEST(EdgeMemory, keeps_an_edge_the_camera_no_longer_sees)
 {
-  EdgeMemory memory{GuardParameters{}};
+  EdgeMemory memory{at_first_sight()};
   memory.update(edge_across(0.8), {0.28, 0.0}, {}, {0.0, 0.0});
   const std::size_t before = memory.edges().size();
   ASSERT_GT(before, 0u);
@@ -141,7 +149,7 @@ TEST(EdgeMemory, keeps_an_edge_the_camera_no_longer_sees)
 
 TEST(EdgeMemory, forgets_an_edge_the_robot_has_left_behind)
 {
-  EdgeMemory memory{GuardParameters{}};
+  EdgeMemory memory{at_first_sight()};
   memory.update(edge_across(0.9), {0.28, 0.0}, {}, {0.0, 0.0});
   memory.update({}, {-2.5, 0.0}, {}, {-2.8, 0.0});
   EXPECT_TRUE(memory.empty());
@@ -151,7 +159,7 @@ TEST(EdgeMemory, forgets_an_edge_the_robot_has_left_behind)
 // false alarm, or odometry that has drifted since.
 TEST(EdgeMemory, forgets_an_edge_that_ground_is_later_seen_over)
 {
-  EdgeMemory memory{GuardParameters{}};
+  EdgeMemory memory{at_first_sight()};
   const Point camera{0.28, 0.0};
   memory.update({{1.0, 0.0}}, camera, {}, {0.0, 0.0});
   // Looking at it and seeing ground to just short of it, as at a real edge:
@@ -165,4 +173,22 @@ TEST(EdgeMemory, forgets_an_edge_that_ground_is_later_seen_over)
   // Ground seen 2.5 m out, straight over it: gone.
   memory.update({}, camera, fan(0.0, 2.5), {0.0, 0.0});
   EXPECT_TRUE(memory.empty());
+}
+
+// A stumble shows a drop for a look or two; a ledge stays.
+TEST(EdgeMemory, remembers_an_edge_only_once_several_looks_in_a_row_agree)
+{
+  EdgeMemory memory{GuardParameters{}};
+  const Point camera{0.28, 0.0};
+  memory.update({{1.0, 0.0}}, camera, {}, {0.0, 0.0});
+  memory.update({{1.0, 0.0}}, camera, {}, {0.0, 0.0});
+  EXPECT_TRUE(memory.empty());
+  // A look without it: the count starts over.
+  memory.update({}, camera, {}, {0.0, 0.0});
+  memory.update({{1.0, 0.0}}, camera, {}, {0.0, 0.0});
+  memory.update({{1.0, 0.0}}, camera, {}, {0.0, 0.0});
+  EXPECT_TRUE(memory.empty());
+  // The third in a row, a few centimetres off as the robot walks.
+  memory.update({{1.03, 0.02}}, camera, {}, {0.0, 0.0});
+  EXPECT_FALSE(memory.empty());
 }

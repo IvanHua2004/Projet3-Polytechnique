@@ -200,6 +200,18 @@ std::optional<robot_utils::Point2D> FrontierExplorer::findValidGoalCell(
   return std::nullopt;
 }
 
+bool FrontierExplorer::isPastDrop(
+  const robot_utils::Point2D & position, const std::vector<Drop> & drops)
+{
+  return std::any_of(
+    drops.begin(), drops.end(),
+    [&](const Drop & drop) {
+      const double dx = position.x - drop.edge.x;
+      const double dy = position.y - drop.edge.y;
+      return std::hypot(dx, dy) < DROP_REACH && dx * drop.over.x + dy * drop.over.y > 0.0;
+    });
+}
+
 bool FrontierExplorer::isNearAny(
   const robot_utils::Point2D & point,
   const std::vector<robot_utils::Point2D> & centers,
@@ -367,7 +379,8 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   const nav_msgs::msg::OccupancyGrid & map,
   const robot_utils::Point2D & robot_position,
   const std::vector<robot_utils::Point2D> & banned_goals,
-  const std::vector<robot_utils::Point2D> & other_robot_goals) const
+  const std::vector<robot_utils::Point2D> & other_robot_goals,
+  const std::vector<Drop> & drops) const
 {
   const auto frontier_cells = findFrontierCells(map);
   if (frontier_cells.empty()) {
@@ -409,6 +422,11 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     // from the frontier's centre; either one matching sets the frontier aside.
     const auto cluster_world_position = cellToWorld(map, cluster.centroid);
     if (is_banned(cluster_world_position) || is_banned(cellToWorld(map, *goal_cell))) {
+      continue;
+    }
+    if (isPastDrop(cluster_world_position, drops) ||
+      isPastDrop(cellToWorld(map, *goal_cell), drops))
+    {
       continue;
     }
 
