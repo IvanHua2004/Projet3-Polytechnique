@@ -1,0 +1,304 @@
+:host {
+  display: block;
+}
+
+.mission-log {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem 2rem;
+  padding: 1.25rem clamp(1rem, 2.5vw, 1.5rem) 1.5rem;
+  border-top: 1px dashed var(--border);
+  animation: reveal 0.2s ease;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.panel-title {
+  margin: 1.4rem 0 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.mission-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-summary li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tile-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tile-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.distance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.distance-list li {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr 4.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.88rem;
+}
+
+.distance-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.distance-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--blue), var(--cyan));
+  transition: width 0.4s ease;
+}
+
+.distance-value {
+  justify-self: end;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1rem;
+}
+
+.event-column {
+  min-width: 0;
+  padding: 0.75rem 0.75rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.event-column .event-robot {
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.event-log {
+  position: relative;
+  max-height: 22rem;
+  margin: 0;
+  padding: 0 0.25rem 0 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 0.86rem;
+  // The page turns selection off: these lines are meant to be copied.
+  user-select: text;
+}
+
+.event {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6.5rem auto;
+  align-items: center;
+  justify-content: start;
+  gap: 0.6rem;
+  padding: 0.4rem 0 0.4rem 1.4rem;
+}
+
+.event::before {
+  content: '';
+  position: absolute;
+  left: 0.3rem;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  transform: translateY(-50%);
+}
+
+.event::after {
+  content: '';
+  position: absolute;
+  left: calc(0.575rem - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+  z-index: -1;
+}
+
+.event:first-child::after {
+  top: 50%;
+}
+
+.event:last-child::after {
+  bottom: 50%;
+}
+
+.event.is-current::before {
+  opacity: 1;
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.event.is-live::before {
+  animation: live 1.6s ease-in-out infinite;
+}
+
+@keyframes live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0.15rem color-mix(in srgb, currentColor 35%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 0.4rem transparent;
+  }
+}
+
+.event-log .message {
+  padding: 0.4rem 0;
+}
+
+.event-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-robot {
+  font-weight: 700;
+}
+
+.event-state {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-weight: 700;
+  white-space: nowrap;
+  justify-self: start;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.72rem;
+}
+
+.mission-map {
+  margin: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.mission-map .panel-title {
+  margin-top: 0;
+}
+
+.mission-map-image {
+  display: block;
+  width: 100%;
+  max-height: 26rem;
+  object-fit: contain;
+  // One pixel per cell: smoothing would blur the walls.
+  image-rendering: pixelated;
+  border-radius: 8px;
+  // Unexplored cells are transparent, as on the map page.
+  background:
+    repeating-conic-gradient(rgba(157, 179, 189, 0.05) 0% 25%, transparent 0% 50%) 0 0 / 1rem 1rem,
+    var(--bg);
+}
+
+.map-empty {
+  display: grid;
+  place-items: center;
+  min-height: 10rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
+
+// The only state without a text colour in the shared status utilities.
+.status-not-ready {
+  color: var(--amber);
+}
+
+.message {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.message-error {
+  color: var(--red);
+}
+
+.loading::before {
+  content: '';
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.6em;
+  vertical-align: -0.1em;
+  border: 2px solid var(--cyan-dim);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading::before,
+  .event.is-live::before,
+  .mission-log {
+    animation: none;
+  }
+}
+
+@media (max-width: 52rem) {
+  .mission-log {
+    grid-template-columns: 1fr;
+  }
+}

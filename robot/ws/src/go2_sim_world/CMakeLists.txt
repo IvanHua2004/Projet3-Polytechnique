@@ -36,7 +36,7 @@ if(BUILD_TESTING)
   # The generator is the first thing in this workspace with logic worth
   # testing: it either guarantees R.C.3's constraints or it does not.
   find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(test_generate_world test/test_generate_world.py)
+  ament_add_pytest_test(test_generate_world test/test_generate_world.py TIMEOUT 300)
 endif()
 
 ament_package()

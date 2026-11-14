@@ -28,32 +28,6 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
-/*
-Remaining implementation work:
-
-1. Integrate the Nav2 action client:
-   - Send the mission goal when StartMission is accepted.
-   - Cancel the active goal when StopMission is accepted.
-   - Send home_pose_ as the return-home goal.
-   - Track the manager's goal UUID and ignore terminal statuses from other
-     Nav2 clients.
-
-2. Complete the identification behavior by connecting an actuator or action
-   once its interface is defined. The timer-based state restoration is already
-   in place.
-
-3. Define ERROR recovery. Until a reset service or recovery policy is agreed
-   on, ERROR remains latched intentionally.
-
-4. Run and extend the unit tests in test/state_manager_node_test.cpp as the
-  state machine gains new external integrations.
-
-5. Validate the node in the namespaced launch setup, for example:
-   source install/setup.bash
-   ros2 topic hz /robot1/state
-   ros2 service list | grep robot1
-*/
-
 using namespace std::chrono_literals;
 using go2_state_manager::IdentifyGesture;
 using go2_state_manager::identify_pose;
@@ -300,6 +274,7 @@ private:
     auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
     request->robot_id = robot_id_;
     active_algorithm_ = algorithm_id;
+    mission_distance_ = 0.0;
     mission_start_pending_ = true;
     transition_to(go2_msgs::msg::RobotState::STARTING, "Mission start requested for " + algorithm_id);
     behavior->second.start->async_send_request(
@@ -990,8 +965,17 @@ private:
 
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
+    const auto & position = message->pose.pose.position;
+    const double speed = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    if (has_odom_ && speed > moving_speed_threshold_ &&
+      (state_ == go2_msgs::msg::RobotState::EXPLORING ||
+      state_ == go2_msgs::msg::RobotState::RETURNING))
+    {
+      mission_distance_ +=
+        std::hypot(position.x - pose_.position.x, position.y - pose_.position.y);
+    }
     pose_ = message->pose.pose;
-    linear_speed_ = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    linear_speed_ = speed;
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
@@ -1157,6 +1141,7 @@ private:
       go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
+    message.mission_distance = static_cast<float>(mission_distance_);
     message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
     publisher_->publish(message);
     if (from_timer) {
@@ -1178,6 +1163,7 @@ private:
   int abort_limit_{3};
   double linear_speed_{0.0};
   double angular_speed_{0.0};
+  double mission_distance_{0.0};
   bool has_odom_{false};
   bool navigation_active_{false};
   bool mission_start_pending_{false};

@@ -16,7 +16,13 @@ from constants.http_status import (
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
-from constants.mission import DEFAULT_ALGORITHM_ID
+from constants.mission import (
+    DEFAULT_ALGORITHM_ID,
+    DEFAULT_MISSION_SORT,
+    DESCENDING_ORDER,
+    MISSION_SORT_ATTRIBUTES,
+    MISSION_SORT_ORDERS,
+)
 from constants.mission_status import MissionStatus
 from constants.obstacle import (
     DEFAULT_COLOR,
@@ -29,8 +35,8 @@ from constants.obstacle import (
 )
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
+from socket_events import emit_missions_update, emit_obstacles_update
 from schemas import TrajectorySchema, validation_message
-from socket_events import emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
@@ -158,7 +164,16 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
+    sort = request.args.get("sort", DEFAULT_MISSION_SORT)
+    if sort not in MISSION_SORT_ATTRIBUTES:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+    order = request.args.get("order", DESCENDING_ORDER)
+    if order not in MISSION_SORT_ORDERS:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+                   total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
@@ -299,12 +314,15 @@ def start_mission():
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
+    mission_id = None
     if status_code == OK_CODE:
-        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        mission_id = mission_logger.start(
+            [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        emit_missions_update()
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
-                   results=results), status_code
+                   results=results, missionId=mission_id), status_code
 
 
 @api.route("/api/mission/stop", methods=["POST"])

@@ -1,19 +1,28 @@
 import { HttpClient, HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, of, throwError } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionList } from '@app/constants/interfaces/mission-list.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
+import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { SortOrder } from '@app/constants/types/sort-order.type';
 import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class MissionHistoryService {
   private readonly http = inject(HttpClient);
+  private readonly changeCount = signal(0);
 
-  list(limit: number | null): Observable<MissionList> {
+  readonly changes = this.changeCount.asReadonly();
+
+  notifyChanged(): void {
+    this.changeCount.update((count) => count + 1);
+  }
+
+  list(limit: number | null, sort: MissionSort, order: SortOrder): Observable<MissionList> {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
-      params: limit === null ? {} : { limit },
+      params: { ...(limit === null ? {} : { limit }), sort, order },
     });
   }
 

@@ -66,6 +66,7 @@ class RobotClient:
                         for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
+        self._mission_distances = {}
         self._last_emitted_battery = {}
         self._trajectories = {}
         self._status_lock = threading.Lock()
@@ -86,6 +87,9 @@ class RobotClient:
         with self._status_lock:
             return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
+    def mission_distance(self, robot_id):
+        with self._status_lock:
+            return self._mission_distances.get(robot_id)
     def trajectories(self):
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
@@ -122,6 +126,7 @@ class RobotClient:
                 "distanceToHome": message.get("distance_to_home"),
             }
             self._last_seen[robot_id] = time.monotonic()
+            self._mission_distances[robot_id] = message.get("mission_distance")
             if message.get("has_pose"):
                 self._positions[robot_id] = {
                     **self._position(message["pose"]),
