@@ -774,6 +774,8 @@ TEST_F(StateManagerTest, MissionDistanceIsKeptAfterTheMissionAndResetOnTheNextSt
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   EXPECT_DOUBLE_EQ(manager->mission_distance_, 0.0);
+}
+
 namespace
 {
 
