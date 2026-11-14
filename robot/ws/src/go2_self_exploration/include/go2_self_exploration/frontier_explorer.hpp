@@ -33,6 +33,9 @@ class FrontierExplorer
 
 public:
   static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
+  // A frontier whose goal lies this near one already reached was not cleared
+  // by standing there, and will not be by standing there again. In meters.
+  static constexpr double VISITED_GOAL_RADIUS = 1.0;
 
   // The edge of a drop the robot was stopped at, and the unit vector from the
   // robot over it.
@@ -40,6 +43,8 @@ public:
   {
     robot_utils::Point2D edge;
     robot_utils::Point2D over;
+    // Whether a robot sent back to it was stopped there again.
+    bool confirmed{false};
   };
 
   bool isFrontierCell(
@@ -64,6 +69,12 @@ public:
   std::vector<bool> reachableCells(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position) const;
+  // Free cells joined to a reachable one through free cells, side by side: a
+  // wall's line stops it, diagonal steps included. Frontiers elsewhere were
+  // seen through a wall.
+  std::vector<bool> openCells(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const std::vector<bool> & reachable) const;
   // The reachable cell nearest centroid, within GOAL_REACH_RADIUS.
   std::optional<robot_utils::Point2D> findReachableGoalCell(
     const nav_msgs::msg::OccupancyGrid & map,
@@ -77,7 +88,8 @@ public:
     const robot_utils::Point2D & robot_position,
     const std::vector<robot_utils::Point2D> & banned_goals = {},
     const std::vector<robot_utils::Point2D> & other_robot_goals = {},
-    const std::vector<Drop> & drops = {}) const;
+    const std::vector<Drop> & drops = {},
+    const std::vector<robot_utils::Point2D> & visited_goals = {}) const;
   // Whether position lies over a drop: on its far side, within DROP_REACH.
   static bool isPastDrop(const robot_utils::Point2D & position, const std::vector<Drop> & drops);
   static bool isNearAny(

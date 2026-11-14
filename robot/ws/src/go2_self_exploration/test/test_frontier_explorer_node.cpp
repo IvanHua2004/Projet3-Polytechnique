@@ -79,6 +79,13 @@ protected:
   static constexpr int goalsBeforeDone() {return FrontierExplorerNode::EMPTY_GOALS_BEFORE_DONE;}
 
   std::size_t bans() const {return node->banned_goals_.size();}
+  std::size_t visited() const {return node->visited_goals_.size();}
+  void announceDrop(const geometry_msgs::msg::Pose & drop) {node->onDropAnnounced(drop);}
+  bool doubtDrops() {return node->doubtUnconfirmedDrops();}
+  const std::vector<go2_self_exploration::FrontierExplorer::Drop> & drops() const
+  {
+    return node->drops_;
+  }
   int failures() const {return node->consecutive_goal_failures_;}
 
   // A goal under way, sent age seconds ago.
@@ -184,11 +191,43 @@ TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
 TEST_F(FrontierExplorerNodeTest, SetsAReachedGoalAsideWithoutCountingAFailure)
 {
   finishGoal({1.0, 2.0}, rclcpp_action::ResultCode::SUCCEEDED);
-  EXPECT_EQ(bans(), 1u);
+  EXPECT_EQ(visited(), 1u);
+  EXPECT_EQ(bans(), 0u);
   EXPECT_EQ(failures(), 0);
   finishGoal({3.0, 4.0}, rclcpp_action::ResultCode::ABORTED);
-  EXPECT_EQ(bans(), 2u);
+  EXPECT_EQ(visited(), 1u);
+  EXPECT_EQ(bans(), 1u);
   EXPECT_EQ(failures(), 1);
+}
+
+// A drop one robot was stopped at is on the shared map for the other too.
+TEST_F(FrontierExplorerNodeTest, LearnsADropAnotherRobotFound)
+{
+  geometry_msgs::msg::Pose drop;
+  drop.position.x = 68.8;
+  drop.orientation.w = 1.0;
+  announceDrop(drop);
+  // Its own announcement comes back on the topic.
+  announceDrop(drop);
+  ASSERT_EQ(drops().size(), 1u);
+  EXPECT_TRUE(go2_self_exploration::FrontierExplorer::isPastDrop({72.0, 0.5}, drops()));
+}
+
+// A false drop must not hide what lies behind it for the whole mission.
+TEST_F(FrontierExplorerNodeTest, KeepsOnlyADropTheRobotIsStoppedAtTwice)
+{
+  geometry_msgs::msg::Pose drop;
+  drop.position.x = 68.8;
+  drop.orientation.w = 1.0;
+  announceDrop(drop);
+  EXPECT_TRUE(doubtDrops());
+  EXPECT_TRUE(drops().empty());
+  // Sent back there and stopped again, a few centimetres off.
+  drop.position.x = 68.7;
+  announceDrop(drop);
+  ASSERT_EQ(drops().size(), 1u);
+  EXPECT_FALSE(doubtDrops());
+  EXPECT_EQ(drops().size(), 1u);
 }
 
 // cliff_guard holds the robot short of a drop on the way to the goal.

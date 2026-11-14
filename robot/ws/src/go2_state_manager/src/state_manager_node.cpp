@@ -1098,6 +1098,8 @@ private:
       navigation_active_ = false;
       active_algorithm_.clear();
       transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration ended (status FAILED)");
+      // Not left standing wherever the exploration gave up.
+      return_home();
     }
   }
 

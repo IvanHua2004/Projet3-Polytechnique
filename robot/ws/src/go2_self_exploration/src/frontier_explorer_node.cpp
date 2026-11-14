@@ -38,6 +38,12 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   // go2_nav's cliff_guard holds the robot short of a drop, whatever Nav2
   // asks: the goal past it is set aside at once, rather than after Nav2 has
   // tried and recovered for a minute against the edge.
+  drop_announcer_ = this->create_publisher<geometry_msgs::msg::Pose>(
+    "/exploration_drops", TOPIC_QUEUE_DEPTH);
+  drop_announcements_ = this->create_subscription<geometry_msgs::msg::Pose>(
+    "/exploration_drops", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onDropAnnounced, this, std::placeholders::_1));
+
   cliff_stops_ = this->create_subscription<go2_msgs::msg::SafetyAlert>(
     "cliff_stop", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onCliffStop, this, std::placeholders::_1));
@@ -121,6 +127,8 @@ void FrontierExplorerNode::startExploration(
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
   drops_.clear();
+  doubted_drops_.clear();
+  visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
   response->success = true;
   response->message = "Exploration started";
@@ -161,11 +169,23 @@ void FrontierExplorerNode::handleNoGoal(
   const robot_utils::Point2D & robot_position,
   const std::vector<robot_utils::Point2D> & banned_positions)
 {
-  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_)) {
+  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_,
+      visited_goals_))
+  {
     consecutive_empty_goals_ = 0;
     RCLCPP_INFO_THROTTLE(
       this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
       "Every frontier left is near another robot's goal, waiting.");
+    return;
+  }
+
+  if (doubtUnconfirmedDrops() &&
+    explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_,
+      visited_goals_))
+  {
+    consecutive_empty_goals_ = 0;
+    RCLCPP_INFO(
+      this->get_logger(), "Only frontiers past a drop are left, looking at the drop again.");
     return;
   }
 
@@ -217,7 +237,7 @@ void FrontierExplorerNode::explorationLoop()
   }
 
   const auto goal = explorer_.findNextGoal(
-    *latest_map_, robot_position, banned_positions, otherRobotGoals(), drops_);
+    *latest_map_, robot_position, banned_positions, otherRobotGoals(), drops_, visited_goals_);
 
   if (!goal) {
     handleNoGoal(robot_position, banned_positions);
@@ -295,6 +315,43 @@ void FrontierExplorerNode::giveWayIfGoalTaken()
   }
 }
 
+void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop)
+{
+  const robot_utils::Point2D edge{drop.position.x, drop.position.y};
+  auto apart = [&](const FrontierExplorer::Drop & other) {
+      return std::hypot(other.edge.x - edge.x, other.edge.y - edge.y);
+    };
+  // The robot's own announcement comes back on the topic.
+  auto same = [&](const FrontierExplorer::Drop & other) {return apart(other) == 0.0;};
+  auto near = [&](const FrontierExplorer::Drop & other) {
+      return apart(other) <= SAME_DROP_RADIUS;
+    };
+  if (std::any_of(drops_.begin(), drops_.end(), same) ||
+    std::any_of(doubted_drops_.begin(), doubted_drops_.end(), same))
+  {
+    return;
+  }
+  const auto doubted = std::remove_if(doubted_drops_.begin(), doubted_drops_.end(), near);
+  const bool confirmed = doubted != doubted_drops_.end();
+  doubted_drops_.erase(doubted, doubted_drops_.end());
+  if (confirmed || std::none_of(drops_.begin(), drops_.end(), near)) {
+    const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
+    drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}, confirmed});
+  }
+}
+
+bool FrontierExplorerNode::doubtUnconfirmedDrops()
+{
+  const auto unconfirmed = std::stable_partition(
+    drops_.begin(), drops_.end(), [](const FrontierExplorer::Drop & drop) {
+      return drop.confirmed;
+    });
+  const bool any = unconfirmed != drops_.end();
+  doubted_drops_.insert(doubted_drops_.end(), unconfirmed, drops_.end());
+  drops_.erase(unconfirmed, drops_.end());
+  return any;
+}
+
 void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
 {
   if (!goal_active_ || giving_way_ || stop.cause != go2_msgs::msg::SafetyAlert::CLIFF ||
@@ -315,7 +372,14 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
     const double dy = stop.y - robot.y;
     const double length = std::hypot(dx, dy);
     if (length > 1e-3) {
-      drops_.push_back({{stop.x, stop.y}, {dx / length, dy / length}});
+      const double yaw = std::atan2(dy, dx);
+      geometry_msgs::msg::Pose drop;
+      drop.position.x = stop.x;
+      drop.position.y = stop.y;
+      drop.orientation.z = std::sin(yaw / 2.0);
+      drop.orientation.w = std::cos(yaw / 2.0);
+      onDropAnnounced(drop);
+      drop_announcer_->publish(drop);
     }
   }
   // Not a failure of Nav2's: the result of the cancel is not counted.
@@ -412,11 +476,11 @@ void FrontierExplorerNode::resultCallback(
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
       consecutive_goal_failures_ = 0;
       // A frontier still there once its goal is reached cannot be seen from
-      // there. Nav2 can even report success without moving, when the planner's
-      // tolerance ends the path short of a blocked goal. Set the goal aside
-      // like a failed one, but without counting a failure, or it is sent
-      // again forever; a frontier that did get explored has gone anyway.
-      banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      // there, however often the robot returns: with a ban that ran out, two
+      // robots circled such frontiers on a finished map. Nav2 can even report
+      // success without moving, when the planner's tolerance ends the path
+      // short of a blocked goal.
+      visited_goals_.push_back(last_goal_position_);
       break;
 
     case rclcpp_action::ResultCode::ABORTED:

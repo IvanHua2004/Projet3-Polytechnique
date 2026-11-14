@@ -63,6 +63,8 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
+  // Two stops this close are at the same drop, in meters.
+  static constexpr double SAME_DROP_RADIUS = 1.0;
   static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
@@ -85,6 +87,10 @@ private:
   rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
   rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
   rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stops_;
+  // Drops are told to every robot: the floor below a ledge is on the shared
+  // map for all of them. Position is the edge, orientation points over it.
+  rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr drop_announcer_;
+  rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -104,8 +110,14 @@ private:
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
+  // Goals reached in this exploration.
+  std::vector<robot_utils::Point2D> visited_goals_;
   // Drops the robot was stopped at this mission: what lies past them is never a goal.
   std::vector<FrontierExplorer::Drop> drops_;
+  // Drops set aside for a second look: a false one would hide the frontiers
+  // behind it for the whole mission. Stopped there again, the drop is
+  // confirmed and stays; walked through, it is never heard of again.
+  std::vector<FrontierExplorer::Drop> doubted_drops_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
   void publishCurrentState();
@@ -123,6 +135,9 @@ private:
   std::vector<robot_utils::Point2D> otherRobotGoals();
   void giveWayIfGoalTaken();
   void onCliffStop(const go2_msgs::msg::SafetyAlert & stop);
+  void onDropAnnounced(const geometry_msgs::msg::Pose & drop);
+  // Moves the unconfirmed drops to doubted_drops_; whether there were any.
+  bool doubtUnconfirmedDrops();
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);
