@@ -1,0 +1,206 @@
+// Copyright 2026 INF3995-102
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "action_msgs/msg/goal_status_array.hpp"
+#include "geometry_msgs/msg/point.hpp"
+#include "geometry_msgs/msg/pose.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "go2_msgs/msg/exploration_status.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/msg/trajectory_status.hpp"
+#include "go2_msgs/srv/follow_trajectory.hpp"
+#include "go2_msgs/srv/return_home.hpp"
+#include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/start_exploration.hpp"
+#include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_exploration.hpp"
+#include "go2_msgs/srv/stop_mission.hpp"
+#include "go2_state_manager/battery_model.hpp"
+#include "go2_state_manager/constants.hpp"
+#include "go2_state_manager/identify_gesture.hpp"
+#include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
+#include "std_srvs/srv/trigger.hpp"
+
+#ifndef STATE_MANAGER_INTERNALS
+#define STATE_MANAGER_INTERNALS private
+#endif
+
+namespace go2_state_manager
+{
+
+using NavigateToPose = nav2_msgs::action::NavigateToPose;
+using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
+using RobotState = go2_msgs::msg::RobotState;
+using TrajectoryStatus = go2_msgs::msg::TrajectoryStatus;
+
+class StateManager final : public rclcpp::Node
+{
+public:
+  explicit StateManager(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+STATE_MANAGER_INTERNALS:
+  void declare_parameters();
+  void create_interfaces();
+
+  bool ready() const;
+  void check_nav2_active();
+  bool valid_robot(const std::string & requested_robot_id) const;
+  std::string wrong_robot_message(const std::string & requested_robot_id) const;
+  void transition_to(uint8_t next_state, const std::string & reason = "");
+  void stop_robot();
+  void publish_state(bool from_timer = false);
+  void nav_status_callback(const action_msgs::msg::GoalStatusArray::SharedPtr message);
+
+  void update_battery(bool from_timer);
+  void stop_for_depleted_battery();
+  void return_home_on_low_battery();
+
+  bool start_mission(const std::string & algorithm_id);
+  bool stop_mission();
+  bool stop_active_behavior(
+    rclcpp::Client<go2_msgs::srv::StopExploration>::CallbackType on_stopped = nullptr);
+  void start_mission_callback(
+    const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartMission::Response> response);
+  void stop_mission_callback(
+    const std::shared_ptr<go2_msgs::srv::StopMission::Request> request,
+    std::shared_ptr<go2_msgs::srv::StopMission::Response> response);
+  void exploration_status_callback(const go2_msgs::msg::ExplorationStatus::SharedPtr message);
+
+  void cancel_rth_retry();
+  void cancel_rth_goal();
+  void reset_return_home();
+  void complete_return_home();
+  void abort_return_home(const std::string & reason);
+  double distance_to_home() const;
+  double current_home_frame_x() const;
+  double current_home_frame_y() const;
+  bool return_home();
+  void send_return_home_goal();
+  void rth_goal_response_callback(GoalHandleNavigateToPose::SharedPtr goal_handle);
+  void rth_result_callback(const GoalHandleNavigateToPose::WrappedResult & result);
+  void return_home_callback(
+    const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
+    std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response);
+
+  std::string trajectory_refusal(const std::vector<geometry_msgs::msg::Point> & waypoints) const;
+  bool follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints);
+  void send_trajectory_goal();
+  void trajectory_result(rclcpp_action::ResultCode code);
+  void advance_trajectory();
+  void abandon_trajectory(uint8_t status, const std::string & message);
+  void end_trajectory(uint8_t status, const std::string & message);
+  void clear_trajectory();
+  void publish_trajectory_status();
+  void follow_trajectory_callback(
+    const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
+    std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
+
+  bool self_identify();
+  void play_identify();
+  void stop_identify(uint8_t next_state = RobotState::IDLE);
+  void self_identify_callback(
+    const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
+    std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response);
+
+  void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message);
+  void record_initial_pose(const nav_msgs::msg::Odometry & message);
+
+  struct BehaviorClients
+  {
+    rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr start;
+    rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr stop;
+  };
+
+  std::string robot_id_;
+  double initial_battery_{defaults::INITIAL_BATTERY_PERCENT};
+  bool lock_battery_percent_{defaults::LOCK_BATTERY_PERCENT};
+  double battery_percent_{defaults::INITIAL_BATTERY_PERCENT};
+  bool battery_depleted_{false};
+  double low_battery_threshold_{defaults::LOW_BATTERY_THRESHOLD};
+  double total_discharged_percent_{0.0};
+  double idle_drain_{defaults::IDLE_DRAIN_PERCENT_PER_SECOND};
+  double moving_drain_{defaults::MOVING_DRAIN_PERCENT_PER_SECOND};
+  double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
+  double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
+  int abort_limit_{defaults::NAV_ABORT_LIMIT};
+  double linear_speed_{0.0};
+  double angular_speed_{0.0};
+  double mission_distance_{0.0};
+  bool has_odom_{false};
+  bool navigation_active_{false};
+  bool mission_start_pending_{false};
+  bool mission_stop_pending_{false};
+  std::string active_algorithm_;
+  uint8_t state_{RobotState::IDLE};
+  int consecutive_aborts_{0};
+  geometry_msgs::msg::Pose pose_;
+  rclcpp::Time last_odom_;
+  std::chrono::steady_clock::time_point last_update_;
+  std::map<std::string, uint8_t> goal_statuses_;
+  geometry_msgs::msg::Pose home_pose_;
+  geometry_msgs::msg::Pose initial_odom_pose_;
+  double home_tolerance_{defaults::HOME_TOLERANCE};
+  std::string home_frame_id_{defaults::HOME_FRAME_ID};
+  bool configured_home_{defaults::HOME_POSE_CONFIGURED};
+  double configured_home_x_{defaults::HOME_X};
+  double configured_home_y_{defaults::HOME_Y};
+  bool has_initial_pose_{false};
+  bool ready_logged_{false};
+  bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};
+  bool nav2_active_{false};
+  bool nav2_check_pending_{false};
+  std::chrono::steady_clock::time_point nav2_check_sent_;
+  std::string rth_goal_id_;
+  GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
+  int max_rth_retries_{defaults::MAX_RTH_RETRIES};
+  int rth_retry_count_{0};
+  int rth_abort_count_{0};
+  rclcpp::TimerBase::SharedPtr rth_retry_timer_;
+  std::vector<geometry_msgs::msg::Point> trajectory_;
+  std::size_t trajectory_index_{0};
+  uint8_t trajectory_status_{TrajectoryStatus::IDLE};
+  std::string trajectory_message_;
+  int trajectory_abort_limit_{defaults::TRAJECTORY_ABORT_LIMIT};
+  int trajectory_abort_count_{0};
+  uint64_t trajectory_goal_sequence_{0};
+  GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
+  uint8_t previous_state_{RobotState::IDLE};
+  IdentifyGesture identify_gesture_;
+  std::chrono::steady_clock::time_point identify_started_;
+  std::map<std::string, BehaviorClients> behavior_clients_;
+
+  rclcpp::Publisher<RobotState>::SharedPtr publisher_;
+  rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr body_pose_publisher_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
+  rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
+    exploration_status_subscription_;
+  rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
+  rclcpp::Service<go2_msgs::srv::StartMission>::SharedPtr start_mission_service_;
+  rclcpp::Service<go2_msgs::srv::StopMission>::SharedPtr stop_mission_service_;
+  rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr identify_service_;
+  rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
+  rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
+  rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
+  rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
+  rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::TimerBase::SharedPtr nav2_timer_;
+  rclcpp::TimerBase::SharedPtr identify_timer_;
+};
+
+}  // namespace go2_state_manager

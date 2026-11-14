@@ -1,0 +1,101 @@
+// Copyright 2026 INF3995-102
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <map>
+#include <string>
+
+namespace go2_state_manager
+{
+
+struct BehaviorDefinition
+{
+  std::string start_service;
+  std::string stop_service;
+};
+
+inline const std::map<std::string, BehaviorDefinition> BEHAVIORS = {
+  {"frontier_exploration", {"exploration/start", "exploration/stop"}},
+  {"straight_line_test", {"straight_line/start", "straight_line/stop"}},
+  {"trajectory_planner", {"trajectory_planner/start", "trajectory_planner/stop"}},
+};
+
+inline constexpr const char * DEFAULT_BEHAVIOR = "frontier_exploration";
+inline constexpr const char * NODE_NAME = "state_manager";
+inline constexpr const char * FALLBACK_ROBOT_ID = "go2";
+inline constexpr const char * MAP_FRAME = "map";
+
+namespace topics
+{
+inline constexpr const char * STATE = "state";
+inline constexpr const char * BODY_POSE = "body_pose";
+inline constexpr const char * CMD_VEL = "cmd_vel";
+inline constexpr const char * ODOM = "odom";
+inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
+inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
+inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
+}  // namespace topics
+
+namespace services
+{
+inline constexpr const char * START_MISSION = "mission_manager/start";
+inline constexpr const char * STOP_MISSION = "mission_manager/stop";
+inline constexpr const char * SELF_IDENTIFY = "mission_manager/self_identify";
+inline constexpr const char * RETURN_HOME = "mission_manager/return_home";
+inline constexpr const char * IDENTIFY = "identify";
+inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
+inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
+inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+}  // namespace services
+
+namespace actions
+{
+inline constexpr const char * NAVIGATE_TO_POSE = "navigate_to_pose";
+}  // namespace actions
+
+namespace defaults
+{
+inline constexpr double INITIAL_BATTERY_PERCENT = 100.0;
+inline constexpr bool LOCK_BATTERY_PERCENT = false;
+inline constexpr double IDLE_DRAIN_PERCENT_PER_SECOND = 0.0138;
+inline constexpr double MOVING_DRAIN_PERCENT_PER_SECOND = 0.0277;
+inline constexpr double MOVING_SPEED_THRESHOLD = 0.02;
+inline constexpr double ODOM_TIMEOUT_SECONDS = 2.0;
+inline constexpr int NAV_ABORT_LIMIT = 3;
+inline constexpr double IDENTIFY_DURATION = 3.0;
+inline constexpr double IDENTIFY_AMPLITUDE = 0.25;
+inline constexpr double IDENTIFY_FREQUENCY = 1.0;
+inline constexpr double HOME_TOLERANCE = 1.0;
+inline constexpr const char * HOME_FRAME_ID = MAP_FRAME;
+inline constexpr bool HOME_POSE_CONFIGURED = false;
+inline constexpr double HOME_X = 0.0;
+inline constexpr double HOME_Y = 0.0;
+inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
+inline constexpr int MAX_RTH_RETRIES = 2;
+inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
+inline constexpr bool WAIT_FOR_NAV2 = false;
+}  // namespace defaults
+
+namespace timing
+{
+using std::chrono::milliseconds;
+using std::chrono::seconds;
+
+inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
+inline constexpr seconds NAV2_CHECK_PERIOD{1};
+inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
+inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
+inline constexpr milliseconds RTH_RETRY_DELAY{500};
+inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
+inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
+}  // namespace timing
+
+inline constexpr int QUEUE_DEPTH = 10;
+inline constexpr double MIN_BATTERY_PERCENT = 0.0;
+inline constexpr double MAX_BATTERY_PERCENT = 100.0;
+inline constexpr double MAX_TILT_RAD = 1.05;
+inline constexpr std::size_t GOAL_ID_SIZE = 16;
+
+}  // namespace go2_state_manager

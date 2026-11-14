@@ -1,0 +1,272 @@
+// Copyright 2026 INF3995-102
+#include "go2_state_manager/state_manager.hpp"
+
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "go2_state_manager/pose_math.hpp"
+#include "rclcpp_components/register_node_macro.hpp"
+
+namespace go2_state_manager
+{
+
+using std::placeholders::_1;
+using std::placeholders::_2;
+
+StateManager::StateManager(const rclcpp::NodeOptions & options)
+: Node(NODE_NAME, options),
+  last_odom_(this->get_clock()->now()),
+  last_update_(std::chrono::steady_clock::now())
+{
+  declare_parameters();
+  battery_percent_ = clamp_battery_percent(initial_battery_);
+  create_interfaces();
+}
+
+void StateManager::declare_parameters()
+{
+  // Parameters make the model tunable in simulation and on a real robot.
+  robot_id_ = declare_parameter<std::string>("robot_id", "");
+  if (robot_id_.empty()) {
+    robot_id_ = get_namespace();
+    if (!robot_id_.empty() && robot_id_.front() == '/') {
+      robot_id_.erase(0, 1);
+    }
+  }
+  if (robot_id_.empty()) {
+    robot_id_ = FALLBACK_ROBOT_ID;
+  }
+
+  initial_battery_ =
+    declare_parameter<double>("initial_battery_percent", defaults::INITIAL_BATTERY_PERCENT);
+  lock_battery_percent_ =
+    declare_parameter<bool>("lock_battery_percent", defaults::LOCK_BATTERY_PERCENT);
+  idle_drain_ = declare_parameter<double>(
+    "idle_drain_percent_per_second", defaults::IDLE_DRAIN_PERCENT_PER_SECOND);
+  moving_drain_ = declare_parameter<double>(
+    "moving_drain_percent_per_second", defaults::MOVING_DRAIN_PERCENT_PER_SECOND);
+  moving_speed_threshold_ =
+    declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
+  odom_timeout_ = declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
+  abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
+  identify_gesture_.duration =
+    declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
+  identify_gesture_.amplitude =
+    declare_parameter<double>("identify_amplitude", defaults::IDENTIFY_AMPLITUDE);
+  identify_gesture_.frequency =
+    declare_parameter<double>("identify_frequency", defaults::IDENTIFY_FREQUENCY);
+  home_tolerance_ = declare_parameter<double>("home_tolerance", defaults::HOME_TOLERANCE);
+  home_frame_id_ = declare_parameter<std::string>("home_frame_id", defaults::HOME_FRAME_ID);
+  configured_home_ =
+    declare_parameter<bool>("home_pose_configured", defaults::HOME_POSE_CONFIGURED);
+  configured_home_x_ = declare_parameter<double>("home_x", defaults::HOME_X);
+  configured_home_y_ = declare_parameter<double>("home_y", defaults::HOME_Y);
+  low_battery_threshold_ =
+    declare_parameter<double>("low_battery_threshold", defaults::LOW_BATTERY_THRESHOLD);
+  max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
+  trajectory_abort_limit_ =
+    declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
+  // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
+  // own bringup and leave its servers up but inactive. robot.launch.py turns
+  // this on when Nav2 runs.
+  wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
+}
+
+void StateManager::create_interfaces()
+{
+  // All names are relative on purpose. The launch namespace gives each
+  // robot an independent state topic and independent input subscriptions.
+  const std::string robot_prefix = "/" + robot_id_ + "/";
+  publisher_ = create_publisher<RobotState>(topics::STATE, QUEUE_DEPTH);
+  body_pose_publisher_ = create_publisher<geometry_msgs::msg::Pose>(topics::BODY_POSE, QUEUE_DEPTH);
+  cmd_vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>(topics::CMD_VEL, QUEUE_DEPTH);
+  odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
+    topics::ODOM, QUEUE_DEPTH, std::bind(&StateManager::odom_callback, this, _1));
+  nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
+    topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
+  nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
+  start_mission_service_ = create_service<go2_msgs::srv::StartMission>(
+    services::START_MISSION, std::bind(&StateManager::start_mission_callback, this, _1, _2));
+  stop_mission_service_ = create_service<go2_msgs::srv::StopMission>(
+    services::STOP_MISSION, std::bind(&StateManager::stop_mission_callback, this, _1, _2));
+  identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
+    robot_prefix + services::IDENTIFY,
+    std::bind(&StateManager::self_identify_callback, this, _1, _2));
+  self_identify_service_ = create_service<go2_msgs::srv::SelfIdentify>(
+    services::SELF_IDENTIFY, std::bind(&StateManager::self_identify_callback, this, _1, _2));
+  direct_return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
+    robot_prefix + services::DIRECT_RETURN_HOME,
+    std::bind(&StateManager::return_home_callback, this, _1, _2));
+  return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
+    services::RETURN_HOME, std::bind(&StateManager::return_home_callback, this, _1, _2));
+  follow_trajectory_service_ = create_service<go2_msgs::srv::FollowTrajectory>(
+    robot_prefix + services::FOLLOW_TRAJECTORY,
+    std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
+  trajectory_status_publisher_ = create_publisher<TrajectoryStatus>(
+    robot_prefix + topics::TRAJECTORY_STATUS, QUEUE_DEPTH);
+
+  // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
+  timer_ = create_wall_timer(timing::STATE_PUBLISH_PERIOD, [this]() {publish_state(true);});
+  for (const auto & [algorithm_id, definition] : BEHAVIORS) {
+    auto & clients = behavior_clients_[algorithm_id];
+    clients.start = create_client<go2_msgs::srv::StartExploration>(definition.start_service);
+    clients.stop = create_client<go2_msgs::srv::StopExploration>(definition.stop_service);
+  }
+  exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
+    topics::EXPLORATION_STATUS, QUEUE_DEPTH,
+    std::bind(&StateManager::exploration_status_callback, this, _1));
+  if (wait_for_nav2_) {
+    nav2_active_client_ = create_client<std_srvs::srv::Trigger>(services::NAV2_IS_ACTIVE);
+    nav2_timer_ = create_wall_timer(
+      timing::NAV2_CHECK_PERIOD, std::bind(&StateManager::check_nav2_active, this));
+  }
+}
+
+bool StateManager::ready() const
+{
+  return !wait_for_nav2_ || nav2_active_;
+}
+
+void StateManager::check_nav2_active()
+{
+  // The lifecycle manager answers only once its bringup is over.
+  // A ready NavigateToPose action server is the authoritative fallback when
+  // the lifecycle manager service is unavailable or delayed.
+  if (!nav2_active_ && nav_client_ && nav_client_->action_server_is_ready()) {
+    nav2_active_ = true;
+    nav2_timer_->cancel();
+    RCLCPP_INFO(get_logger(), "Nav2 action server is active, the robot is ready");
+    return;
+  }
+  if (nav2_check_pending_ &&
+    std::chrono::steady_clock::now() - nav2_check_sent_ > timing::NAV2_CHECK_TIMEOUT)
+  {
+    nav2_active_client_->prune_pending_requests();
+    nav2_check_pending_ = false;
+  }
+  if (nav2_active_ || nav2_check_pending_ || !nav2_active_client_->service_is_ready()) {
+    return;
+  }
+  nav2_check_pending_ = true;
+  nav2_check_sent_ = std::chrono::steady_clock::now();
+  nav2_active_client_->async_send_request(
+    std::make_shared<std_srvs::srv::Trigger::Request>(),
+    [this](rclcpp::Client<std_srvs::srv::Trigger>::SharedFuture future) {
+      nav2_check_pending_ = false;
+      if (future.get()->success) {
+        nav2_active_ = true;
+        nav2_timer_->cancel();
+        RCLCPP_INFO(get_logger(), "Nav2 is active, the robot is ready");
+      }
+    });
+}
+
+bool StateManager::valid_robot(const std::string & requested_robot_id) const
+{
+  return requested_robot_id.empty() || requested_robot_id == robot_id_;
+}
+
+std::string StateManager::wrong_robot_message(const std::string & requested_robot_id) const
+{
+  return "This is robot '" + robot_id_ + "', not '" + requested_robot_id + "'";
+}
+
+void StateManager::transition_to(uint8_t next_state, const std::string & reason)
+{
+  if (state_ == next_state) {
+    return;
+  }
+
+  if (state_ == RobotState::NAVIGATING && trajectory_status_ == TrajectoryStatus::RUNNING) {
+    abandon_trajectory(TrajectoryStatus::CANCELED, reason);
+  }
+
+  if (next_state == RobotState::ERROR) {
+    RCLCPP_ERROR(
+      get_logger(), "State transition: %u -> %u (reason: %s)",
+      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
+  } else if (!reason.empty()) {
+    RCLCPP_INFO(
+      get_logger(), "State transition: %u -> %u (reason: %s)",
+      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
+  } else {
+    RCLCPP_INFO(
+      get_logger(), "State transition: %u -> %u",
+      static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
+  }
+  state_ = next_state;
+  publish_state();
+}
+
+void StateManager::stop_robot()
+{
+  cmd_vel_publisher_->publish(geometry_msgs::msg::Twist());
+
+  geometry_msgs::msg::Pose neutral;
+  neutral.orientation.w = 1.0;
+  body_pose_publisher_->publish(neutral);
+}
+
+void StateManager::publish_state(bool from_timer)
+{
+  update_battery(from_timer);
+  return_home_on_low_battery();
+
+  if (state_ == RobotState::RETURNING) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), timing::RETURNING_LOG_THROTTLE_MS,
+      "Returning home: dist=%.2fm (current: x=%.2f, y=%.2f -> home: x=%.2f, y=%.2f)",
+      distance_to_home(), current_home_frame_x(), current_home_frame_y(),
+      home_pose_.position.x, home_pose_.position.y);
+  }
+
+  if (!ready_logged_ && has_odom_ && nav_client_ && nav_client_->action_server_is_ready()) {
+    ready_logged_ = true;
+    RCLCPP_INFO(get_logger(), "[%s] All set, ready to explore!", robot_id_.c_str());
+  }
+
+  // Publish every timer tick, even when no field changed, so consumers can
+  // use the topic frequency itself as a liveness signal.
+  RobotState message;
+  message.robot_id = robot_id_;
+  message.state = state_ == RobotState::IDLE && !ready() ? RobotState::NOT_READY : state_;
+  message.battery_percent = static_cast<float>(battery_percent_);
+  message.pose = pose_;
+  message.mission_distance = static_cast<float>(mission_distance_);
+  message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
+  publisher_->publish(message);
+  if (from_timer) {
+    publish_trajectory_status();
+  }
+}
+
+void StateManager::nav_status_callback(const action_msgs::msg::GoalStatusArray::SharedPtr message)
+{
+  // Nav2 republishes the same terminal status more than once. Store one
+  // status per goal so one aborted goal increments the counter only once.
+  for (const auto & status : message->status_list) {
+    const std::string goal_id = goal_key(status.goal_info.goal_id.uuid);
+    const auto previous = goal_statuses_.find(goal_id);
+    if (status.status == action_msgs::msg::GoalStatus::STATUS_ABORTED &&
+      (previous == goal_statuses_.end() || previous->second != status.status))
+    {
+      ++consecutive_aborts_;
+    }
+    if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
+      if (state_ == RobotState::RETURNING) {
+        if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
+          consecutive_aborts_ = 0;
+          complete_return_home();
+        }
+      } else {
+        consecutive_aborts_ = 0;
+      }
+    }
+    goal_statuses_[goal_id] = status.status;
+  }
+}
+
+}  // namespace go2_state_manager
+
+RCLCPP_COMPONENTS_REGISTER_NODE(go2_state_manager::StateManager)
