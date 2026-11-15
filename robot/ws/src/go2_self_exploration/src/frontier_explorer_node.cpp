@@ -318,6 +318,15 @@ void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop
     const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
     drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}});
   }
+  // On its way to the floor below when another robot found the edge: it would
+  // walk the whole way to be stopped there too.
+  if (goal_active_ && !giving_way_ && FrontierExplorer::isPastDrop(last_goal_position_, drops_)) {
+    RCLCPP_WARN(
+      this->get_logger(), "The goal (x=%.2f, y=%.2f) is past a drop just reported, leaving it.",
+      last_goal_position_.x, last_goal_position_.y);
+    giving_way_ = true;
+    nav_client_->async_cancel_all_goals();
+  }
 }
 
 void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)

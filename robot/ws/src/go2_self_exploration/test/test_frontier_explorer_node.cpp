@@ -212,6 +212,23 @@ TEST_F(FrontierExplorerNodeTest, LearnsADropAnotherRobotFound)
   EXPECT_TRUE(go2_self_exploration::FrontierExplorer::isPastDrop({72.0, 0.5}, drops()));
 }
 
+// The other robot found the edge first: no walking there to be stopped too.
+TEST_F(FrontierExplorerNodeTest, LeavesAGoalPastADropAnotherRobotFound)
+{
+  geometry_msgs::msg::Pose drop;
+  drop.position.x = 68.8;
+  drop.orientation.w = 1.0;
+
+  goalUnderWay({40.0, 0.0}, 60.0);
+  announceDrop(drop);
+  EXPECT_FALSE(givingWay());
+
+  drop.position.y = 3.0;
+  goalUnderWay({70.3, -0.3}, 60.0);
+  announceDrop(drop);
+  EXPECT_TRUE(givingWay());
+}
+
 // cliff_guard holds the robot short of a drop on the way to the goal.
 TEST_F(FrontierExplorerNodeTest, SetsAGoalPastADropAsideAtOnce)
 {
