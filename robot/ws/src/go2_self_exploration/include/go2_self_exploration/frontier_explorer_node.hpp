@@ -114,10 +114,6 @@ private:
   std::vector<robot_utils::Point2D> visited_goals_;
   // Drops the robot was stopped at this mission: what lies past them is never a goal.
   std::vector<FrontierExplorer::Drop> drops_;
-  // Drops set aside for a second look: a false one would hide the frontiers
-  // behind it for the whole mission. Stopped there again, the drop is
-  // confirmed and stays; walked through, it is never heard of again.
-  std::vector<FrontierExplorer::Drop> doubted_drops_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
   void publishCurrentState();
@@ -136,8 +132,6 @@ private:
   void giveWayIfGoalTaken();
   void onCliffStop(const go2_msgs::msg::SafetyAlert & stop);
   void onDropAnnounced(const geometry_msgs::msg::Pose & drop);
-  // Moves the unconfirmed drops to doubted_drops_; whether there were any.
-  bool doubtUnconfirmedDrops();
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);

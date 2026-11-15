@@ -43,8 +43,6 @@ public:
   {
     robot_utils::Point2D edge;
     robot_utils::Point2D over;
-    // Whether a robot sent back to it was stopped there again.
-    bool confirmed{false};
   };
 
   bool isFrontierCell(

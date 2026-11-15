@@ -81,7 +81,6 @@ protected:
   std::size_t bans() const {return node->banned_goals_.size();}
   std::size_t visited() const {return node->visited_goals_.size();}
   void announceDrop(const geometry_msgs::msg::Pose & drop) {node->onDropAnnounced(drop);}
-  bool doubtDrops() {return node->doubtUnconfirmedDrops();}
   const std::vector<go2_self_exploration::FrontierExplorer::Drop> & drops() const
   {
     return node->drops_;
@@ -211,23 +210,6 @@ TEST_F(FrontierExplorerNodeTest, LearnsADropAnotherRobotFound)
   announceDrop(drop);
   ASSERT_EQ(drops().size(), 1u);
   EXPECT_TRUE(go2_self_exploration::FrontierExplorer::isPastDrop({72.0, 0.5}, drops()));
-}
-
-// A false drop must not hide what lies behind it for the whole mission.
-TEST_F(FrontierExplorerNodeTest, KeepsOnlyADropTheRobotIsStoppedAtTwice)
-{
-  geometry_msgs::msg::Pose drop;
-  drop.position.x = 68.8;
-  drop.orientation.w = 1.0;
-  announceDrop(drop);
-  EXPECT_TRUE(doubtDrops());
-  EXPECT_TRUE(drops().empty());
-  // Sent back there and stopped again, a few centimetres off.
-  drop.position.x = 68.7;
-  announceDrop(drop);
-  ASSERT_EQ(drops().size(), 1u);
-  EXPECT_FALSE(doubtDrops());
-  EXPECT_EQ(drops().size(), 1u);
 }
 
 // cliff_guard holds the robot short of a drop on the way to the goal.

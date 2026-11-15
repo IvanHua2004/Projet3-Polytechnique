@@ -127,7 +127,6 @@ void FrontierExplorerNode::startExploration(
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
   drops_.clear();
-  doubted_drops_.clear();
   visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
   response->success = true;
@@ -176,16 +175,6 @@ void FrontierExplorerNode::handleNoGoal(
     RCLCPP_INFO_THROTTLE(
       this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
       "Every frontier left is near another robot's goal, waiting.");
-    return;
-  }
-
-  if (doubtUnconfirmedDrops() &&
-    explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_,
-      visited_goals_))
-  {
-    consecutive_empty_goals_ = 0;
-    RCLCPP_INFO(
-      this->get_logger(), "Only frontiers past a drop are left, looking at the drop again.");
     return;
   }
 
@@ -317,39 +306,18 @@ void FrontierExplorerNode::giveWayIfGoalTaken()
 
 void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop)
 {
+  // A drop seen once is taken as there for the rest of the mission. One
+  // already known, the robot's own announcement coming back included, is not
+  // kept twice.
   const robot_utils::Point2D edge{drop.position.x, drop.position.y};
-  auto apart = [&](const FrontierExplorer::Drop & other) {
-      return std::hypot(other.edge.x - edge.x, other.edge.y - edge.y);
-    };
-  // The robot's own announcement comes back on the topic.
-  auto same = [&](const FrontierExplorer::Drop & other) {return apart(other) == 0.0;};
-  auto near = [&](const FrontierExplorer::Drop & other) {
-      return apart(other) <= SAME_DROP_RADIUS;
-    };
-  if (std::any_of(drops_.begin(), drops_.end(), same) ||
-    std::any_of(doubted_drops_.begin(), doubted_drops_.end(), same))
-  {
-    return;
-  }
-  const auto doubted = std::remove_if(doubted_drops_.begin(), doubted_drops_.end(), near);
-  const bool confirmed = doubted != doubted_drops_.end();
-  doubted_drops_.erase(doubted, doubted_drops_.end());
-  if (confirmed || std::none_of(drops_.begin(), drops_.end(), near)) {
-    const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
-    drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}, confirmed});
-  }
-}
-
-bool FrontierExplorerNode::doubtUnconfirmedDrops()
-{
-  const auto unconfirmed = std::stable_partition(
-    drops_.begin(), drops_.end(), [](const FrontierExplorer::Drop & drop) {
-      return drop.confirmed;
+  const bool known = std::any_of(
+    drops_.begin(), drops_.end(), [&](const FrontierExplorer::Drop & other) {
+      return std::hypot(other.edge.x - edge.x, other.edge.y - edge.y) <= SAME_DROP_RADIUS;
     });
-  const bool any = unconfirmed != drops_.end();
-  doubted_drops_.insert(doubted_drops_.end(), unconfirmed, drops_.end());
-  drops_.erase(unconfirmed, drops_.end());
-  return any;
+  if (!known) {
+    const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
+    drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}});
+  }
 }
 
 void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
