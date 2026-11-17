@@ -124,10 +124,26 @@ target_link_libraries(go2_nav_escape
 )
 pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
 
+# cliff_guard's edges in both costmaps, loaded by Nav2's costmaps.
+add_library(go2_nav_cliff_layer SHARED src/cliff_layer.cpp)
+target_include_directories(go2_nav_cliff_layer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_cliff_layer
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${sensor_msgs_TARGETS}
+)
+pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
+
 install(TARGETS cliff_guard ground_filter map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
-install(TARGETS go2_nav_escape
+install(TARGETS go2_nav_escape go2_nav_cliff_layer
   LIBRARY DESTINATION lib
 )
 
@@ -155,6 +171,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_cliff_guard test/test_cliff_guard.cpp)
   target_link_libraries(test_cliff_guard go2_nav_cliff)
+
+  ament_add_gtest(test_cliff_layer test/test_cliff_layer.cpp)
+  target_link_libraries(test_cliff_layer go2_nav_cliff_layer)
 
   ament_add_gtest(test_ground_filter test/test_ground_filter.cpp)
   target_link_libraries(test_ground_filter go2_nav_ground_filter)

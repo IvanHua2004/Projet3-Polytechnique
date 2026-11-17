@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
-// The priority stop short of a drop.
+// Stops the robot short of a drop, whatever is commanding it: cmd_vel in,
+// cmd_vel_safe out to the gait.
 
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -9,6 +10,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -37,28 +39,26 @@ namespace
 using go2_msgs::msg::SafetyAlert;
 using namespace std::chrono_literals;
 
-// Height the remembered edges are published at, in metres: inside the band
-// the costmaps read.
+// Height of the published edges (m), inside the band the costmaps read.
 constexpr float EDGE_MARK_HEIGHT = 0.3F;
-// A stop that resumes within this long is the same stop, not a new alert.
+// A stop resuming within this delay (s) is the same stop: no new alert.
 constexpr double SAME_STOP = 5.0;
-// How long the camera has to stay silent before the operator is told, in
-// seconds. Two robots exploring for eight minutes had one cloud arrive more
-// than a second late, under load: worth holding the robot for, not an alert.
+// Camera silence before alerting the operator (s). Under load a cloud can
+// arrive over a second late: the robot is held, but no alert is raised.
 constexpr double SILENT_ALERT = 3.0;
-// Body tilt past which a look is not read, in radians: 8 degrees of roll and
-// 16 of pitch. tunnels.sdf's slopes pitch the robot 8 degrees and roll it
-// hardly at all; rolled 13 degrees in a stumble, it saw drops in sound floor.
+// Body tilt past which a look is ignored (rad): 8 deg of roll, 16 of pitch.
+// Slopes in tunnels.sdf pitch the robot 8 deg; a 13 deg roll in a stumble
+// showed drops in sound floor.
 constexpr double MAX_ROLL = 0.14;
 constexpr double MAX_PITCH = 0.28;
-// A held command walking slower than this, in m/s, does not tell the
-// explorer its goal lies over a drop: MPPI's turns carry a little speed.
+// Held commands slower than this (m/s) are not reported on cliff_stop: MPPI's
+// turns carry a little speed.
 constexpr double WALKING = 0.05;
-// How often a held command is reported on cliff_stop, in seconds.
+// Period of cliff_stop reports while a command is held (s).
 constexpr double CLIFF_STOP_PERIOD = 1.0;
-// How far the camera's image may be from what horizontal_fov says, in
-// radians, before the node says so.
+// Largest accepted gap between the cloud's pixels and horizontal_fov (rad).
 constexpr double FOV_TOLERANCE = 0.035;
+const double COS_FOV_TOLERANCE = std::cos(FOV_TOLERANCE);
 
 tf2::Transform to_tf(const geometry_msgs::msg::TransformStamped & stamped)
 {
@@ -90,7 +90,7 @@ public:
     guard_.half_width = declare_parameter<double>("half_width", guard_.half_width);
     memory_ = EdgeMemory(guard_);
 
-    // The cloud waits on its transform; commands must not wait behind it.
+    // Separate groups so commands never wait behind a cloud's transform.
     looking_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     commanding_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     rclcpp::SubscriptionOptions look_options;
@@ -114,6 +114,7 @@ public:
   }
 
 private:
+  // Runs in looking_ only, so the ray buffers need no lock.
   void on_cloud(const sensor_msgs::msg::PointCloud2 & cloud)
   {
     if (cloud.height < 2 || cloud.width < 2) {
@@ -126,8 +127,7 @@ private:
     tf2::Transform to_target;
     tf2::Transform to_odom;
     try {
-      // At the cloud's own time when the transform is in by then, the latest
-      // otherwise, for the reasons ground_filter_node.cpp gives.
+      // At the cloud's stamp if available, else the latest (see ground_filter_node.cpp).
       try {
         to_target = to_tf(
           tf_buffer_.lookupTransform(
@@ -150,9 +150,8 @@ private:
       return;
     }
 
-    // A body tilted past 35 degrees is falling or fallen: what its camera
-    // sees then says nothing about the ground. In simulation a robot on its
-    // side reported a drop beside its fall.
+    // A tilted camera sees false drops: skip the look, but it still counts as
+    // the camera being alive.
     double roll = 0.0;
     double pitch = 0.0;
     double unused_yaw = 0.0;
@@ -165,57 +164,46 @@ private:
 
     const std::size_t width = cloud.width;
     const std::size_t height = cloud.height;
-    const double focal = static_cast<double>(width) / 2 / std::tan(horizontal_fov_ / 2);
+    const std::vector<tf2::Vector3> & pixels = pixel_rays(width, height);
     const tf2::Matrix3x3 & turn = to_target.getBasis();
-    std::vector<DepthRay> rays;
-    rays.reserve(width * height);
-    double worst_fit = 0.0;
+    rays_.resize(width * height);
+    // Smallest cosine between a measured direction and its pixel's.
+    double worst_fit = 1.0;
     sensor_msgs::PointCloud2ConstIterator<float> x(cloud, "x");
     sensor_msgs::PointCloud2ConstIterator<float> y(cloud, "y");
     sensor_msgs::PointCloud2ConstIterator<float> z(cloud, "z");
     for (std::size_t index = 0; index < width * height; ++index, ++x, ++y, ++z) {
-      // Where this pixel looks, in the camera's frame: x ahead, y left, z up,
-      // the first row the top one.
-      const double left =
-        (static_cast<double>(width) / 2 - (static_cast<double>(index % width) + 0.5)) / focal;
-      const double up =
-        (static_cast<double>(height) / 2 - (static_cast<double>(index / width) + 0.5)) / focal;
-      const tf2::Vector3 pixel = tf2::Vector3(1.0, left, up).normalized();
-      DepthRay ray;
+      const tf2::Vector3 & pixel = pixels[index];
+      DepthRay & ray = rays_[index];
       tf2::Vector3 direction = pixel;
+      ray.range = std::numeric_limits<double>::quiet_NaN();
       if (std::isfinite(*x) && std::isfinite(*y) && std::isfinite(*z)) {
         const tf2::Vector3 point(*x, *y, *z);
-        ray.range = point.length();
-        if (ray.range > 1e-6) {
-          direction = point / ray.range;
-          worst_fit = std::max(worst_fit, direction.angle(pixel));
-        } else {
-          ray.range = std::numeric_limits<double>::quiet_NaN();
+        const double range = point.length();
+        if (range > 1e-6) {
+          ray.range = range;
+          direction = point / range;
+          worst_fit = std::min(worst_fit, direction.dot(pixel));
         }
       } else if (*x > 0.0 && std::isinf(*x)) {
-        // Past the far clip: nothing was there.
-        ray.range = std::numeric_limits<double>::infinity();
-      } else {
-        ray.range = std::numeric_limits<double>::quiet_NaN();
+        ray.range = std::numeric_limits<double>::infinity();  // Past the far clip.
       }
       const tf2::Vector3 turned = turn * direction;
       ray.direction = {turned.x(), turned.y(), turned.z()};
-      rays.push_back(ray);
     }
-    if (worst_fit > FOV_TOLERANCE) {
+    if (worst_fit < COS_FOV_TOLERANCE) {
       RCLCPP_ERROR_THROTTLE(
         get_logger(), *get_clock(), 10000,
         "the cloud's pixels are up to %.1f degrees from where horizontal_fov = %.3f puts them: "
-        "a drop that returns nothing will be misplaced", worst_fit * 180.0 / M_PI,
-        horizontal_fov_);
+        "a drop that returns nothing will be misplaced",
+        std::acos(std::max(worst_fit, -1.0)) * 180.0 / M_PI, horizontal_fov_);
     }
 
     const tf2::Vector3 & origin = to_target.getOrigin();
-    const CliffScan scan = find_cliffs(
-      {origin.x(), origin.y(), origin.z()}, rays, width, height, cliff_);
+    CliffScan scan =
+      find_cliffs({origin.x(), origin.y(), origin.z()}, rays_, width, height, cliff_);
 
-
-    // Into the odometry frame, where they stay put as the robot moves.
+    // Into the odometry frame, where edges stay put as the robot moves.
     const double yaw = tf2::getYaw(to_odom.getRotation());
     std::vector<Point> edges;
     edges.reserve(scan.edges.size());
@@ -223,8 +211,7 @@ private:
       const tf2::Vector3 placed = to_odom * tf2::Vector3(edge.x, edge.y, 0.0);
       edges.emplace_back(placed.x(), placed.y());
     }
-    std::vector<GroundReach> ground = scan.ground;
-    for (GroundReach & reach : ground) {
+    for (GroundReach & reach : scan.ground) {
       reach.azimuth += yaw;
     }
     const tf2::Vector3 camera = to_odom * tf2::Vector3(origin.x(), origin.y(), 0.0);
@@ -233,12 +220,35 @@ private:
     std::vector<Point> remembered;
     {
       const std::lock_guard<std::mutex> lock(mutex_);
-      memory_.update(edges, {camera.x(), camera.y()}, ground, {robot.x(), robot.y()});
+      memory_.update(edges, {camera.x(), camera.y()}, scan.ground, {robot.x(), robot.y()});
       remembered = memory_.edges();
       last_look_ = rclcpp::Time(cloud.header.stamp, get_clock()->get_clock_type());
     }
     publish_edges(remembered, cloud.header.stamp);
     check_standing_command();
+  }
+
+  // Unit direction of each pixel in the camera frame (x ahead, y left, z up,
+  // top row first). Computed once per image size.
+  const std::vector<tf2::Vector3> & pixel_rays(std::size_t width, std::size_t height)
+  {
+    if (pixel_width_ == width && pixel_rays_.size() == width * height) {
+      return pixel_rays_;
+    }
+    const double focal = static_cast<double>(width) / 2 / std::tan(horizontal_fov_ / 2);
+    pixel_rays_.clear();
+    pixel_rays_.reserve(width * height);
+    for (std::size_t row = 0; row < height; ++row) {
+      const double up =
+        (static_cast<double>(height) / 2 - (static_cast<double>(row) + 0.5)) / focal;
+      for (std::size_t column = 0; column < width; ++column) {
+        const double left =
+          (static_cast<double>(width) / 2 - (static_cast<double>(column) + 0.5)) / focal;
+        pixel_rays_.push_back(tf2::Vector3(1.0, left, up).normalized());
+      }
+    }
+    pixel_width_ = width;
+    return pixel_rays_;
   }
 
   void publish_edges(
@@ -278,8 +288,8 @@ private:
     command_publisher_->publish(out);
   }
 
-  // The gait is still acting on the last command: stop it if that command
-  // has come to head for a drop since it was let through.
+  // The gait keeps executing the last command: override it once it heads for
+  // an edge found after it was let through.
   void check_standing_command()
   {
     std::optional<geometry_msgs::msg::Twist> command;
@@ -294,8 +304,8 @@ private:
     }
   }
 
-  // Whether the command's translation has to be taken out, alerting when a
-  // stop begins.
+  // Whether the command's translation must be removed; alerts when a stop
+  // begins. Turning in place and moving away are always allowed.
   bool stopped(const geometry_msgs::msg::Twist & command)
   {
     const Velocity velocity{command.linear.x, command.linear.y, command.angular.z};
@@ -352,7 +362,7 @@ private:
         message.x = edge.x();
         message.y = edge.y();
       } catch (const tf2::TransformException &) {
-        // No map yet: the alert goes without a position.
+        // No map yet: the alert has no position.
       }
       if (std::hypot(velocity.x, velocity.y) >= WALKING &&
         (!last_cliff_stop_ || (now - *last_cliff_stop_).seconds() >= CLIFF_STOP_PERIOD))
@@ -379,8 +389,7 @@ private:
     return true;
   }
 
-  // Published once as a stop begins: a stop that resumes within SAME_STOP of
-  // the last, for the same cause, is the same stop.
+  // Publishes on safety_alert once per stop (see SAME_STOP).
   void alert(const SafetyAlert & message)
   {
     const rclcpp::Time now(message.stamp, get_clock()->get_clock_type());
@@ -414,6 +423,9 @@ private:
   double sensor_timeout_;
   CliffParameters cliff_;
   GuardParameters guard_;
+  std::vector<tf2::Vector3> pixel_rays_;
+  std::size_t pixel_width_{0};
+  std::vector<DepthRay> rays_;
 
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_;

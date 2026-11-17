@@ -160,11 +160,11 @@ include/go2_nav/ground_filter.hpp.
 ## local_costmap.local_costmap.cliff_layer
 
 Where cliff_guard has seen the ground end, so the planner goes round a
-drop instead of being stopped at it again and again. A layer of its
-own, with nothing in it that clears: the lidar's rays cross a drop to
-the wall beyond, and in obstacle_layer they would wipe these marks at
-every scan. The edges cliff_guard remembers come back at every look,
-so a costmap a recovery has cleared has them again at once.
+drop instead of being stopped at it again and again. `go2_nav::CliffLayer`,
+not an ObstacleLayer: the lidar's rays cross a drop to the wall beyond
+and would clear the marks at every scan, and with clearing off a false
+edge stayed lethal for the whole mission. The layer marks what
+cliff_guard remembers at its latest look, and nothing else.
 
 ## global_costmap.global_costmap.obstacle_layer.velodyne
 
@@ -188,11 +188,17 @@ here at all.
 ## global_costmap.global_costmap.cliff_layer
 
 Where cliff_guard has seen the ground end, so the planner goes round a
-drop instead of being stopped at it again and again. A layer of its
-own, with nothing in it that clears: the lidar's rays cross a drop to
-the wall beyond, and in obstacle_layer they would wipe these marks at
-every scan. The edges cliff_guard remembers come back at every look,
-so a costmap a recovery has cleared has them again at once.
+drop instead of being stopped at it again and again. `go2_nav::CliffLayer`,
+not an ObstacleLayer: the lidar's rays cross a drop to the wall beyond
+and would clear the marks at every scan, and with clearing off a false
+edge stayed lethal for the whole mission. The layer marks what
+cliff_guard remembers at its latest look, and nothing else.
+
+`keep_beyond: 2.5`: cliff_guard forgets an edge 3 m away, because its
+odometry drifts, not because the ground came back. Kept here past
+2.5 m, the planner does not route back across a ledge as soon as the
+robot walks away from it. Nearer, cliff_guard would still have it: an
+edge it no longer reports there is cleared.
 
 ## global_costmap.global_costmap.inflation_layer.inflation_radius
 

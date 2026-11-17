@@ -106,8 +106,8 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
       "odom", 10, std::bind(&StateManager::odom_callback, this, std::placeholders::_1));
-    // The fall check reads the IMU itself: odom comes from a 2D filter, whose
-    // roll and pitch are always zero, so a robot on its back went unnoticed.
+    // Falls are detected from the IMU: odom comes from a 2D filter whose roll
+    // and pitch are always zero.
     imu_subscription_ = this->create_subscription<sensor_msgs::msg::Imu>(
       "imu/data", rclcpp::SensorDataQoS(),
       std::bind(&StateManager::imu_callback, this, std::placeholders::_1));
@@ -647,7 +647,7 @@ private:
       rth_abort_count_ < abort_limit_)
     {
       // Nav2 also aborts on a passing hiccup, such as a late transform under load.
-      // A robot that got nearer since the last abort is not stuck: start over.
+      // Progress of more than 1 m since the last abort: not stuck, reset the count.
       if (dist < rth_abort_distance_ - 1.0) {
         rth_abort_count_ = 0;
       }
@@ -657,9 +657,8 @@ private:
         get_logger(),
         "Return-home navigation aborted (dist=%.2f), sending it again in 3 s (%d/%d).",
         dist, rth_abort_count_, abort_limit_);
-      // Not at once: sent again in the same instant, three goals were refused
-      // by the planner that had just refused the first, and the robot went to
-      // ERROR 16 m from home within a second.
+      // Delayed: resent immediately, the goals were refused by the same planner
+      // state and the robot went to ERROR within a second.
       rth_retry_timer_ = this->create_wall_timer(
         std::chrono::seconds(3), [this]() {
           if (rth_retry_timer_) {
@@ -1046,8 +1045,7 @@ private:
     }
   }
 
-  // A robot whose body stays tilted past 60 degrees for half a second has
-  // fallen: it goes to ERROR, the operator's maintenance, and says so once.
+  // Tilt past 60 deg for 0.5 s is a fall: go to ERROR and alert once.
   void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
   {
     const auto & q = message->orientation;
@@ -1098,7 +1096,7 @@ private:
       navigation_active_ = false;
       active_algorithm_.clear();
       transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration ended (status FAILED)");
-      // Not left standing wherever the exploration gave up.
+      // Return home instead of waiting where the exploration gave up.
       return_home();
     }
   }

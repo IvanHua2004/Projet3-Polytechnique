@@ -1,22 +1,17 @@
-# The ground filter, between the Velodyne and everything that reads it:
-# pointcloud_to_laserscan, both costmaps and the collision monitor. Why it is
-# there, and what it cannot tell apart, is in include/go2_nav/ground_filter.hpp.
+# Ground filter between the Velodyne and pointcloud_to_laserscan, both
+# costmaps and the collision monitor (see include/go2_nav/ground_filter.hpp).
 /**/ground_filter:
   ros__parameters:
     use_sim_time: true
 
-    # Gravity-aligned and on the ground under the robot. slam.launch.py
-    # prefixes it with the robot's namespace.
+    # Gravity-aligned frame under the robot; slam.launch.py adds the namespace.
     target_frame: base_footprint
-    # The cloud is transformed at its own time, for the reason given at
-    # min_height in pointcloud_to_laserscan.yaml; this is how long to wait for
-    # that transform before using the latest one instead.
+    # Wait for the transform at the cloud's stamp, then use the latest one (s).
     transform_timeout: 0.1
 
-    # tunnels.sdf's steepest terrain is 8 degrees and a trotting body tilts up
-    # to 7. Walls are 90 and an obstacle's face as good as.
+    # tunnels.sdf peaks at 8 deg and a trotting body tilts up to 7; walls are 90.
     max_slope_deg: 20.0
-    # As range_min in pointcloud_to_laserscan.yaml: the legs and the trunk.
+    # Legs and trunk, as range_min in pointcloud_to_laserscan.yaml.
     self_radius: 0.45
-    # One per Velodyne column: 440 samples a turn in velodyne.xacro.
+    # One per Velodyne column (440 samples per turn in velodyne.xacro).
     columns: 440

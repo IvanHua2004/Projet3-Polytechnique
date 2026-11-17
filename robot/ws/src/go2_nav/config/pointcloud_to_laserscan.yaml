@@ -4,10 +4,9 @@
 # is configured for the same, but the Go2's Velodyne is a gpu_lidar bridged to
 # a PointCloud2 on /velodyne_points/points. Nothing upstream bridges that gap.
 #
-# It reads velodyne_points/obstacles, that cloud with the ground taken out by
-# go2_nav's ground_filter: on tunnels.sdf's hills the band below kept the
-# rising ground and mapped it as walls. The band still decides which of what
-# stands on the ground goes into the scan.
+# Reads velodyne_points/obstacles, the cloud without its ground (ground_filter):
+# with the raw cloud, tunnels.sdf's hills were mapped as walls. The height band
+# below still selects which obstacles go into the scan.
 #
 # min_height and max_height are measured in target_frame, base_footprint, which
 # sits on the ground. They are the parameters most likely to need tuning:

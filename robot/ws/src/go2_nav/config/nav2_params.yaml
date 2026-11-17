@@ -126,10 +126,7 @@ controller_server:
       # Keep lateral exploration available for tight obstacles, but make
       # forward motion the default
       vy_std: 0.05
-      # Left at 0.4. At 0.2, with vx_std and the critic as they now are, the
-      # robot stood still for 1.2 and 1.9 s before picking a side of a dropped
-      # box in 2 obstacle_trial legs of 11; at 0.4 its longest stop in 5 was
-      # 0.5 s, against 0.8 s in 6 with everything as shipped.
+      # Kept at 0.4: at 0.2 the robot hesitated up to 1.9 s in front of a box.
       wz_std: 0.4
       # Why: docs/nav2-settings.md, "controller_server.FollowPath.vx_max".
       vx_max: 0.25
@@ -259,18 +256,9 @@ local_costmap:
           obstacle_min_range: 0.45
       # Why: docs/nav2-settings.md, "local_costmap.local_costmap.cliff_layer".
       cliff_layer:
-        plugin: "nav2_costmap_2d::ObstacleLayer"
+        plugin: "go2_nav::CliffLayer"
         enabled: True
-        observation_sources: cliff
-        cliff:
-          topic: /cliff_edges
-          data_type: "PointCloud2"
-          min_obstacle_height: 0.0
-          max_obstacle_height: 2.0
-          clearing: False
-          marking: True
-          obstacle_max_range: 5.0
-          obstacle_min_range: 0.0
+        topic: /cliff_edges
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
@@ -315,18 +303,10 @@ global_costmap:
           obstacle_min_range: 0.45
       # Why: docs/nav2-settings.md, "global_costmap.global_costmap.cliff_layer".
       cliff_layer:
-        plugin: "nav2_costmap_2d::ObstacleLayer"
+        plugin: "go2_nav::CliffLayer"
         enabled: True
-        observation_sources: cliff
-        cliff:
-          topic: /cliff_edges
-          data_type: "PointCloud2"
-          min_obstacle_height: 0.0
-          max_obstacle_height: 2.0
-          clearing: False
-          marking: True
-          obstacle_max_range: 5.0
-          obstacle_min_range: 0.0
+        topic: /cliff_edges
+        keep_beyond: 2.5
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True

@@ -63,7 +63,7 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
-  // Two stops this close are at the same drop, in meters.
+  // Two drops closer than this are the same one (m).
   static constexpr double SAME_DROP_RADIUS = 1.0;
   static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
@@ -73,8 +73,8 @@ private:
   static constexpr std::chrono::milliseconds ACTION_SERVER_WAIT{100};
   static constexpr std::chrono::milliseconds WARNING_THROTTLE_PERIOD{5000};
   static constexpr std::chrono::seconds ANNOUNCEMENT_TIMEOUT{5};
-  // A goal this young is still being turned towards: a drop reported now was
-  // on the way to the goal before it.
+  // A cliff stop this soon after a new goal belongs to the previous goal: the
+  // robot is still turning.
   static constexpr std::chrono::seconds CLIFF_GRACE{2};
 
   FrontierExplorer explorer_;
@@ -87,8 +87,7 @@ private:
   rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
   rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
   rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stops_;
-  // Drops are told to every robot: the floor below a ledge is on the shared
-  // map for all of them. Position is the edge, orientation points over it.
+  // Drops shared between robots: position is the edge, yaw points over it.
   rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr drop_announcer_;
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
@@ -112,7 +111,7 @@ private:
   std::vector<BannedGoal> banned_goals_;
   // Goals reached in this exploration.
   std::vector<robot_utils::Point2D> visited_goals_;
-  // Drops the robot was stopped at this mission: what lies past them is never a goal.
+  // Drops known this mission: nothing past them is a goal.
   std::vector<FrontierExplorer::Drop> drops_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 

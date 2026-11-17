@@ -12,23 +12,21 @@ namespace go2_nav
 {
 namespace
 {
-// How many columns either side must agree before an edge is believed, and how
-// far apart their edges may be, in metres: one column alone is a stray pixel.
+// An edge is kept only if SUPPORT_COLUMNS neighbouring columns found one
+// within SUPPORT_DISTANCE (m) of it.
 constexpr std::size_t SUPPORT_COLUMNS = 2;
 constexpr double SUPPORT_DISTANCE = 0.3;
 
-struct Column
-{
-  std::optional<CliffEdge> edge;
-  GroundReach ground;
-};
-
-Column walk(
+// Walks one column from the bottom row up. Returns its edge, if any, and
+// stores in reach how far the ground was seen unbroken.
+std::optional<CliffEdge> walk(
   const Point3 & camera, const std::vector<DepthRay> & rays, std::size_t width,
-  std::size_t height, std::size_t column, const CliffParameters & p)
+  std::size_t height, std::size_t column, const CliffParameters & p, GroundReach & reach)
 {
-  Column result;
-  // The ground in hand starts as the robot's own footing, under the camera.
+  const Point3 & bottom = rays[(height - 1) * width + column].direction;
+  reach.azimuth = std::atan2(bottom.y, bottom.x);
+
+  // Last ground point, starting at the feet under the camera.
   bool seen = false;
   bool unbroken = true;
   double ground_run = 0.0;
@@ -39,42 +37,36 @@ Column walk(
   for (std::size_t row = height; row-- > 0; ) {
     const DepthRay & ray = rays[row * width + column];
     const double level = std::hypot(ray.direction.x, ray.direction.y);
-    if (row == height - 1) {
-      result.ground.azimuth = std::atan2(ray.direction.y, ray.direction.x);
-    }
-    // Only a ray pointing down can tell where the ground is, and ground this
-    // far out is judged when the robot is nearer.
+    // Stop at the horizon, or once the ground is too far to judge.
     if (ray.direction.z >= 0.0 || level <= 0.0 || ground_run > p.max_edge_range) {
       break;
     }
-    const double dive = -ray.direction.z / level;
-    // Where this ray would have met ground level with what is in hand: the
-    // edge, when nothing of the ground was seen before the drop.
-    const auto at_ground_level = [&]() {
-        const double run = (camera.z - ground_z) / dive;
-        return CliffEdge{
-        camera.x + run * ray.direction.x / level, camera.y + run * ray.direction.y / level, 0.0};
-      };
-    const auto edge = [&](double depth) {
-        CliffEdge found = seen ? CliffEdge{ground_x, ground_y, 0.0} : at_ground_level();
-        found.depth = depth;
-        return found;
-      };
-
     if (std::isnan(ray.range) || ray.range < 0.0) {
       continue;
     }
+    const double dive = -ray.direction.z / level;  // Descent per metre of run.
+    // The last ground point or, if none yet, where this ray meets ground level.
+    const auto edge = [&](double depth) {
+        if (seen) {
+          return CliffEdge{ground_x, ground_y, depth};
+        }
+        const double run = (camera.z - ground_z) / dive;
+        return CliffEdge{
+        camera.x + run * ray.direction.x / level, camera.y + run * ray.direction.y / level,
+        depth};
+      };
+
     if (std::isinf(ray.range)) {
-      // Nothing came back. Ground falling away as steeply as is walked would
-      // have been met here:
+      // No return: a drop if ground sloping down at max_slope would have been
+      // hit within the sensor's range.
       if (dive > p.max_slope) {
         const double run = (camera.z - ground_z - p.max_slope * ground_run) /
           (dive - p.max_slope);
         if (run * std::hypot(1.0, dive) < p.sensor_range) {
-          result.edge = edge(std::numeric_limits<double>::infinity());
+          return edge(std::numeric_limits<double>::infinity());
         }
       }
-      break;
+      return std::nullopt;
     }
 
     const double x = camera.x + ray.range * ray.direction.x;
@@ -84,16 +76,13 @@ Column walk(
     const double gap = std::max(run - ground_run, p.min_run);
     const double fall = ground_z - z;
     if (-fall > p.max_rise * gap) {
-      // Something standing on the ground: what is behind it is not ahead.
-      break;
+      break;  // An obstacle hides what is behind it.
     }
     if (fall > (seen ? p.max_step : p.blind_step)) {
       if (fall > p.max_slope * gap) {
-        result.edge = edge(fall);
-        break;
+        return edge(fall);
       }
-      // A fall a walkable slope explains: the far side of a crest. The ground
-      // goes on from where the ray landed, but not unbroken.
+      // Walkable slope past a crest: ground continues, but not unbroken.
       unbroken = false;
     }
     seen = true;
@@ -102,10 +91,10 @@ Column walk(
     ground_x = x;
     ground_y = y;
     if (unbroken) {
-      result.ground.run = run;
+      reach.run = run;
     }
   }
-  return result;
+  return std::nullopt;
 }
 }  // namespace
 
@@ -117,14 +106,13 @@ CliffScan find_cliffs(
   if (width == 0 || height == 0 || rays.size() < width * height) {
     return scan;
   }
-  std::vector<Column> columns;
-  columns.reserve(width);
+  std::vector<std::optional<CliffEdge>> edges(width);
+  scan.ground.resize(width);
   for (std::size_t column = 0; column < width; ++column) {
-    columns.push_back(walk(camera, rays, width, height, column, p));
-    scan.ground.push_back(columns.back().ground);
+    edges[column] = walk(camera, rays, width, height, column, p, scan.ground[column]);
   }
   for (std::size_t column = 0; column < width; ++column) {
-    const std::optional<CliffEdge> & edge = columns[column].edge;
+    const std::optional<CliffEdge> & edge = edges[column];
     if (!edge) {
       continue;
     }
@@ -132,7 +120,7 @@ CliffScan find_cliffs(
     const std::size_t first = column >= SUPPORT_COLUMNS ? column - SUPPORT_COLUMNS : 0;
     const std::size_t last = std::min(width - 1, column + SUPPORT_COLUMNS);
     for (std::size_t other = first; other <= last; ++other) {
-      const std::optional<CliffEdge> & near = columns[other].edge;
+      const std::optional<CliffEdge> & near = edges[other];
       support += other != column && near &&
         std::hypot(near->x - edge->x, near->y - edge->y) <= SUPPORT_DISTANCE;
     }

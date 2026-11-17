@@ -115,14 +115,6 @@ TEST(EdgeAhead, a_command_too_slow_to_move_heads_nowhere)
       Pose2{}, Velocity{0.001, 0.0, 0.0}, edge_across(0.5), GuardParameters{}));
 }
 
-TEST(Halted, keeps_the_turn_and_drops_the_rest)
-{
-  const Velocity out = go2_nav::halted(Velocity{0.25, -0.04, 0.3});
-  EXPECT_EQ(out.x, 0.0);
-  EXPECT_EQ(out.y, 0.0);
-  EXPECT_EQ(out.yaw, 0.3);
-}
-
 TEST(EdgeMemory, remembers_edges_once_each)
 {
   EdgeMemory memory{at_first_sight()};

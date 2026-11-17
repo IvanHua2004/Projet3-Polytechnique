@@ -6,8 +6,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# The ground filter's output, which the scan, the costmaps and the collision
-# monitor read instead of the raw cloud.
+# Ground filter output, read by the scan, the costmaps and the collision monitor.
 OBSTACLE_CLOUD = "velodyne_points/obstacles"
 
 

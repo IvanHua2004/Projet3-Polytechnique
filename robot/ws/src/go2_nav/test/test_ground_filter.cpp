@@ -41,9 +41,9 @@ struct Scene
   std::vector<Box> boxes;
 };
 
-// Every beam marched out until it meets the ground or a box. pitch tilts the
-// sensor nose down; the points come back in the frame the filter is told is
-// level, as a transform that lags the body would give them.
+// Ray-marches every beam to the ground or a box. pitch tilts the sensor nose
+// down; points are returned in the frame the filter believes level, as with a
+// transform lagging the body.
 std::vector<Point3> scan(const Scene & scene, double pitch = 0.0)
 {
   std::vector<Point3> points;

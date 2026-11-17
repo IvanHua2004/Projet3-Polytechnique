@@ -35,9 +35,8 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
     "/exploration_goals", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onGoalAnnounced, this, std::placeholders::_1));
 
-  // go2_nav's cliff_guard holds the robot short of a drop, whatever Nav2
-  // asks: the goal past it is set aside at once, rather than after Nav2 has
-  // tried and recovered for a minute against the edge.
+  // cliff_guard holds the robot at a drop whatever Nav2 asks: drop the goal at
+  // once instead of letting Nav2 retry against the edge.
   drop_announcer_ = this->create_publisher<geometry_msgs::msg::Pose>(
     "/exploration_drops", TOPIC_QUEUE_DEPTH);
   drop_announcements_ = this->create_subscription<geometry_msgs::msg::Pose>(
@@ -306,9 +305,8 @@ void FrontierExplorerNode::giveWayIfGoalTaken()
 
 void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop)
 {
-  // A drop seen once is taken as there for the rest of the mission. One
-  // already known, the robot's own announcement coming back included, is not
-  // kept twice.
+  // A drop seen once is kept for the whole mission, without duplicates (our own
+  // announcement comes back too).
   const robot_utils::Point2D edge{drop.position.x, drop.position.y};
   const bool known = std::any_of(
     drops_.begin(), drops_.end(), [&](const FrontierExplorer::Drop & other) {
@@ -318,8 +316,8 @@ void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop
     const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
     drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}});
   }
-  // On its way to the floor below when another robot found the edge: it would
-  // walk the whole way to be stopped there too.
+  // Another robot found the drop while this one heads past it: cancel now
+  // rather than walk up to the edge.
   if (goal_active_ && !giving_way_ && FrontierExplorer::isPastDrop(last_goal_position_, drops_)) {
     RCLCPP_WARN(
       this->get_logger(), "The goal (x=%.2f, y=%.2f) is past a drop just reported, leaving it.",
@@ -341,8 +339,8 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
     "A drop stands between the robot and its goal (x=%.2f, y=%.2f), banning it for %lds.",
     last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
   banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
-  // The ban runs out; the drop does not. Without this the robot went back to
-  // the floor below a ledge every 30 s, and the mission never ended.
+  // The ban expires, the drop does not: remember the drop too, or the robot
+  // returns to it every BAN_DURATION.
   robot_utils::Point2D robot;
   if (stop.has_position && getRobotPosition(robot)) {
     const double dx = stop.x - robot.x;
@@ -359,7 +357,7 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
       drop_announcer_->publish(drop);
     }
   }
-  // Not a failure of Nav2's: the result of the cancel is not counted.
+  // Not a Nav2 failure: the cancelled result is not counted.
   giving_way_ = true;
   nav_client_->async_cancel_all_goals();
 }
@@ -453,10 +451,10 @@ void FrontierExplorerNode::resultCallback(
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
       consecutive_goal_failures_ = 0;
       // A frontier still there once its goal is reached cannot be seen from
-      // there, however often the robot returns: with a ban that ran out, two
-      // robots circled such frontiers on a finished map. Nav2 can even report
-      // success without moving, when the planner's tolerance ends the path
-      // short of a blocked goal.
+      // there however often the robot returns (with an expiring ban, two
+      // robots circled such frontiers on a finished map). Nav2 can even
+      // report success without moving, when the planner's tolerance ends the
+      // path short of a blocked goal.
       visited_goals_.push_back(last_goal_position_);
       break;
 

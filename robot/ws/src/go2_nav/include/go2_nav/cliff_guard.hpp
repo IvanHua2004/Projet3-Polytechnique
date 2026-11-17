@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-// Stop the robot short of the edges cliff_detector finds, whatever is driving it.
+// Remembers the edges cliff_detector finds and stops commands heading for one.
 #pragma once
 
 #include <cstdint>
@@ -16,32 +16,29 @@ namespace go2_nav
 {
 struct GuardParameters
 {
-  // The robot's centre comes no nearer than this to an edge, along its
-  // motion, in metres: its front feet are 0.2 m ahead of its centre, it takes
-  // 0.1 m to stop from 0.3 m/s, and from here the camera still sees the edge.
+  // Closest the robot's centre may come to an edge along its motion (m):
+  // 0.2 m to the front feet, 0.1 m to stop from 0.3 m/s, and the edge stays in
+  // the camera's view.
   double stop_distance{0.9};
-  // Half the width of the lane the robot sweeps: half its 0.31 m body and
-  // the gait's sway.
+  // Half the width swept by the robot (m): half its 0.31 m body plus sway.
   double half_width{0.4};
-  // Edges are remembered on a grid of this size, in metres.
+  // Grid size of the memory (m).
   double cell{0.05};
-  // An edge further than this from the robot is forgotten: odometry has
-  // drifted by the time it comes back, and the camera will see it again.
+  // Edges further than this from the robot are forgotten, odometry having
+  // drifted by the time it returns (m).
   double forget_distance{3.0};
-  // Ground seen unbroken this far past a remembered edge clears it.
+  // Ground seen this far past a remembered edge clears it (m).
   double clear_margin{0.15};
-  // A column of the image vouches for edges this close to its direction, in
-  // radians: two columns of the 160 across 85 degrees.
+  // Angular tolerance between an edge and the column that clears it (rad):
+  // two columns of the 160 across 85 deg.
   double column_width{0.02};
-  // Looks in a row that must find an edge at the same place before it is
-  // remembered: a stumble shows a drop for a look or two, a ledge until the
-  // robot turns away.
+  // Consecutive looks that must see an edge before it is remembered: a
+  // stumble shows a drop for one or two looks, a ledge for many.
   int confirm_looks{3};
-  // Commands slower than this are standing still, in m/s.
+  // Commands slower than this are treated as standing still (m/s).
   double min_speed{0.005};
 };
 
-// A position and heading on the ground.
 struct Pose2
 {
   double x{0.0};
@@ -62,38 +59,42 @@ public:
   explicit EdgeMemory(const GuardParameters & parameters)
   : p_(parameters) {}
 
-  // One look by the camera, everything in the odometry frame: the edges it
-  // found, where it was, how far each column saw ground, and where the robot
-  // was.
+  // One camera look, all in the odometry frame: the edges found, the camera
+  // and robot positions, and the ground reach of each column.
+  // O(G log G + C log G + E log P) for G columns, C remembered cells, E new
+  // edges and P pending ones.
   void update(
     const std::vector<Point> & edges, const Point & camera,
     const std::vector<GroundReach> & ground, const Point & robot);
 
-  std::vector<Point> edges() const;
+  // Centres of the remembered cells, rebuilt by update().
+  const std::vector<Point> & edges() const {return points_;}
 
   bool empty() const {return cells_.empty();}
 
 private:
-  GuardParameters p_;
-  std::set<std::pair<std::int64_t, std::int64_t>> cells_;
-  // Edges not yet confirmed: the look each was last seen at, and how many in
-  // a row had seen it by then.
+  using Cell = std::pair<std::int64_t, std::int64_t>;
+
+  // Edges seen but not yet confirmed: the last look that saw each, and how
+  // many consecutive looks did.
   struct Sighting
   {
     std::int64_t look;
     int streak;
   };
-  std::map<std::pair<std::int64_t, std::int64_t>, Sighting> pending_;
+
+  Point centre(const Cell & cell) const;
+
+  GuardParameters p_;
+  std::set<Cell> cells_;
+  std::vector<Point> points_;
+  std::map<Cell, Sighting> pending_;
   std::int64_t look_{0};
 };
 
-// How far along its motion the robot's centre is from the nearest edge that
-// the command heads for, or nothing when it heads for none. edges and robot
-// are in the same frame; the command is in the robot's own.
+// Distance along the motion from the robot's centre to the nearest edge in its
+// path, or nothing. edges and robot share a frame; command is in the robot's.
 std::optional<double> edge_ahead(
   const Pose2 & robot, const Velocity & command, const std::vector<Point> & edges,
   const GuardParameters & p);
-
-// The command with its translation taken out.
-Velocity halted(const Velocity & command);
 }  // namespace go2_nav

@@ -209,9 +209,8 @@ TEST(CliffDetector, a_hill_is_never_an_edge)
   }
 }
 
-// The same with the cloud placed by a transform 6 degrees off either way, as
-// a trotting body makes it: in simulation that stopped the robot four times
-// down one hill.
+// Same, with the cloud placed by a transform 6 deg off either way (a trotting
+// body); this once stopped the robot four times down one hill.
 TEST(CliffDetector, a_hill_is_never_an_edge_through_a_late_transform)
 {
   const Scene scene = hill(1.0);
@@ -235,8 +234,8 @@ TEST(CliffDetector, a_hill_is_never_an_edge_through_a_late_transform)
   EXPECT_GT(as_it_was_edges, 0u) << "the scene no longer reproduces the fault";
 }
 
-// What that costs: a drop this shallow, already under the lowest ray, is not
-// seen from where the robot stands. From further back it is.
+// The cost of blind_step: a shallow drop already under the lowest ray is
+// missed from here, but found from further back.
 TEST(CliffDetector, a_shallow_drop_at_the_robots_feet_needs_an_earlier_look)
 {
   EXPECT_TRUE(find(look(ledge(0.5, 0.25))).edges.empty());

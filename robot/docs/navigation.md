@@ -385,7 +385,8 @@ It says so. One `go2_msgs/SafetyAlert` on `safety_alert` as a stop begins,
 which the dashboard shows with the robot, the cause and the time, and which the
 backend logs ([api-contract.md](../../website/docs/api-contract.md#safety-alerts)).
 The remembered edges go to `cliff_edges`, which each costmap marks in a
-`cliff_layer` of its own, so the planner routes round a drop it has seen.
+`cliff_layer` of its own (`go2_nav::CliffLayer`), so the planner routes round a
+drop it has seen. An edge cliff_guard clears is cleared there too.
 
 To see it, put a robot on `tunnels.sdf`'s gallery, 1.6 m up and 5.8 m from its
 open edge at x = 68.8, and drive it at the edge:

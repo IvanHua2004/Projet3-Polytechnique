@@ -29,9 +29,8 @@ SPAWNER_RETRIES = 3
 
 CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
 
-# Only the cloud, which go2_nav's cliff_guard reads on every robot: a bridge
-# converts whatever it is given whether or not anything listens. Add
-# d455/image, d455/depth_image or d455/camera_info here when something does.
+# Only the cloud, read by cliff_guard: the bridge converts every topic it is
+# given, read or not.
 D455_BRIDGES = (
     "d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
 )
@@ -160,13 +159,11 @@ def launch_setup(context, *args, **kwargs):
             {"close_loop_odom": True},
         ],
         # All its topics are relative, so it follows the namespace on its own.
-        # With the depth camera, every command reaches the gait through
-        # cliff_guard; without it there is nothing to guard with.
+        # With the D455, commands reach the gait only through cliff_guard.
         remappings=[("cmd_vel/smooth", "cmd_vel_safe" if guarded else "cmd_vel")],
     )
 
-    # The priority stop short of a drop: cmd_vel in, from anyone, cmd_vel_safe
-    # out, to the gait alone.
+    # Stops the robot before a drop: cmd_vel in, cmd_vel_safe out to the gait.
     cliff_guard_node = Node(
         package="go2_nav",
         executable="cliff_guard",
@@ -275,9 +272,9 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom")],
     )
 
-    # Where the robot is, from its lidar and IMU: the legs alone gave 0.65 to
-    # 1.05 of the distance walked, which bent the maps (docs/mapping.md). Its
-    # own base frame, so its transform hangs beside the EKF's, not against it.
+    # Lidar-inertial odometry: leg odometry alone gave 0.65 to 1.05 of the
+    # distance walked and bent the maps (docs/mapping.md). Its own base frame
+    # keeps its TF from conflicting with the EKF's.
     lidar_odometry_node = Node(
         package="rko_lio",
         executable="online_node",
@@ -292,7 +289,7 @@ def launch_setup(context, *args, **kwargs):
             # base_link to the Velodyne and to the IMU, as in the xacros.
             "extrinsic_lidar2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.1177],
             "extrinsic_imu2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
-            # Gazebo's cloud has no time per point; corridors 3.2 m wide.
+            # Gazebo clouds have no per-point time; voxels sized for 3.2 m corridors.
             "deskew": False,
             "voxel_size": 0.3,
             "min_range": 0.5,
@@ -433,9 +430,8 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "disable_d455", default_value="false",
-            description="Leave out the RealSense D455, and with it the stop "
-                        "short of a drop, which is found in its cloud: the "
-                        "gait then takes cmd_vel unguarded.",
+            description="Leave out the RealSense D455 and the cliff guard; the "
+                        "gait then takes cmd_vel directly.",
         ),
         DeclareLaunchArgument(
             "disable_lidar_l1", default_value="true",

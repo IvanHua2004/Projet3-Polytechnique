@@ -1,5 +1,5 @@
 // Copyright 2026 INF3995-102
-// Publish cloud_out, the Velodyne cloud with the ground taken out, from cloud_in.
+// Publishes cloud_out: the Velodyne cloud from cloud_in without its ground.
 
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/LinearMath/Transform.h>
@@ -39,8 +39,7 @@ public:
     parameters_.columns =
       static_cast<int>(declare_parameter<int>("columns", parameters_.columns));
 
-    // Reliable, as the Gazebo bridge publishes the raw cloud: RViz and every
-    // best-effort reader can both take it.
+    // Reliable, like the raw cloud, so both RViz and best-effort readers get it.
     publisher_ = create_publisher<sensor_msgs::msg::PointCloud2>("cloud_out", 5);
     subscription_ = create_subscription<sensor_msgs::msg::PointCloud2>(
       "cloud_in", rclcpp::SensorDataQoS(),
@@ -53,15 +52,13 @@ private:
     ++clouds_;
     geometry_msgs::msg::TransformStamped stamped;
     try {
-      // At the cloud's own time: the body tilts several degrees a stride, and
-      // a transform from another moment tilts the ground with it.
+      // At the cloud's stamp: the body tilts several degrees per stride.
       stamped = tf_buffer_.lookupTransform(
         target_frame_, cloud.header.frame_id, tf2_ros::fromMsg(cloud.header.stamp),
         tf2::durationFromSec(timeout_));
     } catch (const tf2::TransformException &) {
-      // The transform is late, as one robot's often was under a loaded
-      // simulation. A scan from the latest one, a stride's tilt off at worst,
-      // which the slope test allows for, beats a hole in the scans.
+      // Late transform (common under load): the latest one is at worst a
+      // stride's tilt off, which the slope test tolerates.
       try {
         stamped = tf_buffer_.lookupTransform(
           target_frame_, cloud.header.frame_id, tf2::TimePointZero);
@@ -81,7 +78,9 @@ private:
       tf2::Quaternion(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w),
       tf2::Vector3(t.translation.x, t.translation.y, t.translation.z));
 
-    std::vector<Point3> points;
+    // Reused between clouds to avoid one allocation per cloud.
+    std::vector<Point3> & points = points_;
+    points.clear();
     points.reserve(static_cast<std::size_t>(cloud.width) * cloud.height);
     sensor_msgs::PointCloud2ConstIterator<float> x(cloud, "x");
     sensor_msgs::PointCloud2ConstIterator<float> y(cloud, "y");
@@ -122,6 +121,7 @@ private:
   std::string target_frame_;
   double timeout_;
   GroundFilterParameters parameters_;
+  std::vector<Point3> points_;
   std::size_t clouds_{0};
   std::size_t late_{0};
   tf2_ros::Buffer tf_buffer_;
