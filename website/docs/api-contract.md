@@ -29,6 +29,7 @@ the frontend receives.
 | `4` | `IDENTIFYING` | Identifying itself |
 | `5` | `STARTING` | Mission requested, waiting for the robot to be ready to launch it |
 | `6` | `NOT_READY` | Connected, but its leg controller is not active yet (simulation still starting): it can neither identify itself nor walk. Becomes `IDLE` by itself |
+| `7` | `NAVIGATING` | Following a manual trajectory (R.F.13) |
 | — | `OFFLINE` | Backend only, not in `go2_msgs`: no `robot_state` from the robot for `OFFLINE_TIMEOUT_SEC` (3 s), or none yet. Sent as a `state_update` when a robot goes silent |
 
 ### `Point`
@@ -46,7 +47,8 @@ the frontend receives.
 |---|---|---|
 | GET | `/api/robots` | List the configured robots (`ROBOT_IDS`) with their last state/battery |
 | POST | `/api/robots/:id/identify` | Trigger a visible identify reaction, <3s (R.F.1). Simulation only for now, see below |
-| POST | `/api/robots/:id/goto` | Send a waypoint path to follow (R.F.13) |
+| POST | `/api/robots/:id/trajectory` | Send waypoints to follow in order (R.F.13) |
+| DELETE | `/api/robots/:id/trajectory` | Stop that robot's trajectory, or clear a blocked one |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
 | POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
@@ -59,9 +61,10 @@ the frontend receives.
 // says IDENTIFYING for the length of the gesture, then IDLE.
 // → 200 { "id": "go2_1", "accepted": true, "message": "Identifying" }
 
-// POST goto
-{ "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
-// → 202 { "id": "robot-1", "status": "accepted" }
+// POST trajectory: 1 to 50 waypoints in the map frame. 200 accepted, 400 bad
+// waypoints, 409 refused (robot not IDLE, Nav2 not ready), 503 unreachable.
+{ "waypoints": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
+// → 200 { "id": "go2_1", "accepted": true, "message": "Following 2 waypoint(s)" }
 
 // GET paths?x=1&y=2
 // → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
@@ -94,11 +97,22 @@ the frontend receives.
 
 // GET missions?limit=10: most recent first, without their events. No limit: all
 // of them. 400 if limit is not a positive integer. total counts every mission.
-// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6 }], "total": 37 }
+// distance is the total its robots travelled, in metres, and duration its length in
+// seconds: both null until the mission is over. robots are those that accepted the start.
+// sort is date (default), duration, robots or distance, and order desc (default) or asc:
+// 400 for any other value. Missions without the sorted attribute come last. The limit
+// applies after the sort.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "eventCount": 6,
+//                        "distance": 19.85, "duration": 125, "robots": ["go2_1", "go2_2"],
+//                        "status": "finished" }], "total": 37 }
+// status: starting until one of its robots gets past STARTING, inProgress while it records, finished once every robot left it, failed if one
+// left it in ERROR, interrupted if it never ended (another start, or a backend restart).
 
 // GET missions/3/logs: 404 if there is no such mission
 // → 200 { "id": 3, "startedAt": "2026-10-30T18:02:11+00:00",
-//         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }] }
+//         "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }],
+//         "distances": { "go2_1": 12.35, "go2_2": 7.5 }, "duration": 125, "robots": ["go2_1", "go2_2"],
+//         "status": "finished" }
 
 // GET missions/3/map: the map the dashboard last received before the mission ended,
 // in the shape of map_update. 404 if there is no such mission, or it has no map:
@@ -159,6 +173,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
+| `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -194,7 +209,7 @@ entry below must be added there too.
 
 | Topic | Type | Notes | Status |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -221,17 +236,22 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/mission/start` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/mission/stop` | `{ robots }`, empty = every robot in `ROBOT_IDS` | `api_routes.py` |
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
-| frontend → backend | HTTP | `GET /api/missions?limit=` | none → `{ missions, total }` | `api_routes.py` |
-| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions?limit=&sort=&order=` | none → `{ missions, total }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots, status }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET`, `POST`, `DELETE /api/obstacles` | see Obstacles above | `api_routes.py` |
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
+| frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
+| backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
+| robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
+| backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
 
 Each robot is sent the command in turn, and the body carries one result per
 robot, `results: { "<robot_id>": { accepted, message } }`. The status sums them up:
@@ -265,14 +285,19 @@ robot leaves the mission when it reports `IDLE` or `ERROR`, whether it was stopp
 or finished on its own, and recording ends once the last one has. `OFFLINE` does
 not count: the link can come back with the robot still exploring. When recording
 ends, the mission also keeps the last map the backend received on `/map`, as the
-same PNG it sends in `map_update`; the "Historique" page shows it next to the
-events. Dates are in UTC with their
-offset; the dashboard shows them in local time. `GET /api/missions` sorts by most
-recent only for now, not by any attribute as R.F.12 asks.
+same PNG it sends in `map_update`; the "Missions" page shows it next to the
+events. It keeps as well the distance each robot travelled, in metres: the
+`mission_distance` of the `robot_state` message in which the robot left the
+mission, which the robot's state manager sums from its odometry while it is
+`EXPLORING` or `RETURNING` and resets at each start. Dates are in UTC with their
+offset; the dashboard shows them in local time. `GET /api/missions` sorts by date,
+duration, robots (how many, then their names) or distance. The platform R.F.12 asks
+for is not stored: every mission runs in simulation for now.
 
-While a robot is in a mission, the backend also saves its battery and the distance
+While a robot is in a mission, the backend also samples its battery and the distance
 it has covered since the start, every 5 s and once more when it leaves the mission.
-The distance is summed from the positions of `robot_state`; moves under 5 cm are
+That distance, used by the analyses below, is summed by the backend from the positions of
+`robot_state`, apart from `mission_distance`; moves under 5 cm are
 ignored, as a robot standing still reports a pose that jitters.
 
 ### Comparative analyses (R.F.16)

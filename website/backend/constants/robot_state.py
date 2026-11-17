@@ -7,6 +7,7 @@ class RobotState(StrEnum):
     EXPLORING = "EXPLORING"
     IDENTIFYING = "IDENTIFYING"
     RETURNING = "RETURNING"
+    NAVIGATING = "NAVIGATING"
     ERROR = "ERROR"
     OFFLINE = "OFFLINE"
 
@@ -18,6 +19,7 @@ STATE_NAMES = {
     4: RobotState.IDENTIFYING,
     5: RobotState.STARTING,
     6: RobotState.NOT_READY,
+    7: RobotState.NAVIGATING,
 }
 
 # A robot reporting one of these has left its mission. OFFLINE is not one: the link can come back

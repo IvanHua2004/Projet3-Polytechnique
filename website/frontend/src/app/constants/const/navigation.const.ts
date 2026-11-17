@@ -18,22 +18,16 @@ export const NAV_TABS: NavTab[] = [
     route: `/${RoutePath.RobotStats}`,
   },
   {
-    label: 'Historique',
-    icon: TabIcon.History,
-    description: 'Consultez les missions passées et les événements de vos robots',
-    route: `/${RoutePath.History}`,
+    label: 'Missions',
+    icon: TabIcon.Target,
+    description: 'Consultez, triez et inspectez les missions de votre flotte',
+    route: `/${RoutePath.Missions}`,
   },
   {
     label: 'Analyses',
     icon: TabIcon.Chart,
     description: 'Comparez les missions terminées : vitesse d\'exploration et autonomie',
     route: `/${RoutePath.Analysis}`,
-  },
-  {
-    label: 'Missions',
-    icon: TabIcon.Target,
-    description: 'Gérez et assignez les missions à votre flotte robotique',
-    route: `/${RoutePath.Missions}`,
   },
   {
     label: 'Cartes',

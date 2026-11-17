@@ -1,0 +1,87 @@
+<div class="mission-log">
+  <div class="mission-events">
+    @if (entry(); as entry) {
+      <ul class="mission-summary">
+        <li>
+          <span class="tile-label">Statut</span>
+          <span [class]="'tile-value status-' + entry.status">{{ statusLabel[entry.status] }}</span>
+        </li>
+        @if (entry.duration !== null) {
+          <li>
+            <span class="tile-label">Durée</span>
+            <span class="tile-value">{{ formatDuration(entry.duration) }}</span>
+          </li>
+        }
+        @if (entry.robots.length > 0) {
+          <li>
+            <span class="tile-label">Robots</span>
+            <span class="tile-value">{{ entry.robots.join(', ') }}</span>
+          </li>
+        }
+      </ul>
+
+      @if (hasDistances(entry.distances)) {
+        <h2 class="panel-title">Distance par robot</h2>
+        <ul class="distance-list">
+          @for (distance of entry.distances | keyvalue; track distance.key) {
+            <li>
+              <span class="event-robot">{{ distance.key }}</span>
+              <span class="distance-bar" aria-hidden="true">
+                <span class="distance-fill" [style.width.%]="distanceShare(entry.distances, distance.value)"></span>
+              </span>
+              <span class="distance-value">{{ distance.value | number: distanceFormat }} m</span>
+            </li>
+          }
+        </ul>
+      }
+
+      <h2 class="panel-title">Journal des événements</h2>
+      @if (entry.events.length > 0) {
+        <div class="event-columns">
+          @for (timeline of timelines(); track timeline.robot) {
+            <section class="event-column">
+              <h3 class="event-robot">{{ timeline.robot }}</h3>
+              <ol class="event-log">
+                @for (event of timeline.events; track $index; let last = $last) {
+                  <li
+                    [class]="'event status-' + statusForState.get(event.event)"
+                    [class.is-current]="last"
+                    [class.is-live]="last && isRunning(entry.status)"
+                  >
+                    <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
+                    <span [class]="'event-state status-' + statusForState.get(event.event)">{{ event.event }}</span>
+                  </li>
+                } @empty {
+                  <li class="message">Aucun événement pour ce robot.</li>
+                }
+              </ol>
+            </section>
+          }
+        </div>
+      } @else {
+        <ol class="event-log">
+          <li class="message">Aucun événement enregistré pour cette mission.</li>
+        </ol>
+      }
+    } @else if (log().error()) {
+      <p class="message message-error">{{ unreachableMessage }}</p>
+    } @else {
+      <p class="message loading">Chargement…</p>
+    }
+  </div>
+
+  <figure class="mission-map">
+    <figcaption class="panel-title">Carte finale</figcaption>
+    @if (map().hasValue()) {
+      @if (savedMap(); as savedMap) {
+        <img class="mission-map-image" [src]="savedMap.image" alt="Carte des zones explorées à la fin de la mission" />
+      } @else {
+        <p class="message map-empty">Aucune carte enregistrée pour cette mission.</p>
+      }
+    } @else if (map().error()) {
+      <p class="message message-error">{{ unreachableMessage }}</p>
+    } @else {
+      <p class="message loading">Chargement de la carte…</p>
+    }
+  </figure>
+</div>

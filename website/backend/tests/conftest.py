@@ -21,6 +21,7 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_current_id", None)
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.mission_logger, "_odometers", {})
+    monkeypatch.setattr(extensions.robot_client, "_mission_distances", {})
 
 
 @pytest.fixture

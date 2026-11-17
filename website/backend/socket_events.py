@@ -18,8 +18,13 @@ latest_map = None
 
 def emit_state_update(robot_id, state):
     logger.debug("State update from %s: %s", robot_id, state)
-    mission_logger.log(robot_id, state)
+    if mission_logger.log(robot_id, state, robot_client.mission_distance(robot_id)):
+        emit_missions_update()
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
+
+
+def emit_missions_update():
+    socketio.emit(SocketEvent.MISSIONS_UPDATE)
 
 
 def emit_map_update(grid):
@@ -38,10 +43,16 @@ def send_current_state():
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
     emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+    for trajectory in robot_client.trajectories():
+        emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 
 def emit_obstacles_update():
     socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+
+
+def emit_trajectory_update(trajectory):
+    socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 
 def emit_battery_update(robot_id, battery):

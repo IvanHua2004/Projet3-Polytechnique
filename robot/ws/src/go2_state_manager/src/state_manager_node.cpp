@@ -6,12 +6,15 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/msg/trajectory_status.hpp"
+#include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
@@ -24,32 +27,6 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "std_srvs/srv/trigger.hpp"
-
-/*
-Remaining implementation work:
-
-1. Integrate the Nav2 action client:
-   - Send the mission goal when StartMission is accepted.
-   - Cancel the active goal when StopMission is accepted.
-   - Send home_pose_ as the return-home goal.
-   - Track the manager's goal UUID and ignore terminal statuses from other
-     Nav2 clients.
-
-2. Complete the identification behavior by connecting an actuator or action
-   once its interface is defined. The timer-based state restoration is already
-   in place.
-
-3. Define ERROR recovery. Until a reset service or recovery policy is agreed
-   on, ERROR remains latched intentionally.
-
-4. Run and extend the unit tests in test/state_manager_node_test.cpp as the
-  state machine gains new external integrations.
-
-5. Validate the node in the namespaced launch setup, for example:
-   source install/setup.bash
-   ros2 topic hz /robot1/state
-   ros2 service list | grep robot1
-*/
 
 using namespace std::chrono_literals;
 using go2_state_manager::IdentifyGesture;
@@ -110,6 +87,7 @@ public:
     configured_home_y_ = this->declare_parameter<double>("home_y", 0.0);
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
     max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
+    trajectory_abort_limit_ = this->declare_parameter<int>("trajectory_abort_limit", 1);
     // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
     // own bringup and leave its servers up but inactive. robot.launch.py turns
     // this on when Nav2 runs.
@@ -153,6 +131,12 @@ public:
       "mission_manager/return_home",
       std::bind(&StateManager::return_home_callback, this,
         std::placeholders::_1, std::placeholders::_2));
+    follow_trajectory_service_ = create_service<go2_msgs::srv::FollowTrajectory>(
+      "/" + robot_id_ + "/follow_trajectory",
+      std::bind(&StateManager::follow_trajectory_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    trajectory_status_publisher_ = create_publisher<go2_msgs::msg::TrajectoryStatus>(
+      "/" + robot_id_ + "/trajectory_status", 10);
 
     // Navigation goal sending remains isolated from exploration coordination.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
@@ -222,6 +206,12 @@ private:
       return;
     }
 
+    if (state_ == go2_msgs::msg::RobotState::NAVIGATING &&
+      trajectory_status_ == go2_msgs::msg::TrajectoryStatus::RUNNING)
+    {
+      abandon_trajectory(go2_msgs::msg::TrajectoryStatus::CANCELED, reason);
+    }
+
     if (next_state == go2_msgs::msg::RobotState::ERROR) {
       RCLCPP_ERROR(
         get_logger(), "State transition: %u -> %u (reason: %s)",
@@ -284,6 +274,7 @@ private:
     auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
     request->robot_id = robot_id_;
     active_algorithm_ = algorithm_id;
+    mission_distance_ = 0.0;
     mission_start_pending_ = true;
     transition_to(go2_msgs::msg::RobotState::STARTING, "Mission start requested for " + algorithm_id);
     behavior->second.start->async_send_request(
@@ -311,6 +302,18 @@ private:
 
     if (state_ == go2_msgs::msg::RobotState::IDENTIFYING) {
       stop_identify(go2_msgs::msg::RobotState::IDLE);
+      return true;
+    }
+
+    if (state_ == go2_msgs::msg::RobotState::NAVIGATING) {
+      end_trajectory(go2_msgs::msg::TrajectoryStatus::CANCELED, "Trajectory cancelled");
+      return true;
+    }
+
+    if (state_ == go2_msgs::msg::RobotState::IDLE &&
+      trajectory_status_ == go2_msgs::msg::TrajectoryStatus::BLOCKED)
+    {
+      clear_trajectory();
       return true;
     }
 
@@ -487,7 +490,8 @@ private:
     }
 
     if (state_ != go2_msgs::msg::RobotState::IDLE &&
-      state_ != go2_msgs::msg::RobotState::EXPLORING)
+      state_ != go2_msgs::msg::RobotState::EXPLORING &&
+      state_ != go2_msgs::msg::RobotState::NAVIGATING)
     {
       return false;
     }
@@ -647,6 +651,179 @@ private:
     }
   }
 
+  std::string trajectory_refusal(const std::vector<geometry_msgs::msg::Point> & waypoints) const
+  {
+    if (waypoints.empty()) {
+      return "The trajectory has no waypoint";
+    }
+    for (const auto & waypoint : waypoints) {
+      if (!std::isfinite(waypoint.x) || !std::isfinite(waypoint.y)) {
+        return "Waypoints must have finite coordinates";
+      }
+    }
+    if (state_ == go2_msgs::msg::RobotState::ERROR) {
+      return "Robot is in error";
+    }
+    if (!ready()) {
+      return "The robot is not ready: its Nav2 is not active yet";
+    }
+    if (state_ != go2_msgs::msg::RobotState::IDLE || mission_start_pending_ ||
+      mission_stop_pending_)
+    {
+      return "The robot is busy";
+    }
+    if (battery_percent_ <= low_battery_threshold_) {
+      return "Battery too low to follow a trajectory";
+    }
+    if (!nav_client_ || !nav_client_->action_server_is_ready()) {
+      return "Nav2 is not available";
+    }
+    return "";
+  }
+
+  bool follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints)
+  {
+    if (!trajectory_refusal(waypoints).empty()) {
+      return false;
+    }
+    trajectory_ = waypoints;
+    trajectory_index_ = 0;
+    trajectory_abort_count_ = 0;
+    trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
+    trajectory_message_ = "Driving to waypoint 1";
+    transition_to(
+      go2_msgs::msg::RobotState::NAVIGATING,
+      "Manual trajectory of " + std::to_string(trajectory_.size()) + " waypoint(s)");
+    navigation_active_ = true;
+    send_trajectory_goal();
+    publish_trajectory_status();
+    return true;
+  }
+
+  void send_trajectory_goal()
+  {
+    NavigateToPose::Goal goal;
+    goal.pose.header.stamp = rclcpp::Time(0);
+    goal.pose.header.frame_id = "map";
+    goal.pose.pose.position = trajectory_.at(trajectory_index_);
+    goal.pose.pose.position.z = 0.0;
+    goal.pose.pose.orientation.w = 1.0;
+
+    const auto sequence = ++trajectory_goal_sequence_;
+    rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+    options.goal_response_callback =
+      [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
+        if (sequence != trajectory_goal_sequence_) {
+          if (goal_handle) {
+            nav_client_->async_cancel_goal(goal_handle);
+          }
+          return;
+        }
+        if (!goal_handle) {
+          end_trajectory(
+            go2_msgs::msg::TrajectoryStatus::BLOCKED,
+            "Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
+          return;
+        }
+        trajectory_goal_handle_ = goal_handle;
+      };
+    options.result_callback =
+      [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+        if (sequence != trajectory_goal_sequence_) {
+          return;
+        }
+        trajectory_result(result.code);
+      };
+    nav_client_->async_send_goal(goal, options);
+  }
+
+  void trajectory_result(rclcpp_action::ResultCode code)
+  {
+    trajectory_goal_handle_.reset();
+    if (state_ != go2_msgs::msg::RobotState::NAVIGATING) {
+      return;
+    }
+    if (code == rclcpp_action::ResultCode::SUCCEEDED) {
+      advance_trajectory();
+    } else if (code == rclcpp_action::ResultCode::ABORTED &&
+      trajectory_abort_count_ < trajectory_abort_limit_)
+    {
+      ++trajectory_abort_count_;
+      RCLCPP_WARN(
+        get_logger(), "Waypoint %zu aborted, sending it again (%d/%d)",
+        trajectory_index_ + 1, trajectory_abort_count_, trajectory_abort_limit_);
+      send_trajectory_goal();
+    } else if (code == rclcpp_action::ResultCode::CANCELED) {
+      end_trajectory(
+        go2_msgs::msg::TrajectoryStatus::CANCELED,
+        "Navigation to waypoint " + std::to_string(trajectory_index_ + 1) + " was cancelled");
+    } else {
+      end_trajectory(
+        go2_msgs::msg::TrajectoryStatus::BLOCKED,
+        "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
+    }
+  }
+
+  void advance_trajectory()
+  {
+    ++trajectory_index_;
+    trajectory_abort_count_ = 0;
+    if (trajectory_index_ >= trajectory_.size()) {
+      trajectory_index_ = trajectory_.size() - 1;
+      end_trajectory(go2_msgs::msg::TrajectoryStatus::SUCCEEDED, "Trajectory completed");
+      return;
+    }
+    trajectory_message_ = "Driving to waypoint " + std::to_string(trajectory_index_ + 1);
+    send_trajectory_goal();
+    publish_trajectory_status();
+  }
+
+  void abandon_trajectory(uint8_t status, const std::string & message)
+  {
+    ++trajectory_goal_sequence_;
+    if (trajectory_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(trajectory_goal_handle_);
+    }
+    trajectory_goal_handle_.reset();
+    trajectory_status_ = status;
+    trajectory_message_ = message;
+    if (status == go2_msgs::msg::TrajectoryStatus::BLOCKED) {
+      RCLCPP_WARN(get_logger(), "Trajectory blocked: %s", message.c_str());
+    }
+    publish_trajectory_status();
+  }
+
+  void end_trajectory(uint8_t status, const std::string & message)
+  {
+    abandon_trajectory(status, message);
+    navigation_active_ = false;
+    stop_robot();
+    transition_to(go2_msgs::msg::RobotState::IDLE, message);
+  }
+
+  void clear_trajectory()
+  {
+    trajectory_.clear();
+    trajectory_index_ = 0;
+    trajectory_abort_count_ = 0;
+    trajectory_status_ = go2_msgs::msg::TrajectoryStatus::IDLE;
+    trajectory_message_.clear();
+    stop_robot();
+    publish_trajectory_status();
+  }
+
+  void publish_trajectory_status()
+  {
+    go2_msgs::msg::TrajectoryStatus message;
+    message.robot_id = robot_id_;
+    message.status = trajectory_status_;
+    message.current_waypoint = static_cast<uint32_t>(trajectory_index_);
+    message.waypoint_count = static_cast<uint32_t>(trajectory_.size());
+    message.waypoints = trajectory_;
+    message.message = trajectory_message_;
+    trajectory_status_publisher_->publish(message);
+  }
+
   bool self_identify()
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
@@ -769,10 +946,36 @@ private:
     response->message = response->success ? "Return-home started" : "Return-home rejected";
   }
 
+  void follow_trajectory_callback(
+    const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
+    std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response)
+  {
+    if (!valid_robot(request->robot_id)) {
+      response->success = false;
+      response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+      return;
+    }
+    response->message = trajectory_refusal(request->waypoints);
+    response->success = response->message.empty() && follow_trajectory(request->waypoints);
+    if (response->success) {
+      response->message = "Following " + std::to_string(request->waypoints.size()) +
+        " waypoint(s)";
+    }
+  }
+
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
+    const auto & position = message->pose.pose.position;
+    const double speed = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    if (has_odom_ && speed > moving_speed_threshold_ &&
+      (state_ == go2_msgs::msg::RobotState::EXPLORING ||
+      state_ == go2_msgs::msg::RobotState::RETURNING))
+    {
+      mission_distance_ +=
+        std::hypot(position.x - pose_.position.x, position.y - pose_.position.y);
+    }
     pose_ = message->pose.pose;
-    linear_speed_ = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    linear_speed_ = speed;
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
@@ -901,7 +1104,8 @@ private:
     }
 
     // Automatic triggering of the RTH action when the threshold (30% by default) is crossed
-    if (state_ == go2_msgs::msg::RobotState::EXPLORING &&
+    if ((state_ == go2_msgs::msg::RobotState::EXPLORING ||
+      state_ == go2_msgs::msg::RobotState::NAVIGATING) &&
       battery_percent_ <= low_battery_threshold_)
     {
       RCLCPP_WARN(
@@ -937,8 +1141,12 @@ private:
       go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
+    message.mission_distance = static_cast<float>(mission_distance_);
     message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
     publisher_->publish(message);
+    if (from_timer) {
+      publish_trajectory_status();
+    }
   }
 
   std::string robot_id_;
@@ -955,6 +1163,7 @@ private:
   int abort_limit_{3};
   double linear_speed_{0.0};
   double angular_speed_{0.0};
+  double mission_distance_{0.0};
   bool has_odom_{false};
   bool navigation_active_{false};
   bool mission_start_pending_{false};
@@ -987,6 +1196,16 @@ private:
   int rth_retry_count_{0};
   int rth_abort_count_{0};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
+  std::vector<geometry_msgs::msg::Point> trajectory_;
+  std::size_t trajectory_index_{0};
+  uint8_t trajectory_status_{go2_msgs::msg::TrajectoryStatus::IDLE};
+  std::string trajectory_message_;
+  int trajectory_abort_limit_{1};
+  int trajectory_abort_count_{0};
+  uint64_t trajectory_goal_sequence_{0};
+  GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
+  rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
+  rclcpp::Publisher<go2_msgs::msg::TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;

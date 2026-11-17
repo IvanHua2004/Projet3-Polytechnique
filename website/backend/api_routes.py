@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, jsonify, request
+from pydantic import ValidationError
 
 from constants.http_status import (
     BAD_REQUEST_CODE,
@@ -15,7 +16,13 @@ from constants.http_status import (
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
-from constants.mission import DEFAULT_ALGORITHM_ID
+from constants.mission import (
+    DEFAULT_ALGORITHM_ID,
+    DEFAULT_MISSION_SORT,
+    DESCENDING_ORDER,
+    MISSION_SORT_ATTRIBUTES,
+    MISSION_SORT_ORDERS,
+)
 from constants.mission_status import MissionStatus
 from constants.obstacle import (
     DEFAULT_COLOR,
@@ -29,7 +36,8 @@ from constants.obstacle import (
 from extensions import mission_logger, obstacles, robot_client
 from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
-from socket_events import emit_obstacles_update
+from socket_events import emit_missions_update, emit_obstacles_update
+from schemas import TrajectorySchema, validation_message
 
 api = Blueprint("api", __name__)
 
@@ -73,6 +81,40 @@ def return_home_robot(robot_id):
         accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
     logger.info("Return-to-base %s: %s", robot_id, message)
     return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
+def follow_trajectory(robot_id):
+    try:
+        waypoints = _waypoints_from(request.get_json(silent=True))
+    except ValidationError as error:
+        return jsonify(id=robot_id, accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
+    try:
+        accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Trajectory of %d waypoint(s) for %s: %s", len(waypoints), robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+@api.route("/api/robots/<robot_id>/trajectory", methods=["DELETE"])
+def cancel_trajectory(robot_id):
+    try:
+        accepted, message = robot_client.stop_mission(robot_id)
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("Cancel trajectory of %s: %s", robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+
+
+def _waypoints_from(body):
+    return TrajectorySchema.model_validate(body).model_dump()["waypoints"]
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
@@ -123,7 +165,16 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
+    sort = request.args.get("sort", DEFAULT_MISSION_SORT)
+    if sort not in MISSION_SORT_ATTRIBUTES:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+    order = request.args.get("order", DESCENDING_ORDER)
+    if order not in MISSION_SORT_ORDERS:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+                   total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
@@ -264,12 +315,15 @@ def start_mission():
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
     logger.info("Mission start: %s", results)
+    mission_id = None
     if status_code == OK_CODE:
-        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        mission_id = mission_logger.start(
+            [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        emit_missions_update()
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
-                   results=results), status_code
+                   results=results, missionId=mission_id), status_code
 
 
 @api.route("/api/mission/stop", methods=["POST"])

@@ -26,6 +26,14 @@
   box-sizing: border-box;
 }
 
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
 html {
   /* Single scale lever: every rem-based size in the app (and anything
      that inherits an unset font-size) grows proportionally from here.
@@ -42,6 +50,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
@@ -62,16 +71,23 @@ body {
 .status-starting { color: var(--violet); }
 .status-mission { color: var(--blue); }
 .status-returning { color: rgb(136, 0, 255); }
+.status-trajectory { color: var(--teal); }
 .status-maintenance { color: var(--amber); }
 .status-offline { color: var(--red); }
 .status-identifying { color: var(--pink); }
 .status-error { color: var(--orange); }
+
+.status-inProgress { color: var(--cyan); }
+.status-finished { color: var(--green); }
+.status-failed { color: var(--red); }
+.status-interrupted { color: var(--amber); }
 
 .status-not-ready-bg { background: var(--yellow); }
 .status-online-bg { background: var(--green); }
 .status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
 .status-returning-bg { background: var(--blue); }
+.status-trajectory-bg { background: var(--teal); }
 .status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
 .status-identifying-bg { background: var(--pink); }
