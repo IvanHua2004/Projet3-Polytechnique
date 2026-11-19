@@ -122,3 +122,35 @@ def test_record_battery_reports_battery_changes(client):
     assert client.record_battery("go2_1", {"battery_percent": 95.41}) is None
     assert client.record_battery("go2_1", {"battery_percent": 95.28}) == 95.3
     assert client.record_battery("go2_1", {}) is None
+
+
+def test_send_heartbeat_returns_false_when_ros_not_connected(client):
+    client._ros.is_connected = False
+    assert client.send_heartbeat("go2_1") is False
+    assert client.send_heartbeats() == []
+
+
+def test_send_heartbeat_publishes_when_connected(client, monkeypatch):
+    published = []
+
+    class FakeRos:
+        is_connected = True
+
+    class FakeTopic:
+
+        def __init__(self, robot_id):
+            self.robot_id = robot_id
+
+        def publish(self, msg):
+            published.append(self.robot_id)
+
+    client._ros = FakeRos()
+    for robot_id in client.robot_ids:
+        client._robots[robot_id] = client._robots[robot_id]._replace(heartbeat=FakeTopic(robot_id))
+
+    assert client.send_heartbeat("go2_1") is True
+    assert published == ["go2_1"]
+
+    sent = client.send_heartbeats()
+    assert sent == ["go2_1", "go2_2"]
+    assert published == ["go2_1", "go2_1", "go2_2"]

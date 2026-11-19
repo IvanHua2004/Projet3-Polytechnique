@@ -50,6 +50,7 @@ class _RobotInterface(NamedTuple):
     follow_trajectory: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
+    heartbeat: roslibpy.Topic
 
 
 class RobotClient:
@@ -63,7 +64,7 @@ class RobotClient:
         # Last state and battery each robot reported. OFFLINE until its first message.
         self._status = {
             robot_id: {"state": RobotState.OFFLINE, "battery": None, "distanceToHome": None}
-                        for robot_id in robot_ids}
+            for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
         self._mission_distances = {}
@@ -90,6 +91,7 @@ class RobotClient:
     def mission_distance(self, robot_id):
         with self._status_lock:
             return self._mission_distances.get(robot_id)
+
     def trajectories(self):
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
@@ -235,6 +237,27 @@ class RobotClient:
                            "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
                           SERVICE_TIMEOUT_SEC)
 
+    def send_heartbeat(self, robot_id):
+        """Send a liveness heartbeat to the robot's autonomy layer."""
+        if not self._ros.is_connected:
+            return False
+        try:
+            self._robot(robot_id).heartbeat.publish(roslibpy.Message({}))
+            return True
+        except Exception as error:
+            logger.debug("Failed to send heartbeat to %s: %s", robot_id, error)
+            return False
+
+    def send_heartbeats(self):
+        """Send a liveness heartbeat to all configured robots."""
+        if not self._ros.is_connected:
+            return []
+        sent = []
+        for robot_id in self.robot_ids:
+            if self.send_heartbeat(robot_id):
+                sent.append(robot_id)
+        return sent
+
     def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
         return self._request(
@@ -263,6 +286,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            heartbeat=roslibpy.Topic(
+                self._ros, f"/{robot_id}/heartbeat", "std_msgs/msg/Empty"),
         )
 
     def _on_trajectory(self, robot_id, message, on_trajectory):

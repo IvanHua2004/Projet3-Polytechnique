@@ -244,6 +244,7 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
+| backend → robot | rosbridge topic | `/{robot_id}/heartbeat` | `std_msgs/msg/Empty`, 1 Hz | `robot_client.py` → `state_manager_node.cpp` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
 
 Each robot is sent the command in turn, and the body carries one result per

@@ -21,11 +21,13 @@
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
+#include "go2_state_manager/fallback_service.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "std_msgs/msg/empty.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 using namespace std::chrono_literals;
@@ -48,7 +50,7 @@ const std::map<std::string, BehaviorDefinition> BEHAVIORS = {
 
 constexpr auto DEFAULT_BEHAVIOR = "frontier_exploration";
 
-class StateManager final : public rclcpp::Node
+class StateManager final : public rclcpp::Node, public go2_state_manager::IFallbackHandler
 {
 public:
   explicit StateManager(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
@@ -138,6 +140,8 @@ public:
     trajectory_status_publisher_ = create_publisher<go2_msgs::msg::TrajectoryStatus>(
       "/" + robot_id_ + "/trajectory_status", 10);
 
+    fallback_service_ = std::make_unique<go2_state_manager::FallbackService>(*this, robot_id_, *this);
+
     // Navigation goal sending remains isolated from exploration coordination.
     // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
     timer_ = this->create_wall_timer(
@@ -160,7 +164,39 @@ public:
 private:
   bool ready() const
   {
-    return !wait_for_nav2_ || nav2_active_;
+    return (!wait_for_nav2_ || nav2_active_) &&
+      (!fallback_service_ || !fallback_service_->is_robot_communication_lost());
+  }
+
+  // IFallbackHandler implementation
+  bool execute_return_home(const std::string & reason) override
+  {
+    return return_home(reason);
+  }
+
+  void execute_safe_stop(const std::string & reason) override
+  {
+    perform_safe_stop(reason);
+  }
+
+  void report_communication_error(const std::string & reason) override
+  {
+    transition_to(go2_msgs::msg::RobotState::ERROR, reason);
+  }
+
+  bool has_initial_pose() const override
+  {
+    return has_initial_pose_;
+  }
+
+  bool is_ready() const override
+  {
+    return ready();
+  }
+
+  uint8_t current_state() const override
+  {
+    return state_;
   }
 
   void check_nav2_active()
@@ -238,6 +274,13 @@ private:
       return false;
     }
 
+    if (fallback_service_ && !fallback_service_->can_start_mission()) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Cannot start mission: communication with robot is lost (odometry timeout)");
+      return false;
+    }
+
     if (battery_percent_ <= low_battery_threshold_) {
       RCLCPP_WARN(
         get_logger(),
@@ -276,12 +319,18 @@ private:
     active_algorithm_ = algorithm_id;
     mission_distance_ = 0.0;
     mission_start_pending_ = true;
+    if (fallback_service_) {
+      fallback_service_->notify_mission_started();
+    }
     transition_to(go2_msgs::msg::RobotState::STARTING, "Mission start requested for " + algorithm_id);
     behavior->second.start->async_send_request(
       request,
       [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
         mission_start_pending_ = false;
         const auto response = future.get();
+        if (state_ != go2_msgs::msg::RobotState::STARTING) {
+          return;
+        }
         if (!response->success) {
           RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
           active_algorithm_.clear();
@@ -296,6 +345,9 @@ private:
 
   bool stop_mission()
   {
+    if (fallback_service_) {
+      fallback_service_->notify_mission_stopped();
+    }
     if (mission_start_pending_ || mission_stop_pending_) {
       return false;
     }
@@ -416,6 +468,9 @@ private:
     if (state_ != go2_msgs::msg::RobotState::RETURNING) {
       return;
     }
+    if (fallback_service_) {
+      fallback_service_->notify_return_home_finished();
+    }
     if (rth_retry_timer_) {
       rth_retry_timer_->cancel();
       rth_retry_timer_.reset();
@@ -438,6 +493,9 @@ private:
     if (state_ != go2_msgs::msg::RobotState::RETURNING) {
       return;
     }
+    if (fallback_service_) {
+      fallback_service_->notify_return_home_finished();
+    }
     if (rth_retry_timer_) {
       rth_retry_timer_->cancel();
       rth_retry_timer_.reset();
@@ -451,6 +509,40 @@ private:
     rth_goal_id_.clear();
     stop_robot();
     transition_to(go2_msgs::msg::RobotState::ERROR, reason);
+  }
+
+  void perform_safe_stop(const std::string & reason)
+  {
+    navigation_active_ = false;
+
+    if (rth_retry_timer_) {
+      rth_retry_timer_->cancel();
+      rth_retry_timer_.reset();
+    }
+    rth_retry_count_ = 0;
+    if (rth_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(rth_goal_handle_);
+      rth_goal_handle_.reset();
+    }
+    rth_goal_id_.clear();
+
+    if (trajectory_goal_handle_ && nav_client_) {
+      nav_client_->async_cancel_goal(trajectory_goal_handle_);
+      trajectory_goal_handle_.reset();
+    }
+
+    if (!active_algorithm_.empty()) {
+      const auto behavior = behavior_clients_.find(active_algorithm_);
+      active_algorithm_.clear();
+      if (behavior != behavior_clients_.end() && behavior->second.stop->service_is_ready()) {
+        auto request = std::make_shared<go2_msgs::srv::StopExploration::Request>();
+        request->robot_id = robot_id_;
+        behavior->second.stop->async_send_request(request);
+      }
+    }
+
+    stop_robot();
+    transition_to(go2_msgs::msg::RobotState::IDLE, reason);
   }
 
   double distance_to_home() const
@@ -480,7 +572,8 @@ private:
       pose_.position.y;
   }
 
-  bool return_home()
+  bool return_home(
+    const std::string & reason = "RTH command received, navigating to starting point")
   {
     if (state_ == go2_msgs::msg::RobotState::ERROR ||
       state_ == go2_msgs::msg::RobotState::RETURNING ||
@@ -511,7 +604,7 @@ private:
 
     transition_to(
       go2_msgs::msg::RobotState::RETURNING,
-      "RTH command received, navigating to starting point");
+      reason);
 
     // Await response of StopExploration before dispatching return home goal to avoid Nav2 race conditions
     if (!active_algorithm_.empty()) {
@@ -876,6 +969,11 @@ private:
       response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
       return;
     }
+    if (fallback_service_ && !fallback_service_->can_start_mission()) {
+      response->success = false;
+      response->message = "Cannot start mission: communication with robot is lost (odometry timeout)";
+      return;
+    }
     if (battery_percent_ <= low_battery_threshold_) {
       response->success = false;
       response->message = "Battery too low to start mission";
@@ -979,6 +1077,9 @@ private:
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
+    if (fallback_service_) {
+      fallback_service_->record_odometry(last_odom_);
+    }
 
     // Record the initial pose (/odom) when the state machine starts
     if (!has_initial_pose_) {
@@ -1146,6 +1247,9 @@ private:
     publisher_->publish(message);
     if (from_timer) {
       publish_trajectory_status();
+      if (fallback_service_) {
+        fallback_service_->check_health();
+      }
     }
   }
 
@@ -1230,6 +1334,11 @@ private:
   };
   std::map<std::string, BehaviorClients> behavior_clients_;
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<go2_state_manager::FallbackService> fallback_service_;
+
+public:
+  go2_state_manager::FallbackService & fallback_service() { return *fallback_service_; }
+  const go2_state_manager::FallbackService & fallback_service() const { return *fallback_service_; }
 };
 
 #ifndef STATE_MANAGER_NODE_NO_MAIN

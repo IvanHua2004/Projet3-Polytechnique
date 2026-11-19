@@ -5,7 +5,7 @@ import logging
 from flask_socketio import emit
 
 from constants.robot_state import RobotState
-from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.server import HEARTBEAT_PERIOD_SEC, OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
 from extensions import mission_logger, obstacles, socketio, robot_client
 
@@ -73,3 +73,13 @@ def broadcast_robot_positions():
     while True:
         socketio.emit(SocketEvent.ROBOT_POSITIONS, robot_client.positions())
         socketio.sleep(POSITIONS_PERIOD_SEC)
+
+
+def broadcast_ground_station_heartbeats():
+    """Background task: periodically send heartbeats to all robots while ground station is alive."""
+    while True:
+        try:
+            robot_client.send_heartbeats()
+        except Exception as error:
+            logger.debug("Error broadcasting ground station heartbeats: %s", error)
+        socketio.sleep(HEARTBEAT_PERIOD_SEC)
