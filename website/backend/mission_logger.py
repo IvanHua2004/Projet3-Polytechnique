@@ -10,6 +10,7 @@ from tinydb.operations import add
 
 from constants.mission import DEFAULT_MISSION_SORT, MISSION_DB_PATH, MISSIONS_TABLE, RECENT_EVENTS_KEPT
 from constants.mission_record_status import MissionRecordStatus
+from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.robot_state import MISSION_END_STATES, RobotState
 
 
@@ -29,7 +30,9 @@ def _robots(document):
 def _last_events(document):
     last = {}
     for event in document["events"]:
-        last[event["robot"]] = event["event"]
+        # An alert is not a state: the robot is still in the one before it.
+        if not event["event"].startswith(ALERT_EVENT_PREFIX):
+            last[event["robot"]] = event["event"]
     return last
 
 
@@ -71,10 +74,10 @@ class MissionLogger:
                         self._record(entry, distance)
             return mission_id
 
-    def log(self, robot_id, event, distance=None):
-        """Return whether the event went into the mission running."""
+    def log(self, robot_id, event, distance=None, **details):
+        """Record an event and its details (a reason, a position); return whether it went into the mission running."""
         with self._lock:
-            entry = {"robot": robot_id, "event": event, "at": _now()}
+            entry = {"robot": robot_id, "event": event, "at": _now(), **details}
             self._recent.append((time.monotonic(), entry, distance))
             return self._record(entry, distance)
 
