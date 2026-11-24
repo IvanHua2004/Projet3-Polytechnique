@@ -8,6 +8,7 @@ import {
   BACKEND_UNREACHABLE_MESSAGE,
   DISTANCE_FORMAT,
   MISSION_DAY_FORMAT,
+  MISSION_KIND_LABEL,
   MISSION_LIMIT_OPTIONS,
   MISSION_SORT_OPTIONS,
   MISSION_STATUS_LABEL,
@@ -36,6 +37,7 @@ export class MissionHistoryPage {
   protected readonly timeFormat = MISSION_TIME_FORMAT;
   protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly statusLabel = MISSION_STATUS_LABEL;
+  protected readonly kindLabel = MISSION_KIND_LABEL;
 
   protected readonly limit = signal(MISSION_LIMIT_OPTIONS[0].limit);
   protected readonly sort = signal(MissionSort.Date);

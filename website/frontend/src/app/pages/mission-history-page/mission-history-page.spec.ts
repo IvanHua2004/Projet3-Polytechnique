@@ -11,6 +11,7 @@ import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/c
 import { SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
@@ -24,6 +25,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
+    kind: MissionKind.Trajectory,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -33,6 +35,7 @@ const MISSIONS = [
   {
     id: 1,
     startedAt: '2026-10-29T09:00:00+00:00',
+    kind: MissionKind.Exploration,
     eventCount: 1,
     distance: null,
     duration: null,
@@ -158,6 +161,10 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-total')).toBe('2 sur 37 missions');
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
+    expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
+      'Trajectoire manuelle',
+      'Exploration',
+    ]);
     expect(page().querySelector('.mission-log')).toBeNull();
   });
 
