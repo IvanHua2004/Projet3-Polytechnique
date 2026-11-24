@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 
 import mission_logger as mission_logger_module
+from constants.mission import MissionKind
 from constants.mission_record_status import MissionRecordStatus
 from constants.robot_state import RobotState
 from mission_logger import MissionLogger
@@ -200,7 +201,8 @@ def test_the_map_is_neither_in_the_log_nor_in_the_list(logger):
     logger.log("go2_1", RobotState.IDLE)
 
     assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots", "status"}
-    assert set(logger.missions()[0]) == {"id", "startedAt", "eventCount", "distance", "duration", "robots", "status"}
+    assert set(logger.missions()[0]) == {
+        "id", "startedAt", "kind", "eventCount", "distance", "duration", "robots", "status"}
 
 
 def test_a_saved_map_survives_a_backend_restart(logger, db_path):
@@ -387,3 +389,28 @@ def test_log_says_whether_the_event_went_into_a_mission(logger):
     assert logger.log("go2_1", RobotState.IDLE) is True
     assert logger.log("go2_1", RobotState.EXPLORING) is False
 
+
+
+def test_missions_started_on_different_robots_run_side_by_side(logger):
+    logger.start(["go2_1"], kind=MissionKind.TRAJECTORY)
+    logger.update_map(OLDER_MAP)
+    logger.start(["go2_2"], kind=MissionKind.TRAJECTORY)
+    logger.log("go2_1", RobotState.NAVIGATING)
+    logger.log("go2_2", RobotState.NAVIGATING)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.update_map(MAP)
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["NAVIGATING", "IDLE"]
+    assert [event["event"] for event in logger.mission(2)["events"]] == ["NAVIGATING", "IDLE"]
+    assert (logger.mission_map(1), logger.mission_map(2)) == (OLDER_MAP, MAP)
+
+
+def test_a_robot_started_again_leaves_its_previous_mission(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.IDLE)
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_2", "IDLE")]
+    assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [("go2_1", "IDLE")]
