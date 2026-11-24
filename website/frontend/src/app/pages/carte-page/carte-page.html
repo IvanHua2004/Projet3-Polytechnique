@@ -85,8 +85,12 @@
                 <polyline class="path-line current" [attr.points]="currentLine" />
               }
             }
-            @if (draftPath(); as draft) {
-              <polyline class="path-line draft" [attr.points]="draft.line" />
+            @for (draft of draftPaths(); track draft.id) {
+              <polyline
+                class="path-line draft"
+                [class.other]="!draft.chosen"
+                [attr.points]="draft.line"
+              />
             }
           </svg>
 
@@ -104,11 +108,16 @@
               >
             }
           }
-          @if (draftPath(); as draft) {
+          @for (draft of draftPaths(); track draft.id) {
             @for (point of draft.points; track $index) {
-              <span class="waypoint draft" [style.left.%]="point.left" [style.top.%]="point.top">{{
-                $index + 1
-              }}</span>
+              <span
+                class="waypoint draft"
+                [class.other]="!draft.chosen"
+                [style.left.%]="point.left"
+                [style.top.%]="point.top"
+                [title]="draft.id + ' : point ' + ($index + 1)"
+                >{{ $index + 1 }}</span
+              >
             }
           }
 

@@ -13,6 +13,9 @@
       >
         <span [class]="'robot-dot status-' + robot.status + '-bg'"></span>
         <span class="robot-name">{{ robot.name }}</span>
+        @if (draftSize(robot.id); as size) {
+          <span class="draft-size">{{ size }} pt{{ size > 1 ? 's' : '' }}</span>
+        }
         <span class="robot-status">{{ statusLabel[robot.status] }}</span>
       </button>
     }
@@ -27,13 +30,18 @@
         </div>
       } @else if (active.status === trajectoryStatus.Blocked) {
         <p class="blocked" role="alert">
-          Obstacle : le point {{ active.waypointIndex + 1 }} est
-          inaccessible. Tracez une nouvelle trajectoire.
+          Obstacle : le point {{ active.waypointIndex + 1 }} est inaccessible. Tracez une nouvelle
+          trajectoire.
         </p>
       }
     }
 
-    @if (!isAvailable(robot)) {
+    @if (missionInProgress()) {
+      <p class="hint">
+        Une mission est en cours : attendez que tous les robots aient terminé pour envoyer une
+        nouvelle trajectoire.
+      </p>
+    } @else if (!isAvailable(robot)) {
       <p class="hint">Le robot doit être « En ligne » pour recevoir une trajectoire.</p>
     } @else {
       <p class="hint">Cliquez sur la carte pour ajouter les points de passage, dans l'ordre.</p>
@@ -68,13 +76,18 @@
     }
 
     <button type="button" class="send" [disabled]="!canSend()" (click)="send()">
-      {{ sending() ? 'Envoi…' : 'Envoyer la trajectoire' }}
+      {{ sending() ? 'Envoi…' : 'Envoyer à ' + robot.name }}
     </button>
+    @if (sendable().length > 1) {
+      <button type="button" class="send" [disabled]="sending()" (click)="sendAll()">
+        Envoyer les {{ sendable().length }} trajectoires
+      </button>
+    }
   } @else {
     <p class="hint">Choisissez le robot à guider, ici ou sur la carte.</p>
   }
 
-  @if (result(); as result) {
+  @for (result of results(); track $index) {
     <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
   }
 </section>

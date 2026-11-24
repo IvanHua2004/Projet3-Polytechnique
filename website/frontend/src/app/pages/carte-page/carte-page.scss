@@ -211,6 +211,11 @@
   background: var(--cyan);
 }
 
+.waypoint.draft.other,
+.path-line.draft.other {
+  opacity: 0.45;
+}
+
 .waypoint.reached {
   opacity: 0.45;
 }
