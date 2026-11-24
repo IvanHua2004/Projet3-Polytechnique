@@ -125,7 +125,10 @@ def test_record_battery_reports_battery_changes(client):
 
 
 def test_send_heartbeat_returns_false_when_ros_not_connected(client):
-    client._ros.is_connected = False
+    class FakeRos:
+        is_connected = False
+
+    client._ros = FakeRos()
     assert client.send_heartbeat("go2_1") is False
     assert client.send_heartbeats() == []
 
