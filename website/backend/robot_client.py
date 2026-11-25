@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 import roslibpy
 
+from constants.geofence import SET_GEOFENCE_TYPE
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
 from constants.obstacle import (
     OBSTACLE_SERVICE_TIMEOUT_SEC,
@@ -49,6 +50,7 @@ class _RobotInterface(NamedTuple):
     identify: roslibpy.Service
     return_home: roslibpy.Service
     follow_trajectory: roslibpy.Service
+    set_geofence: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
     alert: roslibpy.Topic
@@ -202,16 +204,19 @@ class RobotClient:
                     lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
 
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None):
+                on_alert=None, on_online=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
                 position = message["pose"]["position"] if message.get("has_pose") else None
                 on_telemetry(robot_id, message.get("battery_percent"),
                              None if position is None else (position["x"], position["y"]))
+            was_offline = self.state(robot_id) == RobotState.OFFLINE
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)
+            if was_offline and on_online is not None:
+                on_online(robot_id)
             if on_battery is not None:
                 battery = self.record_battery(robot_id, message)
                 if battery is not None:
@@ -250,6 +255,26 @@ class RobotClient:
                            "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
                           SERVICE_TIMEOUT_SEC)
 
+    def set_geofence(self, robot_id, zone, validate_only=False):
+        """zone: {min, max} in the map frame, or None to remove it."""
+        return self._call(self._robot(robot_id).set_geofence,
+                          {"robot_id": robot_id, "vertices": self.zone_vertices(zone),
+                           "validate_only": validate_only},
+                          SERVICE_TIMEOUT_SEC)
+
+    @staticmethod
+    def zone_vertices(zone):
+        """The rectangle's corners, counter-clockwise, as geometry_msgs/Point."""
+        if zone is None:
+            return []
+        low, high = zone["min"], zone["max"]
+        corners = [(low["x"], low["y"]), (high["x"], low["y"]), (high["x"], high["y"]), (low["x"], high["y"])]
+        return [{"x": float(x), "y": float(y), "z": 0.0} for x, y in corners]
+
+    def state(self, robot_id):
+        with self._status_lock:
+            return self._status[robot_id]["state"]
+
     def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
         return self._request(
@@ -274,6 +299,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
             follow_trajectory=roslibpy.Service(
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
+            set_geofence=roslibpy.Service(
+                self._ros, f"/{robot_id}/set_geofence", SET_GEOFENCE_TYPE),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(

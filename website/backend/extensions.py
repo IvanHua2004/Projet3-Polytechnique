@@ -10,6 +10,7 @@ from flask_socketio import SocketIO
 
 from alert_logger import AlertLogger
 from constants.server import ROBOT_IDS, ROSBRIDGE_HOST, ROSBRIDGE_PORT
+from geofence import FleetGeofence
 from mission_logger import MissionLogger
 from robot_client import RobotClient
 
@@ -22,3 +23,5 @@ mission_logger = MissionLogger()
 alert_logger = AlertLogger()
 
 obstacles = {}
+
+geofence = FleetGeofence()

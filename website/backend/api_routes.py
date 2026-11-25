@@ -25,6 +25,7 @@ from constants.mission import (
     MissionKind,
 )
 from constants.mission_status import MissionStatus
+from constants.robot_state import RobotState
 from constants.obstacle import (
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
@@ -34,11 +35,11 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import alert_logger, mission_logger, obstacles, robot_client
+from extensions import alert_logger, geofence, mission_logger, obstacles, robot_client
 from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
-from socket_events import emit_missions_update, emit_obstacles_update
-from schemas import TrajectorySchema, validation_message
+from socket_events import emit_geofence_update, emit_missions_update, emit_obstacles_update, resend_geofence
+from schemas import GeofenceSchema, TrajectorySchema, validation_message
 
 api = Blueprint("api", __name__)
 
@@ -132,9 +133,66 @@ def get_robot_paths(robot_id):
     return _not_implemented()
 
 
-@api.route("/api/robots/<robot_id>/geofence", methods=["POST"])
-def set_robot_geofence(robot_id):
-    return _not_implemented()
+# --- Safety zone (R.F.19) ---
+
+
+@api.route("/api/geofence", methods=["GET"])
+def get_geofence():
+    return jsonify(zone=geofence.zone)
+
+
+@api.route("/api/geofence", methods=["PUT"])
+def set_geofence():
+    """One zone for the whole fleet: set on every robot, or on none if one of them refuses it."""
+    try:
+        zone = GeofenceSchema.model_validate(request.get_json(silent=True)).model_dump()
+    except ValidationError as error:
+        return jsonify(zone=geofence.zone, message=validation_message(error)), BAD_REQUEST_CODE
+
+    with geofence.lock:
+        checks = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, zone, validate_only=True),
+                             robot_client.robot_ids)
+        problem = _geofence_problem(checks)
+        if problem is not None:
+            status_code, message = problem
+            logger.info("Safety zone %s refused: %s", zone, message)
+            return jsonify(zone=geofence.zone, message=message, results=_results(checks)), status_code
+        geofence.store(zone)
+        ready = [robot_id for robot_id, (accepted, _, _) in checks.items() if accepted]
+        answers = {**checks, **_ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, zone), ready)}
+    return _geofence_changed(answers, "Safety zone set")
+
+
+@api.route("/api/geofence", methods=["DELETE"])
+def remove_geofence():
+    with geofence.lock:
+        geofence.store(None)
+        answers = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, None), robot_client.robot_ids)
+    return _geofence_changed(answers, "Safety zone removed")
+
+
+def _geofence_problem(checks):
+    """(status, message) if the fleet cannot take the zone. An OFFLINE robot gets it once back online."""
+    refusals = [f"{robot_id}: {message}" for robot_id, (accepted, message, unavailable) in checks.items()
+                if not accepted and not unavailable]
+    if refusals:
+        return MISSION_REFUSED_CODE, "; ".join(refusals)
+    silent = [f"{robot_id}: {message}" for robot_id, (_, message, unavailable) in checks.items()
+              if unavailable and robot_client.state(robot_id) != RobotState.OFFLINE]
+    if silent or not any(accepted for accepted, _, _ in checks.values()):
+        return ROBOT_UNAVAILABLE_CODE, "; ".join(silent) or "No robot could be reached"
+    return None
+
+
+def _geofence_changed(answers, message):
+    # An online robot that missed the change will not come back online to get it.
+    for robot_id, (accepted, _, _) in answers.items():
+        if not accepted and robot_client.state(robot_id) != RobotState.OFFLINE:
+            resend_geofence(robot_id)
+    emit_geofence_update()
+    results = _results(answers)
+    logger.info("%s (%s): %s", message, geofence.zone, results)
+    return jsonify(zone=geofence.zone, message=message, results=results), OK_CODE
 
 
 # --- Missions ---
@@ -297,9 +355,8 @@ def battery_threshold():
     return _not_implemented()
 
 
-def _send_to_robots(command):
-    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
-
+def _ask_robots(command, robot_ids):
+    """Send command to each robot at once; return {robot_id: (accepted, message, unavailable)}."""
     def send(robot_id):
         try:
             return (*command(robot_id), False)
@@ -308,12 +365,23 @@ def _send_to_robots(command):
         except RobotUnavailable as error:
             return False, str(error), True
 
-    # In parallel: each start can block up to a minute while its robot gets ready.
+    if not robot_ids:
+        return {}
+    # In parallel: a robot that does not answer holds the others up to its timeout.
     with ThreadPoolExecutor(max_workers=len(robot_ids)) as executor:
-        answers = dict(zip(robot_ids, executor.map(send, robot_ids)))
+        return dict(zip(robot_ids, executor.map(send, robot_ids)))
 
-    results = {robot_id: {"accepted": accepted, "message": message}
-               for robot_id, (accepted, message, _) in answers.items()}
+
+def _results(answers):
+    return {robot_id: {"accepted": accepted, "message": message}
+            for robot_id, (accepted, message, _) in answers.items()}
+
+
+def _send_to_robots(command):
+    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+    answers = _ask_robots(command, robot_ids)
+
+    results = _results(answers)
     unavailable = sum(1 for _, _, was_unavailable in answers.values() if was_unavailable)
 
     if any(result["accepted"] for result in results.values()):
