@@ -97,7 +97,7 @@ export class TrajectoryService {
   }
 
   refuse(message: string): void {
-    this.outcome.set({ ok: false, message });
+    this.outcome.set([{ ok: false, message }]);
   }
 
   removeWaypoint(index: number): void {
