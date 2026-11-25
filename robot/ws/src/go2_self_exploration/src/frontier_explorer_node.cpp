@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace go2_self_exploration
 {
@@ -42,6 +44,10 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   drop_announcements_ = this->create_subscription<geometry_msgs::msg::Pose>(
     "/exploration_drops", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onDropAnnounced, this, std::placeholders::_1));
+
+  zone_subscription_ = this->create_subscription<geometry_msgs::msg::PolygonStamped>(
+    "geofence", rclcpp::QoS(1).reliable().transient_local(),
+    std::bind(&FrontierExplorerNode::onZone, this, std::placeholders::_1));
 
   cliff_stops_ = this->create_subscription<go2_msgs::msg::SafetyAlert>(
     "cliff_stop", TOPIC_QUEUE_DEPTH,
@@ -125,6 +131,7 @@ void FrontierExplorerNode::startExploration(
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
+  entry_attempts_ = 0;
   drops_.clear();
   visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
@@ -165,10 +172,12 @@ void FrontierExplorerNode::finishExploration()
 
 void FrontierExplorerNode::handleNoGoal(
   const robot_utils::Point2D & robot_position,
-  const std::vector<robot_utils::Point2D> & banned_positions)
+  const std::vector<robot_utils::Point2D> & banned_positions, bool other_goals_skipped)
 {
-  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_,
-      visited_goals_))
+  // Without other robots' goals, the search again would find nothing again.
+  if (other_goals_skipped &&
+    explorer_.findNextGoal(
+      *latest_map_, robot_position, banned_positions, {}, drops_, visited_goals_, zone_))
   {
     consecutive_empty_goals_ = 0;
     RCLCPP_INFO_THROTTLE(
@@ -216,6 +225,10 @@ void FrontierExplorerNode::explorationLoop()
     return;
   }
 
+  if (sendZoneEntryGoal(robot_position)) {
+    return;
+  }
+
   purgeExpiredBans();
 
   std::vector<robot_utils::Point2D> banned_positions;
@@ -224,16 +237,80 @@ void FrontierExplorerNode::explorationLoop()
     banned_positions.push_back(banned_goal.position);
   }
 
+  const auto other_goals = otherRobotGoals();
   const auto goal = explorer_.findNextGoal(
-    *latest_map_, robot_position, banned_positions, otherRobotGoals(), drops_, visited_goals_);
+    *latest_map_, robot_position, banned_positions, other_goals, drops_, visited_goals_, zone_);
 
   if (!goal) {
-    handleNoGoal(robot_position, banned_positions);
+    handleNoGoal(robot_position, banned_positions, !other_goals.empty());
     return;
   }
 
   consecutive_empty_goals_ = 0;
   sendGoal(*goal);
+}
+
+void FrontierExplorerNode::onZone(const geometry_msgs::msg::PolygonStamped & zone)
+{
+  if (!zone.header.frame_id.empty() && zone.header.frame_id != map_frame_) {
+    RCLCPP_WARN(
+      this->get_logger(), "Ignoring a safety zone in frame %s, not %s.",
+      zone.header.frame_id.c_str(), map_frame_.c_str());
+    return;
+  }
+  std::vector<go2_nav::ZonePoint> vertices;
+  for (const auto & point : zone.polygon.points) {
+    vertices.push_back({point.x, point.y});
+  }
+  std::string why;
+  zone_ = vertices.empty() ? std::nullopt : go2_nav::Geofence::from(vertices, &why);
+  if (!vertices.empty() && !zone_) {
+    RCLCPP_WARN(this->get_logger(), "Ignoring the safety zone: %s", why.c_str());
+  }
+  if (zone_ && goal_active_ && !giving_way_ &&
+    !zone_->contains(
+      {last_goal_position_.x, last_goal_position_.y}, FrontierExplorer::ROBOT_RADIUS))
+  {
+    RCLCPP_INFO(
+      this->get_logger(), "Goal (x=%.2f, y=%.2f) is outside the new safety zone, choosing another.",
+      last_goal_position_.x, last_goal_position_.y);
+    giving_way_ = true;
+    nav_client_->async_cancel_all_goals();
+  }
+}
+
+bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_position)
+{
+  const go2_nav::ZonePoint robot{robot_position.x, robot_position.y};
+  if (!zone_ || zone_->contains(robot, FrontierExplorer::ROBOT_RADIUS)) {
+    entry_attempts_ = 0;
+    return false;
+  }
+  const auto entry = zone_->entry_point(robot, go2_nav::GEOFENCE_ENTRY_DEPTH);
+  if (!entry) {
+    return false;
+  }
+  // However the last one ended (Nav2 may succeed short of a blocked entry), the robot is still out.
+  if (++entry_attempts_ > MAX_CONSECUTIVE_GOAL_FAILURES) {
+    RCLCPP_ERROR(this->get_logger(), "Could not enter the safety zone, giving up.");
+    exploration_active_ = false;
+    exploration_finished_ = true;
+    setStatus(go2_msgs::msg::ExplorationStatus::FAILED);
+    return true;
+  }
+  RCLCPP_INFO(
+    this->get_logger(), "Outside the safety zone (x=%.2f, y=%.2f), entering it first.",
+    robot.x, robot.y);
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header.frame_id = map_frame_;
+  goal.header.stamp = this->get_clock()->now();
+  goal.pose.position.x = entry->x;
+  goal.pose.position.y = entry->y;
+  const double yaw = std::atan2(entry->y - robot.y, entry->x - robot.x);
+  goal.pose.orientation.z = std::sin(yaw / 2.0);
+  goal.pose.orientation.w = std::cos(yaw / 2.0);
+  sendGoal(goal, true);
+  return true;
 }
 
 void FrontierExplorerNode::purgeExpiredBans()
@@ -250,6 +327,9 @@ void FrontierExplorerNode::purgeExpiredBans()
 
 void FrontierExplorerNode::announceGoal()
 {
+  if (goal_is_entry_) {
+    return;  // it claims no frontier
+  }
   ExplorationGoal announcement;
   announcement.robot_id = robot_id_;
   announcement.position.x = last_goal_position_.x;
@@ -284,7 +364,7 @@ std::vector<robot_utils::Point2D> FrontierExplorerNode::otherRobotGoals()
 
 void FrontierExplorerNode::giveWayIfGoalTaken()
 {
-  if (giving_way_) {
+  if (giving_way_ || goal_is_entry_) {
     return;
   }
   for (const auto & [robot_id, goal] : other_robot_goals_) {
@@ -392,8 +472,9 @@ bool FrontierExplorerNode::getRobotPosition(robot_utils::Point2D & robot_positio
   return true;
 }
 
-void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose)
+void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry)
 {
+  goal_is_entry_ = entry;
   NavigateToPose::Goal goal_msg;
   goal_msg.pose = pose;
 
@@ -455,7 +536,9 @@ void FrontierExplorerNode::resultCallback(
       // robots circled such frontiers on a finished map). Nav2 can even
       // report success without moving, when the planner's tolerance ends the
       // path short of a blocked goal.
-      visited_goals_.push_back(last_goal_position_);
+      if (!goal_is_entry_) {
+        visited_goals_.push_back(last_goal_position_);
+      }
       break;
 
     case rclcpp_action::ResultCode::ABORTED:
@@ -463,8 +546,10 @@ void FrontierExplorerNode::resultCallback(
         this->get_logger(),
         "Exploration goal failed (x=%.2f, y=%.2f), banning for %lds.",
         last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
-      banned_goals_.push_back(
-        {last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      if (!goal_is_entry_) {
+        banned_goals_.push_back(
+          {last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      }
       ++consecutive_goal_failures_;
       if (consecutive_goal_failures_ >= MAX_CONSECUTIVE_GOAL_FAILURES) {
         exploration_active_ = false;
