@@ -9,7 +9,21 @@ from typing import NamedTuple
 import roslibpy
 
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
+from constants.obstacle import (
+    OBSTACLE_SERVICE_TIMEOUT_SEC,
+    REMOVE_OBSTACLE_SERVICE,
+    REMOVE_OBSTACLE_TYPE,
+    SPAWN_OBSTACLE_SERVICE,
+    SPAWN_OBSTACLE_TYPE,
+)
 from constants.robot_state import STATE_NAMES, RobotState
+from constants.trajectory import (
+    FOLLOW_TRAJECTORY_TYPE,
+    TRAJECTORY_STATUS_NAMES,
+    TRAJECTORY_STATUS_TYPE,
+    TrajectoryStatus,
+)
+from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
     OFFLINE_TIMEOUT_SEC,
@@ -35,7 +49,10 @@ class _RobotInterface(NamedTuple):
     identify: roslibpy.Service
     return_home: roslibpy.Service
     set_battery_threshold: roslibpy.Service
+    follow_trajectory: roslibpy.Service
     state: roslibpy.Topic
+    trajectory: roslibpy.Topic
+    alert: roslibpy.Topic
 
 
 class RobotClient:
@@ -52,10 +69,14 @@ class RobotClient:
                         for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
+        self._mission_distances = {}
         self._last_emitted_battery = {}
+        self._trajectories = {}
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
+        self._spawn_obstacle = roslibpy.Service(self._ros, SPAWN_OBSTACLE_SERVICE, SPAWN_OBSTACLE_TYPE)
+        self._remove_obstacle = roslibpy.Service(self._ros, REMOVE_OBSTACLE_SERVICE, REMOVE_OBSTACLE_TYPE)
 
     @property
     def robot_ids(self):
@@ -69,6 +90,32 @@ class RobotClient:
         with self._status_lock:
             return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
+    def mission_distance(self, robot_id):
+        with self._status_lock:
+            return self._mission_distances.get(robot_id)
+    def trajectories(self):
+        with self._status_lock:
+            return [trajectory for trajectory in self._trajectories.values()
+                    if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def record_trajectory(self, robot_id, message):
+        """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
+        trajectory = {
+            "id": robot_id,
+            "status": TRAJECTORY_STATUS_NAMES.get(message.get("status"), TrajectoryStatus.IDLE),
+            "waypointIndex": message.get("current_waypoint", 0),
+            "waypointCount": message.get("waypoint_count", 0),
+            "waypoints": [{"x": point["x"], "y": point["y"]} for point in message.get("waypoints") or []],
+            "message": message.get("message", ""),
+        }
+        with self._status_lock:
+            if self._trajectories.get(robot_id) == trajectory:
+                return None
+            self._trajectories[robot_id] = trajectory
+        logger.info("Robot '%s' trajectory: %s at waypoint %s/%s (%s)", robot_id, trajectory["status"],
+                    trajectory["waypointIndex"] + 1, trajectory["waypointCount"], trajectory["message"])
+        return trajectory
+
     def record_state(self, robot_id, message):
         """Store a robot_state message; return its state name, or None if it did not change."""
         state = self._state_name(message)
@@ -80,8 +127,10 @@ class RobotClient:
                 "state": state,
                 "battery": raw_battery,
                 "distanceToHome": message.get("distance_to_home"),
+                "reason": message.get("reason") or "",
             }
             self._last_seen[robot_id] = time.monotonic()
+            self._mission_distances[robot_id] = message.get("mission_distance")
             if message.get("has_pose"):
                 self._positions[robot_id] = {
                     **self._position(message["pose"]),
@@ -142,8 +191,25 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None):
+    def _subscribe_robots(self, on_message, on_trajectory, on_alert):
+        for robot_id, robot in self._robots.items():
+            robot.state.subscribe(
+                lambda message, robot_id=robot_id: on_message(robot_id, message))
+            if on_trajectory is not None:
+                robot.trajectory.subscribe(
+                    lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
+            if on_alert is not None:
+                robot.alert.subscribe(
+                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
+
+    def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
+                on_alert=None):
         def on_message(robot_id, message):
+            # Before the state: the message that ends a mission still counts in it.
+            if on_telemetry is not None:
+                position = message["pose"]["position"] if message.get("has_pose") else None
+                on_telemetry(robot_id, message.get("battery_percent"),
+                             None if position is None else (position["x"], position["y"]))
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)
@@ -152,9 +218,7 @@ class RobotClient:
                 if battery is not None:
                     on_battery(robot_id, battery)
 
-        for robot_id, robot in self._robots.items():
-            robot.state.subscribe(
-                lambda message, robot_id=robot_id: on_message(robot_id, message))
+        self._subscribe_robots(on_message, on_trajectory, on_alert)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -188,6 +252,24 @@ class RobotClient:
             SERVICE_TIMEOUT_SEC,
         )
 
+    def follow_trajectory(self, robot_id, waypoints):
+        return self._call(self._robot(robot_id).follow_trajectory,
+                          {"robot_id": robot_id,
+                           "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
+                          SERVICE_TIMEOUT_SEC)
+
+    def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
+        """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
+        return self._request(
+            self._spawn_obstacle,
+            {"at_position": True, "x": x, "y": y, "shape": shape, "color": color,
+             "size": size, "height": height, "force": force},
+            OBSTACLE_SERVICE_TIMEOUT_SEC)
+
+    def remove_obstacle(self, name=""):
+        response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
+        return response["success"], response["message"]
+
     def _interface(self, robot_id):
         return _RobotInterface(
             start=roslibpy.Service(
@@ -200,9 +282,20 @@ class RobotClient:
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
             set_battery_threshold=roslibpy.Service(
                 self._ros, f"/{robot_id}/set_battery_threshold", "go2_msgs/srv/SetBatteryThreshold"),
+            follow_trajectory=roslibpy.Service(
+                self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
+            trajectory=roslibpy.Topic(
+                self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            alert=roslibpy.Topic(
+                self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
         )
+
+    def _on_trajectory(self, robot_id, message, on_trajectory):
+        trajectory = self.record_trajectory(robot_id, message)
+        if trajectory is not None:
+            on_trajectory(trajectory)
 
     def _robot(self, robot_id):
         if robot_id not in self._robots:
@@ -210,13 +303,16 @@ class RobotClient:
         return self._robots[robot_id]
 
     def _call(self, service, request, timeout):
+        response = self._request(service, request, timeout)
+        return response["success"], response["message"]
+
+    def _request(self, service, request, timeout):
         if not self._ros.is_connected:
             raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
         try:
-            response = service.call(roslibpy.ServiceRequest(request), timeout=timeout)
+            return service.call(roslibpy.ServiceRequest(request), timeout=timeout)
         except Exception as error:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
-        return response["success"], response["message"]
 
     @staticmethod
     def _position(pose):
@@ -225,6 +321,27 @@ class RobotClient:
             2.0 * (orientation["w"] * orientation["z"] + orientation["x"] * orientation["y"]),
             1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
+
+    def alert(self, robot_id, message):
+        """Return the cause, the distance to the hazard in metres, and where it is in the map.
+
+        The position is the robot's own last known one when the message gives none, as a fall's
+        does, or None when there is neither.
+        """
+        cause = CAUSE_NAMES.get(message.get("cause"), SafetyCause.UNKNOWN)
+        distance = round(float(message.get("distance") or 0.0), 2)
+        if message.get("has_position"):
+            position = {"x": round(float(message["x"]), 2), "y": round(float(message["y"]), 2)}
+        else:
+            with self._status_lock:
+                known = self._positions.get(robot_id)
+            position = {"x": round(known["x"], 2), "y": round(known["y"], 2)} if known else None
+        return cause, distance, position
+
+    def reason(self, robot_id):
+        """Why the robot is in its state, as it last said: empty unless it is in ERROR."""
+        with self._status_lock:
+            return self._status.get(robot_id, {}).get("reason", "")
 
     @staticmethod
     def _state_name(message):

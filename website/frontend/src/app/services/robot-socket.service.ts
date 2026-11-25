@@ -3,17 +3,28 @@ import { io } from 'socket.io-client';
 import { SocketEvent } from '@app/constants/const/api.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
+import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
+import { TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
 import { MapDataService } from '@app/services/map-data.service';
+import { MissionHistoryService } from '@app/services/mission-history.service';
+import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
+import { TrajectoryService } from '@app/services/trajectory.service';
+import { SafetyAlertService } from '@app/services/safety-alert.service';
 import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class RobotSocketService {
   private readonly robotData = inject(RobotDataService);
   private readonly mapData = inject(MapDataService);
+  private readonly obstacleData = inject(ObstacleService);
+  private readonly missionHistory = inject(MissionHistoryService);
+  private readonly trajectoryData = inject(TrajectoryService);
+  private readonly safetyAlerts = inject(SafetyAlertService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -22,8 +33,11 @@ export class RobotSocketService {
   constructor() {
     this.socket.on('connect', () => this.isConnected.set(true));
     this.socket.on('disconnect', () => this.isConnected.set(false));
-    // Updates sent while the link was down are lost: fetch the whole fleet again.
-    this.socket.io.on('reconnect', () => this.robotData.reload());
+    // Updates sent while the link was down are lost: fetch the whole fleet again, and the alerts missed.
+    this.socket.io.on('reconnect', () => {
+      this.robotData.reload();
+      this.safetyAlerts.catchUp();
+    });
 
     this.socket.on(SocketEvent.StateUpdate, (update: StateUpdate) => {
       const status = STATUS_FOR_STATE.get(update.state);
@@ -37,5 +51,11 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.BatteryUpdate, (update: BatteryUpdate) => {
       this.robotData.setBattery(update.id, update.battery);
     });
+    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
+    this.socket.on(SocketEvent.MissionsUpdate, () => this.missionHistory.notifyChanged());
+    this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
+      this.trajectoryData.update(trajectory),
+    );
+    this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
   }
 }

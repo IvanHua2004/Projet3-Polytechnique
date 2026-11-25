@@ -47,6 +47,21 @@ Floor arena()
 {
   return Floor(ARENA_SDF);
 }
+
+// The grid is filled shape by shape, so check it marks exactly the cells that
+// testing every shape at every cell would.
+void expect_grid_matches_obstructed(const Floor & floor)
+{
+  for (int ix = 0; ix < floor.nx(); ++ix) {
+    for (int iy = 0; iy < floor.ny(); ++iy) {
+      const auto [x, y] = floor.to_world(ix, iy);
+      ASSERT_EQ(
+        floor.occupied(ix, iy),
+        floor.obstructed(x, y, go2_sim_tools::ROBOT_RADIUS) != nullptr) <<
+        "cell " << ix << ", " << iy;
+    }
+  }
+}
 }  // namespace
 
 class GeneratedWorld : public ::testing::TestWithParam<int> {};
@@ -62,6 +77,12 @@ TEST_P(GeneratedWorld, suggested_points_are_reachable_and_clear)
     EXPECT_TRUE(ok) << reason;
     EXPECT_EQ(floor.obstructed(x, y, go2_sim_tools::WAYPOINT_CLEARANCE), nullptr);
   }
+}
+
+// Generated worlds turn their crates, which the arena does not.
+TEST_P(GeneratedWorld, the_grid_matches_obstructed_everywhere)
+{
+  expect_grid_matches_obstructed(generated(GetParam()));
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, GeneratedWorld, ::testing::Values(3, 42, 1234));
@@ -154,6 +175,43 @@ TEST(Arena, standing_close_to_a_wall_still_floods)
   EXPECT_TRUE(ok) << reason;
 }
 
+TEST(Arena, the_grid_matches_obstructed_everywhere)
+{
+  expect_grid_matches_obstructed(arena());
+}
+
+// The course's world: a floor slab, roofs, terrain meshes and paint, none of
+// which stands in the way on the floor, around a centre far from the origin.
+TEST(Tunnels, only_walls_and_the_gallery_stand_in_the_way)
+{
+  const go2_sim_tools::World world = go2_sim_tools::read_world(TUNNELS_SDF);
+  EXPECT_EQ(world.name, "tunnels_terrain");
+  int walls = 0;
+  for (const Shape & shape : world.shapes) {
+    walls += go2_sim_tools::is_wall(shape);
+    EXPECT_TRUE(
+      go2_sim_tools::is_wall(shape) || shape.name == "upper_gallery" ||
+      shape.name == "upper_turn") << shape.name;
+  }
+  EXPECT_EQ(walls, 166);
+  EXPECT_NEAR(world.center_x, 32.0, 1e-6);
+  EXPECT_NEAR(world.center_y, 8.0, 1e-6);
+}
+
+// go2_1 and go2_2 started at either end of the network in the course's copy.
+TEST(Tunnels, the_course_start_points_are_joined)
+{
+  Floor floor(TUNNELS_SDF);
+  EXPECT_EQ(floor.obstructed(44.0, 0.0, go2_sim_tools::ROBOT_RADIUS), nullptr);
+  EXPECT_EQ(floor.obstructed(-6.4, 14.4, go2_sim_tools::ROBOT_RADIUS), nullptr);
+  const auto [ok, reason] = floor.status(-6.4, 14.4, {44.0, 0.0});
+  EXPECT_TRUE(ok) << reason;
+  // Inside the block of rock the corridors run around.
+  const auto [inside_ok, inside_reason] = floor.status(16.0, 8.0, {44.0, 0.0});
+  EXPECT_FALSE(inside_ok);
+  EXPECT_NE(inside_reason.find("walled off"), std::string::npos) << inside_reason;
+}
+
 // waypoints() and status() both flood; doing it twice is wasted work.
 TEST(Arena, the_same_floor_is_not_reflooded)
 {
@@ -201,6 +259,54 @@ TEST(ReadWorld, link_and_collision_poses_count)
   EXPECT_NEAR(crate.y, 2.0, 1e-9);
   EXPECT_NEAR(crate.yaw, M_PI / 2, 1e-9);
   EXPECT_NEAR(crate.size_x, 0.4, 1e-9);
+}
+
+// Only what stands on the floor up to the robot's height is in its way.
+TEST(ReadWorld, floor_roof_terrain_and_paint_are_left_out)
+{
+  const auto path = scratch("layers.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"layers\">" <<
+    box_model("wall_north", 0.0, 4.15, 10.6, 0.3) <<
+    "<model name=\"slab\"><static>true</static><pose>0 0 -0.1 0 0 0</pose>"
+    "<link name=\"link\"><collision name=\"c\"><geometry><box><size>12 10 0.2</size></box>"
+    "</geometry></collision></link></model>"
+    "<model name=\"roof\"><static>true</static><pose>0 0 4.7 0 0 0</pose>"
+    "<link name=\"link\"><collision name=\"c\"><geometry><box><size>3 3 0.2</size></box>"
+    "</geometry></collision></link></model>"
+    "<model name=\"hill\"><static>true</static><link name=\"link\"><collision name=\"c\">"
+    "<geometry><mesh><uri>model://nowhere/hill.obj</uri></mesh></geometry></collision>"
+    "</link></model>"
+    "<model name=\"paint\"><static>true</static><link name=\"link\"><visual name=\"v\">"
+    "<geometry><box><size>0.3 0.3 0.004</size></box></geometry></visual></link></model>"
+    "</world></sdf>";
+  const go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
+  ASSERT_EQ(world.shapes.size(), 1u);
+  EXPECT_EQ(world.shapes[0].name, "wall_north");
+}
+
+// tunnels.sdf's walls are collisions of one model, each with its own pose.
+TEST(ReadWorld, a_model_of_several_parts_gives_one_shape_a_collision)
+{
+  const auto path = scratch("parts.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"parts\">"
+    "<model name=\"structure\"><static>true</static><pose>1 0 0 0 0 0</pose>"
+    "<link name=\"body\">"
+    "<collision name=\"wall_north\"><pose>0 4 0.75 0 0 0</pose>"
+    "<geometry><box><size>10 0.3 1.5</size></box></geometry></collision>"
+    "<collision name=\"pillar\"><pose>2 1 0.75 0 0 0</pose>"
+    "<geometry><cylinder><radius>0.4</radius><length>1.5</length></cylinder></geometry>"
+    "</collision>"
+    "<collision name=\"slab\"><pose>0 0 -0.1 0 0 0</pose>"
+    "<geometry><box><size>12 10 0.2</size></box></geometry></collision>"
+    "</link></model></world></sdf>";
+  const go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
+  ASSERT_EQ(world.shapes.size(), 2u);
+  EXPECT_EQ(world.shapes[0].name, "wall_north");
+  EXPECT_TRUE(go2_sim_tools::is_wall(world.shapes[0]));
+  EXPECT_NEAR(world.shapes[0].x, 1.0, 1e-9);
+  EXPECT_NEAR(world.shapes[0].y, 4.0, 1e-9);
+  EXPECT_EQ(world.shapes[1].name, "pillar");
+  EXPECT_NEAR(world.shapes[1].x, 3.0, 1e-9);
 }
 
 TEST(ReadWorld, a_shape_it_cannot_rasterise_is_refused)

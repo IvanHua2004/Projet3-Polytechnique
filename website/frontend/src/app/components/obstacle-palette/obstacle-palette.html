@@ -1,0 +1,81 @@
+<section class="palette" aria-label="Obstacle à ajouter">
+  <div class="palette-title">Obstacle à ajouter</div>
+
+  <div class="shape-choice" role="radiogroup" aria-label="Forme">
+    @for (shape of shapes; track shape[0]) {
+      <button
+        type="button"
+        role="radio"
+        [attr.aria-checked]="draft().shape === shape[0]"
+        [class.chosen]="draft().shape === shape[0]"
+        (click)="setShape(shape[0])"
+      >
+        {{ shape[1] }}
+      </button>
+    }
+  </div>
+
+  <label class="field">
+    <span>Couleur</span>
+    <input type="color" [value]="draft().color" (input)="setColor($event)" />
+  </label>
+  <label class="field">
+    <span>{{ draft().shape === 'box' ? 'Côté' : 'Diamètre' }} (m)</span>
+    <input
+      type="number"
+      [min]="sizeRange.min"
+      [max]="sizeRange.max"
+      [step]="sizeRange.step"
+      [value]="draft().size"
+      (change)="setLength('size', $event)"
+    />
+  </label>
+  <label class="field">
+    <span>Hauteur (m)</span>
+    <input
+      type="number"
+      [min]="heightRange.min"
+      [max]="heightRange.max"
+      [step]="heightRange.step"
+      [value]="draft().height"
+      (change)="setLength('height', $event)"
+    />
+  </label>
+  <label class="check">
+    <input type="checkbox" [checked]="draft().force" (change)="setForce($event)" />
+    <span>Ignorer les règles de placement</span>
+  </label>
+
+  <div class="drag-chip" draggable="true" (dragstart)="startDrag($event)">
+    <span
+      class="chip-shape"
+      [class.cylinder]="draft().shape === 'cylinder'"
+      [style.background]="draft().color"
+    ></span>
+    <span>Glisser sur la carte</span>
+  </div>
+
+  @if (placing()) {
+    <p class="result" role="status">Ajout en cours…</p>
+  } @else if (result(); as result) {
+    <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
+  }
+
+  @if (placedObstacles().length) {
+    <div class="palette-subtitle">Obstacles ajoutés</div>
+    <ul class="placed-list">
+      @for (obstacle of placedObstacles(); track obstacle.name) {
+        <li>
+          <span
+            class="chip-shape small"
+            [class.cylinder]="obstacle.shape === 'cylinder'"
+            [style.background]="obstacle.color"
+          ></span>
+          <span class="placed-name">{{ obstacle.name }}</span>
+          <button type="button" class="link" (click)="remove(obstacle.name)">Retirer</button>
+        </li>
+      }
+    </ul>
+    <button type="button" class="remove-all" (click)="removeAll()">Tout retirer</button>
+  }
+</section>

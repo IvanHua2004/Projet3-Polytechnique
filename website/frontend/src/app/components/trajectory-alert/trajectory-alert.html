@@ -1,0 +1,12 @@
+@for (alert of alerts(); track alert.id) {
+  <div class="trajectory-alert" role="alert">
+    <span class="alert-text">
+      <strong>{{ alert.id }} est bloqué :</strong>
+      un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
+      {{ alert.waypointCount }}. Définissez une nouvelle trajectoire.
+    </span>
+    <span class="alert-actions">
+      <button type="button" class="replan" (click)="replan(alert.id)">Nouvelle trajectoire</button>
+    </span>
+  </div>
+}

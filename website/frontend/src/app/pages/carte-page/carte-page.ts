@@ -1,35 +1,98 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { ObstaclePalette } from '@app/components/obstacle-palette/obstacle-palette';
+import { TrajectoryPlanner } from '@app/components/trajectory-planner/trajectory-planner';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { GRID_SPACING_M } from '@app/constants/const/map.const';
+import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
+import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
 import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { TrajectoryStatus, Waypoint } from '@app/constants/interfaces/trajectory.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { MapDataService } from '@app/services/map-data.service';
+import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
-import { gridLines, isInsideMap, toMapPercent } from '@app/utils/map-geometry';
+import { TrajectoryService } from '@app/services/trajectory.service';
+import {
+  MapPoint,
+  fromMapPercent,
+  gridLines,
+  isInsideMap,
+  lengthOnMap,
+  toMapPercent,
+} from '@app/utils/map-geometry';
 
 @Component({
   selector: 'app-carte-page',
-  imports: [DashboardHeader, PageShell],
+  imports: [DashboardHeader, ObstaclePalette, PageShell, TrajectoryPlanner],
   templateUrl: './carte-page.html',
   styleUrl: './carte-page.scss',
 })
 export class CartePage {
   private readonly robotData = inject(RobotDataService);
   private readonly robotSocket = inject(RobotSocketService);
+  private readonly obstacleData = inject(ObstacleService);
+  private readonly trajectoryData = inject(TrajectoryService);
 
   protected readonly map = inject(MapDataService).current;
   protected readonly robots = this.robotData.all;
   protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
   protected readonly isSelectable = this.robotData.isSelectable.bind(this.robotData);
   protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
-  protected readonly obstacles = computed(() => this.robots().flatMap((robot) => robot.obstacles));
-  // Only the statuses a robot can report, in the order the robot list shows them.
+  private readonly reportable = new Set(STATUS_FOR_STATE.values());
   protected readonly legendEntries = (
     Object.entries(ROBOT_STATUS_LABEL) as [RobotStatus, string][]
-  ).filter(([status]) => [...STATUS_FOR_STATE.values()].includes(status));
+  ).filter(([status]) => this.reportable.has(status));
   protected readonly gridSpacingM = GRID_SPACING_M;
+
+  protected readonly editing = signal(false);
+  protected readonly placedObstacles = this.obstacleData.all;
+  protected readonly planning = this.trajectoryData.planning;
+  protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
+
+  protected readonly canPlaceWaypoints = computed(() => {
+    const robotId = this.plannedRobotId();
+    return (
+      this.planning() &&
+      this.trajectoryData.canReceive(this.robots().find((robot) => robot.id === robotId))
+    );
+  });
+
+  protected readonly draftPath = computed(() => {
+    const map = this.map();
+    const robotId = this.plannedRobotId();
+    if (!map || !this.planning() || robotId === null) {
+      return null;
+    }
+    const robot = this.robots().find((candidate) => candidate.id === robotId);
+    const points = this.trajectoryData.draft().map((point) => toMapPercent(map, point.x, point.y));
+    return { line: this.polyline(robot?.position ?? null, map, points), points };
+  });
+
+  protected readonly activePaths = computed(() => {
+    const map = this.map();
+    if (!map) {
+      return [];
+    }
+    return this.trajectoryData.shownOnMap().map((trajectory) => {
+      const robot = this.robots().find((candidate) => candidate.id === trajectory.id);
+      const blocked = trajectory.status === TrajectoryStatus.Blocked;
+      const points = trajectory.waypoints.map((point) => toMapPercent(map, point.x, point.y));
+      const position = robot?.position ?? null;
+      const remaining = points.slice(trajectory.waypointIndex);
+      return {
+        id: trajectory.id,
+        blocked,
+        current: trajectory.waypointIndex,
+        line: this.polyline(blocked ? position : null, map, blocked ? points : remaining),
+        currentLine:
+          blocked || !position ? null : this.polyline(position, map, remaining.slice(0, 1)),
+        points,
+      };
+    });
+  });
 
   protected readonly grid = computed(() => {
     const map = this.map();
@@ -43,8 +106,107 @@ export class CartePage {
     }
     return this.robots()
       .flatMap((robot) =>
-        robot.position ? [{ robot, point: toMapPercent(map, robot.position.x, robot.position.y) }] : [],
+        robot.position
+          ? [{ robot, point: toMapPercent(map, robot.position.x, robot.position.y) }]
+          : [],
       )
       .filter((marker) => isInsideMap(marker.point));
   });
+
+  protected readonly obstacleMarkers = computed(() => {
+    const map = this.map();
+    if (!map) {
+      return [];
+    }
+    return this.placedObstacles()
+      .map((obstacle) => ({
+        obstacle,
+        point: toMapPercent(map, obstacle.x, obstacle.y),
+        extent: lengthOnMap(map, obstacle.size),
+      }))
+      .filter((marker) => isInsideMap(marker.point));
+  });
+
+  protected toggleEditing(): void {
+    this.editing.update((editing) => !editing);
+    this.obstacleData.clearResult();
+    if (this.editing()) {
+      this.trajectoryData.setPlanning(false);
+    }
+  }
+
+  protected togglePlanning(): void {
+    if (this.planning()) {
+      this.trajectoryData.quitPlanning();
+    } else {
+      this.trajectoryData.setPlanning(true);
+      this.editing.set(false);
+    }
+  }
+
+  protected clickRobot(robot: RobotStat): void {
+    if (this.planning()) {
+      this.trajectoryData.selectRobot(robot.id);
+    } else {
+      this.toggleSelect(robot);
+    }
+  }
+
+  protected isHighlighted(robot: RobotStat): boolean {
+    return this.planning() ? this.plannedRobotId() === robot.id : this.isSelected(robot.id);
+  }
+
+  protected allowDrop(event: DragEvent): void {
+    if (this.editing() && event.dataTransfer?.types.includes(OBSTACLE_DRAG_TYPE)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  }
+
+  protected dropObstacle(event: DragEvent, frame: HTMLElement): void {
+    if (this.editing() && event.dataTransfer?.types.includes(OBSTACLE_DRAG_TYPE)) {
+      event.preventDefault();
+      this.placeAt(event, frame);
+    }
+  }
+
+  protected clickMap(event: MouseEvent, frame: HTMLElement): void {
+    const target = event.target as HTMLElement;
+    if (target.closest('.robot-marker, .placed-obstacle')) {
+      return;
+    }
+    if (this.editing()) {
+      this.placeAt(event, frame);
+    } else if (this.canPlaceWaypoints()) {
+      const point = this.worldPointAt(event, frame);
+      if (point) {
+        this.trajectoryData.addWaypoint(point);
+      }
+    }
+  }
+
+  private placeAt(event: MouseEvent, frame: HTMLElement): void {
+    const point = this.worldPointAt(event, frame);
+    if (point) {
+      this.obstacleData.place(point.x, point.y);
+    }
+  }
+
+  private worldPointAt(event: MouseEvent, frame: HTMLElement): Waypoint | null {
+    const map = this.map();
+    if (!map) {
+      return null;
+    }
+    const rect = frame.getBoundingClientRect();
+    const point = {
+      left: ((event.clientX - rect.left) / rect.width) * FULL_PERCENT,
+      top: ((event.clientY - rect.top) / rect.height) * FULL_PERCENT,
+    };
+    return isInsideMap(point) ? fromMapPercent(map, point) : null;
+  }
+
+  private polyline(start: Waypoint | null, map: MapUpdate, points: MapPoint[]): string {
+    const all = start ? [toMapPercent(map, start.x, start.y), ...points] : points;
+    return all.map((point) => `${point.left},${point.top}`).join(' ');
+  }
 }

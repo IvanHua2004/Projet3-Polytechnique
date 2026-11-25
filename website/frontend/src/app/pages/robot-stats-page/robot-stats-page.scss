@@ -1,15 +1,24 @@
 :host {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.75rem;
-  margin-bottom: 2rem;
-  font-size: 0.95rem;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.82rem;
+}
+
+.summary-item {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  white-space: nowrap;
 }
 
 .summary-item strong {
@@ -109,21 +118,22 @@
 
 .robots {
   flex: 1;
+  min-height: 0;
   --gap: clamp(1rem, 2.5vw, 1.75rem);
   display: grid;
-  // Three cards a row at most, each a third wide however many robots there are; fewer on a narrow screen.
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
-  align-content: start;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
+  grid-auto-rows: minmax(min-content, 1fr);
+  align-content: stretch;
+  align-items: stretch;
   gap: var(--gap);
 }
 
 .robot-card {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
-  padding: clamp(1.25rem, 3vw, 2rem);
-  font-size: 1.1rem;
+  gap: 0.7rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  font-size: 1.05rem;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -158,6 +168,8 @@
 }
 
 .robot-name {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5em;
@@ -213,19 +225,31 @@
 .status-online .dot { background: var(--green); }
 .status-starting .dot { background: var(--violet); }
 .status-mission .dot { background: var(--blue); }
-.status-returning .dot { background: rgb(136, 0, 255); }
+.status-returning .dot { background: var(--blue); }
 .status-maintenance .dot { background: var(--amber); }
 .status-offline .dot { background: var(--red); }
 .status-identifying .dot { background: var(--pink); }
 .status-error .dot { background: var(--orange); }
 
 .robot-status {
-  margin: 0;
-  font-size: 0.92rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .battery {
   margin-top: 0.2rem;
+}
+
+.battery-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
 }
 
 .battery-label {
@@ -246,7 +270,7 @@
 .status-online .battery-value { color: var(--green); }
 .status-starting .battery-value { color: var(--violet); }
 .status-mission .battery-value { color: var(--blue); }
-.status-returning .battery-value { color: rgb(136, 0, 255); }
+.status-returning .battery-value { color: var(--blue); }
 .status-maintenance .battery-value { color: var(--amber); }
 
 .battery-bar {
@@ -277,16 +301,39 @@
 .status-online .battery-fill { background: var(--green); }
 .status-starting .battery-fill { background: var(--violet); }
 .status-mission .battery-fill { background: var(--blue); }
-.status-returning .battery-fill { background: rgb(136, 0, 255); }
+.status-returning .battery-fill { background: var(--blue); }
 .status-maintenance .battery-fill { background: var(--amber); }
 .status-offline .battery-fill { background: var(--text-muted); }
 .status-identifying .battery-fill { background: var(--pink); }
 .status-error .battery-fill { background: var(--text-muted); }
 
-.mission-line {
-  margin: 0.4rem 0 0;
-  font-size: 0.88rem;
+.robot-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.25rem;
+  margin: 0.2rem 0 0;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+
+.fact dt {
+  margin-bottom: 0.2rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.fact dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.fact .unknown {
+  color: var(--text-muted);
+  opacity: 0.6;
 }
 
 .mission-action {
@@ -296,8 +343,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
-  margin-top: 1.75rem;
-  padding: 1.1rem clamp(1rem, 3vw, 1.5rem);
+  margin-top: 1.25rem;
+  padding: 0.9rem clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -393,13 +440,14 @@
 .card-buttons {
   display: flex;
   gap: 0.75rem;
-  margin-top: 1em;
+  margin-top: auto;
+  padding-top: 0.4em;
 }
 
 .identify-button,
 .rth-button {
   flex: 1;
-  height: 3em;
+  height: 2.6em;
   align-self: center;
   font: inherit;
   font-size: 0.95rem;
@@ -481,5 +529,22 @@
   .rth-mission-btn {
     flex: 1 1 auto;
     min-height: 2.75rem;
+  }
+}
+
+@media (max-height: 50rem) {
+  .summary {
+    margin-bottom: 0.9rem;
+  }
+
+  .robot-card {
+    gap: 0.5rem;
+    padding: 0.9rem 1.1rem;
+    font-size: 0.98rem;
+  }
+
+  .mission-action {
+    margin-top: 0.9rem;
+    padding: 0.7rem 1.1rem;
   }
 }

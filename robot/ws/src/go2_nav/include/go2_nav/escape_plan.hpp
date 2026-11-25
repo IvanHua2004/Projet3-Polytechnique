@@ -1,9 +1,6 @@
 // Copyright 2026 INF3995-102
-//
-// Which ways the escape recovery may drive a robot whose centre has ended up
-// too close to an obstacle, read from the costmaps.
-//
-// Metres, radians and seconds.
+// Which ways the escape recovery may drive a robot whose centre has ended up too close to an
+// obstacle, read from the costmaps.
 #pragma once
 
 #include <memory>
@@ -51,10 +48,8 @@ double clearance(const nav2_costmap_2d::Costmap2D & costmap, double x, double y,
 
 double clearance(const std::vector<View> & views, double reach);
 
-// No lethal or unknown cell on the outline of the body padded by floor, checked
-// with Nav2's FootprintCollisionChecker in every view. A body already that near
-// an obstacle keeps its bare outline clear instead; one already touching an
-// obstacle is not checked.
+// No lethal or unknown cell on the outline of the body padded by floor, checked with Nav2's
+// FootprintCollisionChecker in every view.
 class BodyCheck
 {
 public:

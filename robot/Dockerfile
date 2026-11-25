@@ -57,6 +57,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-ros2-controllers \
       ros-jazzy-xacro \
       ros-jazzy-robot-localization \
+      ros-jazzy-rko-lio \
       ros-jazzy-realsense2-description \
       ros-jazzy-rviz2 \
       ros-jazzy-teleop-twist-keyboard \

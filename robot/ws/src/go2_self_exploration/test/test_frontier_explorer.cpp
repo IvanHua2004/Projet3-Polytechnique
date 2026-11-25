@@ -288,3 +288,52 @@ TEST(FrontierExplorerTest, NoReachabilityForARobotOffTheMap)
   EXPECT_TRUE(explorer.reachableCells(createTestMap(), Point2D{.x = 1.0, .y = 1.0}).empty());
   EXPECT_FALSE(explorer.reachableCells(splitRoom(true), Point2D{.x = 0.5, .y = 0.5}).empty());
 }
+
+// The floor below a ledge, seen from above: past the edge, within reach.
+TEST(FrontierExplorerTest, APositionPastADropIsRecognised)
+{
+  using go2_self_exploration::FrontierExplorer;
+  // Stopped facing +x at an edge at x = 68.8.
+  const std::vector<FrontierExplorer::Drop> drops{{{68.8, 0.0}, {1.0, 0.0}}};
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({72.5, -1.3}, drops));
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({69.0, 0.9}, drops));
+  // On the robot's side of the edge, and far beyond it.
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({66.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({80.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({72.5, -1.3}, {}));
+}
+
+// Standing there did not clear it; standing there again will not.
+TEST(FrontierExplorerTest, SkipsAFrontierWhoseGoalWasAlreadyReached)
+{
+  FrontierExplorer explorer;
+  const auto map = splitRoom(false);
+  const Point2D robot_position{.x = 0.5, .y = 0.5};
+  const auto first = explorer.findNextGoal(map, robot_position);
+  ASSERT_TRUE(first.has_value());
+  const Point2D reached{.x = first->pose.position.x, .y = first->pose.position.y};
+  const auto second = explorer.findNextGoal(map, robot_position, {}, {}, {}, {reached});
+  if (second.has_value()) {
+    EXPECT_GT(
+      std::hypot(second->pose.position.x - reached.x, second->pose.position.y - reached.y),
+      FrontierExplorer::VISITED_GOAL_RADIUS);
+  }
+}
+
+// Lidar rays slip through a wall and leave free cells against the unknown
+// behind it, a few centimetres from where the robot can stand.
+TEST(FrontierExplorerTest, SkipsAFrontierSeenThroughAWall)
+{
+  FrontierExplorer explorer;
+  auto map = splitRoom(true);
+  for (int row = 1; row < ROOM_HEIGHT - 1; ++row) {
+    for (int column = 1; column < ROOM_WIDTH - 1; ++column) {
+      if (column < 30) {
+        map.data[row * ROOM_WIDTH + column] = 0;
+      } else if (column >= 33) {
+        map.data[row * ROOM_WIDTH + column] = -1;
+      }
+    }
+  }
+  EXPECT_FALSE(explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5}).has_value());
+}

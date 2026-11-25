@@ -107,12 +107,12 @@ StateEstimation::StateEstimation():
 
     std::chrono::milliseconds period(static_cast<int>(1000/50));
 
-    odom_data_timer_ = this->create_wall_timer(
-         std::chrono::duration_cast<std::chrono::milliseconds>(period),
+    odom_data_timer_ = rclcpp::create_timer(
+         this, this->get_clock(), period,
          std::bind(&StateEstimation::publishFootprintToOdom_, this));
 
-    base_pose_timer_ = this->create_wall_timer(
-         std::chrono::duration_cast<std::chrono::milliseconds>(period),
+    base_pose_timer_ = rclcpp::create_timer(
+         this, this->get_clock(), period,
          std::bind(&StateEstimation::publishBaseToFootprint_, this));
 }
 
