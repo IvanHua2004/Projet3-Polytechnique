@@ -19,7 +19,7 @@ def _make_image(width, height, fill=(140, 145, 150), rects=()):
         for y in range(max(0, y0), min(height, y1)):
             for x in range(max(0, x0), min(width, x1)):
                 idx = (y * width + x) * 3
-                buf[idx : idx + 3] = bytes(color)
+                buf[idx:idx + 3] = bytes(color)
     return bytes(buf)
 
 
