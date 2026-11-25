@@ -1,10 +1,26 @@
 :host {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   // Chart chrome: one step off the surface, so the data stays the only loud thing.
   --grid: #16283a;
   --axis: #2b4257;
+}
+
+.analysis-panel {
+  flex: 1;
+  min-height: 0;
+  padding: clamp(0.9rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.analysis-panel > :last-child {
+  margin-bottom: 0;
 }
 
 .notice {
@@ -27,7 +43,7 @@
 .card {
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--bg);
 }
 
 .tile {
@@ -129,7 +145,7 @@
 
 .end-dot {
   // A ring in the surface colour keeps the dot legible where lines cross it.
-  stroke: var(--surface);
+  stroke: var(--bg);
   stroke-width: 2;
 }
 

@@ -2,170 +2,172 @@
 
 <app-page-shell title="Analyses comparatives">
   @if (analysis.hasValue()) {
-    @if (missions().length < minMissions) {
-      <p class="notice" role="status">
-        La comparaison demande au moins {{ minMissions }} missions terminées&nbsp;: {{ missions().length }}
-        enregistrée{{ missions().length > 1 ? 's' : '' }} pour le moment.
-      </p>
-    }
-
-    <dl class="tiles">
-      @for (tile of tiles(); track tile.label) {
-        <div class="tile">
-          <dt>{{ tile.label }}</dt>
-          <dd>{{ tile.value }}</dd>
-        </div>
+    <div class="analysis-panel">
+      @if (missions().length < minMissions) {
+        <p class="notice" role="status">
+          La comparaison demande au moins {{ minMissions }} missions terminées&nbsp;: {{ missions().length }}
+          enregistrée{{ missions().length > 1 ? 's' : '' }} pour le moment.
+        </p>
       }
-    </dl>
 
-    <div class="charts">
-      <section class="card" aria-labelledby="rate-title">
-        <h2 id="rate-title">Vitesse d'exploration par mission</h2>
-        <p class="card-subtitle">
-          Surface cartographiée à la fin de la mission, divisée par sa durée (m²/min). Plus la colonne est haute, plus
-          la flotte a couvert de terrain par minute.
-        </p>
-        @if (rateChart().bars.length > 0) {
-          <div class="chart">
-            <svg [attr.viewBox]="viewBox" role="group" aria-labelledby="rate-title">
-              @for (tick of rateChart().ticks; track tick.value) {
-                <line class="grid" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
-                <text class="tick" text-anchor="end" [attr.x]="plot.left - 8" [attr.y]="tick.y" dy="0.32em">{{ tick.value }}</text>
-              }
-              <line class="axis" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="plot.bottom" [attr.y2]="plot.bottom" />
-              @for (bar of rateChart().bars; track bar.mission.id) {
-                <g
-                  class="bar"
-                  tabindex="0"
-                  role="img"
-                  [attr.aria-label]="bar.label"
-                  (pointerenter)="showRate(bar)"
-                  (pointerleave)="rateTooltip.set(undefined)"
-                  (focus)="showRate(bar)"
-                  (blur)="rateTooltip.set(undefined)"
-                >
-                  <!-- The whole band answers the pointer, not only the thin column. -->
-                  <rect class="hit" [attr.x]="bar.bandX" [attr.y]="plot.top" [attr.width]="bar.band" [attr.height]="plot.height" />
-                  <path class="column" [attr.d]="bar.path" />
-                  <text class="tick" text-anchor="middle" [attr.x]="bar.centerX" [attr.y]="plot.bottom + 18">#{{ bar.mission.id }}</text>
-                </g>
-              }
-              <text class="axis-title" text-anchor="middle" [attr.x]="plot.centerX" [attr.y]="plot.chartHeight - 6">Mission</text>
-            </svg>
-            @if (rateTooltip(); as tooltip) {
-              <div class="tooltip" [class.flipped]="flipped(tooltip)" [style]="tooltipStyle(tooltip)">
-                <p class="tooltip-title">{{ tooltip.title }}</p>
-                @for (row of tooltip.rows; track row.label) {
-                  <p class="tooltip-row"><strong>{{ row.value }}</strong> {{ row.label }}</p>
-                }
-              </div>
-            }
+      <dl class="tiles">
+        @for (tile of tiles(); track tile.label) {
+          <div class="tile">
+            <dt>{{ tile.label }}</dt>
+            <dd>{{ tile.value }}</dd>
           </div>
-        } @else {
-          <p class="message">Aucune mission terminée avec une carte enregistrée.</p>
         }
-      </section>
+      </dl>
 
-      <section class="card" aria-labelledby="battery-title">
-        <h2 id="battery-title">Batterie selon la distance parcourue</h2>
-        <p class="card-subtitle">
-          Batterie moyenne des robots (%) en fonction de la distance qu'ils ont parcourue ensemble (m). Une courbe qui
-          descend moins vite est une mission plus économe.
-        </p>
-        @if (batteryChart().series.length > 0) {
-          <ul class="legend">
-            @for (series of batteryChart().series; track series.mission.id) {
-              <li><span class="legend-key" [style.background]="series.color"></span>Mission {{ series.mission.id }}</li>
-            }
-          </ul>
-          <div class="chart">
-            <svg
-              [attr.viewBox]="viewBox"
-              role="img"
-              aria-labelledby="battery-title"
-              (pointermove)="showBattery($event)"
-              (pointerleave)="batteryTooltip.set(undefined)"
-            >
-              @for (tick of batteryChart().yTicks; track tick.value) {
-                <line class="grid" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
-                <text class="tick" text-anchor="end" [attr.x]="plot.left - 8" [attr.y]="tick.y" dy="0.32em">{{ tick.value }}</text>
-              }
-              @for (tick of batteryChart().xTicks; track tick.value) {
-                <text class="tick" text-anchor="middle" [attr.x]="tick.x" [attr.y]="plot.bottom + 18">{{ tick.value }}</text>
-              }
-              <line class="axis" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="plot.bottom" [attr.y2]="plot.bottom" />
-              @if (batteryTooltip(); as tooltip) {
-                <line class="crosshair" [attr.x1]="tooltip.x" [attr.x2]="tooltip.x" [attr.y1]="plot.top" [attr.y2]="plot.bottom" />
-              }
-              @for (series of batteryChart().series; track series.mission.id) {
-                <polyline class="line" [attr.points]="series.line" [attr.stroke]="series.color" />
-                <circle class="end-dot" r="4" [attr.cx]="series.endX" [attr.cy]="series.endY" [attr.fill]="series.color" />
-              }
-              <text class="axis-title" text-anchor="middle" [attr.x]="plot.centerX" [attr.y]="plot.chartHeight - 6">
-                Distance parcourue (m)
-              </text>
-            </svg>
-            @if (batteryTooltip(); as tooltip) {
-              <div class="tooltip" [class.flipped]="flipped(tooltip)" [style]="tooltipStyle(tooltip)">
-                <p class="tooltip-title">{{ tooltip.title }}</p>
-                @for (row of tooltip.rows; track row.label) {
-                  <p class="tooltip-row">
-                    <span class="tooltip-key" [style.background]="row.color"></span><strong>{{ row.value }}</strong> {{ row.label }}
-                  </p>
-                } @empty {
-                  <p class="tooltip-row">Aucune mission n'est allée aussi loin.</p>
-                }
-              </div>
-            }
-          </div>
-        } @else {
-          <p class="message">
-            Aucune mission terminée n'a encore de relevés de batterie et de distance&nbsp;: ils sont enregistrés pour les
-            missions lancées à partir de maintenant.
+      <div class="charts">
+        <section class="card" aria-labelledby="rate-title">
+          <h2 id="rate-title">Vitesse d'exploration par mission</h2>
+          <p class="card-subtitle">
+            Surface cartographiée à la fin de la mission, divisée par sa durée (m²/min). Plus la colonne est haute, plus
+            la flotte a couvert de terrain par minute.
           </p>
-        }
+          @if (rateChart().bars.length > 0) {
+            <div class="chart">
+              <svg [attr.viewBox]="viewBox" role="group" aria-labelledby="rate-title">
+                @for (tick of rateChart().ticks; track tick.value) {
+                  <line class="grid" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
+                  <text class="tick" text-anchor="end" [attr.x]="plot.left - 8" [attr.y]="tick.y" dy="0.32em">{{ tick.value }}</text>
+                }
+                <line class="axis" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="plot.bottom" [attr.y2]="plot.bottom" />
+                @for (bar of rateChart().bars; track bar.mission.id) {
+                  <g
+                    class="bar"
+                    tabindex="0"
+                    role="img"
+                    [attr.aria-label]="bar.label"
+                    (pointerenter)="showRate(bar)"
+                    (pointerleave)="rateTooltip.set(undefined)"
+                    (focus)="showRate(bar)"
+                    (blur)="rateTooltip.set(undefined)"
+                  >
+                    <!-- The whole band answers the pointer, not only the thin column. -->
+                    <rect class="hit" [attr.x]="bar.bandX" [attr.y]="plot.top" [attr.width]="bar.band" [attr.height]="plot.height" />
+                    <path class="column" [attr.d]="bar.path" />
+                    <text class="tick" text-anchor="middle" [attr.x]="bar.centerX" [attr.y]="plot.bottom + 18">#{{ bar.mission.id }}</text>
+                  </g>
+                }
+                <text class="axis-title" text-anchor="middle" [attr.x]="plot.centerX" [attr.y]="plot.chartHeight - 6">Mission</text>
+              </svg>
+              @if (rateTooltip(); as tooltip) {
+                <div class="tooltip" [class.flipped]="flipped(tooltip)" [style]="tooltipStyle(tooltip)">
+                  <p class="tooltip-title">{{ tooltip.title }}</p>
+                  @for (row of tooltip.rows; track row.label) {
+                    <p class="tooltip-row"><strong>{{ row.value }}</strong> {{ row.label }}</p>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="message">Aucune mission terminée avec une carte enregistrée.</p>
+          }
+        </section>
+
+        <section class="card" aria-labelledby="battery-title">
+          <h2 id="battery-title">Batterie selon la distance parcourue</h2>
+          <p class="card-subtitle">
+            Batterie moyenne des robots (%) en fonction de la distance qu'ils ont parcourue ensemble (m). Une courbe qui
+            descend moins vite est une mission plus économe.
+          </p>
+          @if (batteryChart().series.length > 0) {
+            <ul class="legend">
+              @for (series of batteryChart().series; track series.mission.id) {
+                <li><span class="legend-key" [style.background]="series.color"></span>Mission {{ series.mission.id }}</li>
+              }
+            </ul>
+            <div class="chart">
+              <svg
+                [attr.viewBox]="viewBox"
+                role="img"
+                aria-labelledby="battery-title"
+                (pointermove)="showBattery($event)"
+                (pointerleave)="batteryTooltip.set(undefined)"
+              >
+                @for (tick of batteryChart().yTicks; track tick.value) {
+                  <line class="grid" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
+                  <text class="tick" text-anchor="end" [attr.x]="plot.left - 8" [attr.y]="tick.y" dy="0.32em">{{ tick.value }}</text>
+                }
+                @for (tick of batteryChart().xTicks; track tick.value) {
+                  <text class="tick" text-anchor="middle" [attr.x]="tick.x" [attr.y]="plot.bottom + 18">{{ tick.value }}</text>
+                }
+                <line class="axis" [attr.x1]="plot.left" [attr.x2]="plot.right" [attr.y1]="plot.bottom" [attr.y2]="plot.bottom" />
+                @if (batteryTooltip(); as tooltip) {
+                  <line class="crosshair" [attr.x1]="tooltip.x" [attr.x2]="tooltip.x" [attr.y1]="plot.top" [attr.y2]="plot.bottom" />
+                }
+                @for (series of batteryChart().series; track series.mission.id) {
+                  <polyline class="line" [attr.points]="series.line" [attr.stroke]="series.color" />
+                  <circle class="end-dot" r="4" [attr.cx]="series.endX" [attr.cy]="series.endY" [attr.fill]="series.color" />
+                }
+                <text class="axis-title" text-anchor="middle" [attr.x]="plot.centerX" [attr.y]="plot.chartHeight - 6">
+                  Distance parcourue (m)
+                </text>
+              </svg>
+              @if (batteryTooltip(); as tooltip) {
+                <div class="tooltip" [class.flipped]="flipped(tooltip)" [style]="tooltipStyle(tooltip)">
+                  <p class="tooltip-title">{{ tooltip.title }}</p>
+                  @for (row of tooltip.rows; track row.label) {
+                    <p class="tooltip-row">
+                      <span class="tooltip-key" [style.background]="row.color"></span><strong>{{ row.value }}</strong> {{ row.label }}
+                    </p>
+                  } @empty {
+                    <p class="tooltip-row">Aucune mission n'est allée aussi loin.</p>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="message">
+              Aucune mission terminée n'a encore de relevés de batterie et de distance&nbsp;: ils sont enregistrés pour les
+              missions lancées à partir de maintenant.
+            </p>
+          }
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="table-title">
+        <h2 id="table-title">Missions comparées</h2>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Mission</th>
+                <th scope="col">Début</th>
+                <th scope="col">Robots</th>
+                <th scope="col" class="number">Durée</th>
+                <th scope="col" class="number">Surface</th>
+                <th scope="col" class="number">Vitesse</th>
+                <th scope="col" class="number">Distance</th>
+                <th scope="col" class="number">Batterie utilisée</th>
+                <th scope="col" class="number">Autonomie</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (mission of missions(); track mission.id) {
+                <tr>
+                  <th scope="row">#{{ mission.id }}</th>
+                  <td>{{ mission.startedAt | date: dateFormat }}</td>
+                  <td>{{ mission.robots.length }}</td>
+                  <td class="number">{{ duration(mission.durationSec) }}</td>
+                  <td class="number">{{ amount(mission.exploredAreaM2, 'm²') }}</td>
+                  <td class="number">{{ amount(explorationRate(mission), 'm²/min') }}</td>
+                  <td class="number">{{ amount(mission.distanceM, 'm') }}</td>
+                  <td class="number">{{ amount(mission.batteryUsed, '%') }}</td>
+                  <td class="number">{{ amount(range(mission), 'm/%') }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="9" class="message">Aucune mission terminée pour le moment.</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
-
-    <section class="card" aria-labelledby="table-title">
-      <h2 id="table-title">Missions comparées</h2>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Mission</th>
-              <th scope="col">Début</th>
-              <th scope="col">Robots</th>
-              <th scope="col" class="number">Durée</th>
-              <th scope="col" class="number">Surface</th>
-              <th scope="col" class="number">Vitesse</th>
-              <th scope="col" class="number">Distance</th>
-              <th scope="col" class="number">Batterie utilisée</th>
-              <th scope="col" class="number">Autonomie</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (mission of missions(); track mission.id) {
-              <tr>
-                <th scope="row">#{{ mission.id }}</th>
-                <td>{{ mission.startedAt | date: dateFormat }}</td>
-                <td>{{ mission.robots.length }}</td>
-                <td class="number">{{ duration(mission.durationSec) }}</td>
-                <td class="number">{{ amount(mission.exploredAreaM2, 'm²') }}</td>
-                <td class="number">{{ amount(explorationRate(mission), 'm²/min') }}</td>
-                <td class="number">{{ amount(mission.distanceM, 'm') }}</td>
-                <td class="number">{{ amount(mission.batteryUsed, '%') }}</td>
-                <td class="number">{{ amount(range(mission), 'm/%') }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="9" class="message">Aucune mission terminée pour le moment.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </section>
   } @else if (analysis.error()) {
     <p class="message message-error">{{ unreachableMessage }}</p>
   } @else {
