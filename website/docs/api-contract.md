@@ -157,7 +157,8 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
 ### Safety alerts
 
 A robot stops itself short of a drop, whatever is driving it (`cliff_guard`, in
-`go2_nav`), and says so once as the stop begins. The backend dates the alert,
+`go2_nav`), or falls over and goes to `ERROR` (`go2_state_manager`), and says so
+once as the stop begins. The backend dates the alert,
 keeps it in `data/alerts.json`, mission or not, and adds it to the running
 mission's events as `ALERT_<cause>`.
 
@@ -167,10 +168,14 @@ mission's events as `ALERT_<cause>`.
 
 ```jsonc
 // An alert. cause: "CLIFF" (the ground ends in a drop in the robot's way),
-// "SENSOR_SILENT" (the depth camera that watches for drops went quiet) or
-// "UNKNOWN". at: when the backend received it. distance: metres from the
-// robot's centre to the drop, 0 when the cause has none.
-{ "id": 7, "robot": "go2_1", "cause": "CLIFF", "at": "2026-11-11T19:02:15+00:00", "distance": 0.83 }
+// "SENSOR_SILENT" (the depth camera that watches for drops went quiet),
+// "FALLEN" (the robot fell over and is in ERROR) or "UNKNOWN". at: when the
+// backend received it. distance: metres from the robot's centre to the drop, 0
+// when the cause has none. position: where the hazard is in the map frame, in
+// metres: the one the robot sent, else the robot's last known position, else null.
+// The mission event ALERT_<cause> carries the same position.
+{ "id": 7, "robot": "go2_1", "cause": "CLIFF", "at": "2026-11-11T19:02:15+00:00", "distance": 0.83,
+  "position": { "x": 2.4, "y": -1.1 } }
 ```
 
 ### Config
@@ -188,7 +193,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 
 | Type | Payload | Notes |
 |---|---|---|
-| `state_update` | `{ id, state }` | On every state change |
+| `state_update` | `{ id, state, reason? }` | On every state change. `reason` only with `ERROR`, when the robot gave one (e.g. its fall) |
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
@@ -230,7 +235,7 @@ entry below must be added there too.
 | Topic | Type | Notes | Status |
 |---|---|---|---|
 | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
-| `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cause` (0 `CLIFF`, 1 `SENSOR_SILENT`), `stamp`, `distance`. Published by `cliff_guard` once as it stops the robot short of a drop, whatever was driving it. The backend dates it, logs it and forwards it as `safety_alert` | Implemented (sim) |
+| `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cause` (0 `CLIFF`, 1 `SENSOR_SILENT`, 2 `FALLEN`), `stamp`, `distance`, `has_position`, `x`, `y`. Published by `cliff_guard` once as it stops the robot short of a drop, whatever was driving it, and by the state manager once when the robot falls over, before it reports `ERROR`. The backend dates it, logs it and forwards it as `safety_alert` | Implemented (sim) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -264,14 +269,14 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
-| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance }` | `cliff_guard_node.cpp` → `robot_client.py` |
-| backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance }` | `socket_events.py` → `robot-socket.service.ts` |
+| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance, has_position, x, y }` | `cliff_guard_node.cpp`, `go2_state_manager/src/fall.cpp` → `robot_client.py` |
+| backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance, position }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `GET /api/alerts?limit=` | none → `{ alerts, total }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
-| backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `state_update` | `{ id, state, reason? }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
@@ -319,7 +324,8 @@ duration, robots (how many, then their names) or distance. The platform R.F.12 a
 for is not stored: every mission runs in simulation for now.
 
 While a robot is in a mission, the backend also samples its battery and the distance
-it has covered since the start, every 5 s and once more when it leaves the mission.
+it has covered since the start, every 5 s and once more when it leaves the mission,
+in the mission's `telemetry` list: `{ robot, at, battery, distance }`.
 That distance, used by the analyses below, is summed by the backend from the positions of
 `robot_state`, apart from `mission_distance`; moves under 5 cm are
 ignored, as a robot standing still reports a pose that jitters.
