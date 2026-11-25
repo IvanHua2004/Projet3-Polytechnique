@@ -16,6 +16,97 @@
   font-variant-numeric: tabular-nums;
 }
 
+.battery-threshold-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.5rem;
+  padding: 0.85rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.threshold-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.threshold-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.threshold-slider {
+  width: 9rem;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
+.threshold-number-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.threshold-input {
+  width: 4.25rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.threshold-unit {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.threshold-apply-btn {
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  padding: 0.4em 1em;
+  border: 2px solid var(--amber);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--amber);
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.threshold-apply-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.threshold-apply-btn:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.threshold-feedback {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-feedback.threshold-ok {
+  color: var(--green);
+}
+
+.threshold-feedback.threshold-error {
+  color: var(--red);
+}
+
 .robots {
   flex: 1;
   --gap: clamp(1rem, 2.5vw, 1.75rem);
@@ -159,10 +250,22 @@
 .status-maintenance .battery-value { color: var(--amber); }
 
 .battery-bar {
+  position: relative;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--border);
-  overflow: hidden;
+  overflow: visible;
+}
+
+.battery-threshold-marker {
+  position: absolute;
+  top: -0.15rem;
+  bottom: -0.15rem;
+  width: 2px;
+  background: var(--amber);
+  border-radius: 1px;
+  transform: translateX(-1px);
+  pointer-events: none;
 }
 
 .battery-fill {

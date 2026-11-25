@@ -14,6 +14,7 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
@@ -152,6 +153,15 @@ public:
     return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
       "mission_manager/return_home",
       std::bind(&StateManager::return_home_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    const std::string set_threshold_service_name = "/" + robot_id_ + "/set_battery_threshold";
+    direct_set_battery_threshold_service_ = create_service<go2_msgs::srv::SetBatteryThreshold>(
+      set_threshold_service_name,
+      std::bind(&StateManager::set_battery_threshold_callback, this,
+        std::placeholders::_1, std::placeholders::_2));
+    set_battery_threshold_service_ = create_service<go2_msgs::srv::SetBatteryThreshold>(
+      "mission_manager/set_battery_threshold",
+      std::bind(&StateManager::set_battery_threshold_callback, this,
         std::placeholders::_1, std::placeholders::_2));
 
     // Navigation goal sending remains isolated from exploration coordination.
@@ -769,6 +779,29 @@ private:
     response->message = response->success ? "Return-home started" : "Return-home rejected";
   }
 
+  void set_battery_threshold_callback(
+    const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
+    std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response)
+  {
+    if (!valid_robot(request->robot_id)) {
+      response->success = false;
+      response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+      return;
+    }
+    if (!std::isfinite(request->threshold) || request->threshold < 0.0f ||
+      request->threshold > 100.0f)
+    {
+      response->success = false;
+      response->message = "Threshold must be between 0 and 100";
+      return;
+    }
+    low_battery_threshold_ = static_cast<double>(request->threshold);
+    RCLCPP_INFO(
+      get_logger(), "Low battery threshold updated to %.1f%%", low_battery_threshold_);
+    response->success = true;
+    response->message = "Battery threshold updated";
+  }
+
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
     pose_ = message->pose.pose;
@@ -1000,6 +1033,8 @@ private:
   rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr identify_service_;
   rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr direct_set_battery_threshold_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr set_battery_threshold_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr exploration_status_subscription_;

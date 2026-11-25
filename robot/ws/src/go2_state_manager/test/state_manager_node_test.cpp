@@ -10,6 +10,7 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
@@ -713,4 +714,44 @@ TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenEx
   // Rejection 3 (exhausted)
   manager->rth_goal_response_callback(nullptr);
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
+
+  auto request = std::make_shared<go2_msgs::srv::SetBatteryThreshold::Request>();
+  auto response = std::make_shared<go2_msgs::srv::SetBatteryThreshold::Response>();
+
+  // Rejects out-of-range threshold
+  request->robot_id = "go2";
+  request->threshold = 150.0f;
+  manager->set_battery_threshold_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_DOUBLE_EQ(manager->low_battery_threshold_, 30.0);
+
+  // Rejects wrong robot_id
+  request->robot_id = "other_robot";
+  request->threshold = 50.0f;
+  manager->set_battery_threshold_callback(request, response);
+  EXPECT_FALSE(response->success);
+
+  // Updates threshold and triggers RTH when exploring below new threshold
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  manager->battery_percent_ = 45.0;
+
+  request->robot_id = "go2";
+  request->threshold = 50.0f;
+  manager->set_battery_threshold_callback(request, response);
+  EXPECT_TRUE(response->success);
+  EXPECT_DOUBLE_EQ(manager->low_battery_threshold_, 50.0);
+
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 }

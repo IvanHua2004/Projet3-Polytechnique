@@ -1,0 +1,6 @@
+# SetBatteryThreshold.srv
+string robot_id
+float32 threshold
+---
+bool success
+string message

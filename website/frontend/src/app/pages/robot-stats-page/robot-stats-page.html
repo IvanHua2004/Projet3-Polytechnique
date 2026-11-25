@@ -11,6 +11,58 @@
     <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
   </div>
 
+  <div class="battery-threshold-bar">
+    <label class="threshold-label" for="battery-threshold-input">
+      Seuil de retour automatique (batterie)
+    </label>
+    <div class="threshold-controls">
+      <input
+        id="battery-threshold-slider"
+        class="threshold-slider"
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+        aria-label="Seuil de batterie en pourcentage"
+        [value]="thresholdInput()"
+        (input)="onThresholdInput($any($event.target).value)"
+      />
+      <div class="threshold-number-wrap">
+        <input
+          id="battery-threshold-input"
+          class="threshold-input"
+          type="number"
+          min="0"
+          max="100"
+          step="1"
+          [value]="thresholdInput()"
+          (input)="onThresholdInput($any($event.target).value)"
+          (keydown.enter)="saveBatteryThreshold()"
+        />
+        <span class="threshold-unit">%</span>
+      </div>
+      <button
+        type="button"
+        class="threshold-apply-btn"
+        [disabled]="thresholdSaving() || thresholdInput() === batteryThreshold()"
+        (click)="saveBatteryThreshold()"
+      >
+        {{ thresholdSaving() ? 'Envoi…' : 'Appliquer' }}
+      </button>
+    </div>
+    @if (thresholdStatus() === 'saved') {
+      <span class="threshold-feedback threshold-ok" role="status">
+        Seuil actif : {{ batteryThreshold() }}%
+      </span>
+    } @else if (thresholdStatus() === 'error') {
+      <span class="threshold-feedback threshold-error" role="alert">
+        {{ thresholdError() }}
+      </span>
+    } @else {
+      <span class="threshold-feedback">Seuil actif : {{ batteryThreshold() }}%</span>
+    }
+  </div>
+
   <div class="robots">
     @for (robot of robots(); track robot.id) {
       <div
@@ -40,6 +92,11 @@
           <p class="battery-value">{{ robot.battery }}%</p>
           <div class="battery-bar">
             <div class="battery-fill" [style.width.%]="robot.battery"></div>
+            <div
+              class="battery-threshold-marker"
+              [style.left.%]="batteryThreshold()"
+              [title]="'Seuil RTH : ' + batteryThreshold() + '%'"
+            ></div>
           </div>
         </div>
 

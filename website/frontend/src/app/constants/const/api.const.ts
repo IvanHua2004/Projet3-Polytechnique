@@ -11,4 +11,5 @@ export enum ApiEndpoint {
   MissionStop = '/mission/stop',
   Missions = '/missions',
   MissionReturnHome = '/mission/return-to-base',
+  BatteryThreshold = '/config/battery-threshold',
 }

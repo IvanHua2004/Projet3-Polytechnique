@@ -36,6 +36,11 @@ export class RobotStatsPage {
   private readonly missionRobotIds = signal<string[]>([]);
   protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
+  protected readonly batteryThreshold = signal(30);
+  protected readonly thresholdInput = signal(30);
+  protected readonly thresholdSaving = signal(false);
+  protected readonly thresholdStatus = signal<'idle' | 'saved' | 'error'>('idle');
+  protected readonly thresholdError = signal('');
 
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
@@ -46,6 +51,7 @@ export class RobotStatsPage {
   protected readonly selectedNames = this.robotData.selectedNames;
 
   constructor() {
+    this.loadBatteryThreshold();
     effect(() => {
       const running = this.missionRunning();
       untracked(() => {
@@ -244,5 +250,58 @@ export class RobotStatsPage {
     for (const [robotId, status] of previousStatuses) {
       this.robotData.setStatus(robotId, status);
     }
+  }
+
+  protected onThresholdInput(rawValue: string | number): void {
+    const parsed = Number(rawValue);
+    if (Number.isNaN(parsed)) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(100, Math.round(parsed)));
+    this.thresholdInput.set(clamped);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected saveBatteryThreshold(): void {
+    if (this.thresholdSaving()) {
+      return;
+    }
+    const threshold = Math.max(0, Math.min(100, Math.round(this.thresholdInput())));
+    this.thresholdInput.set(threshold);
+    this.thresholdSaving.set(true);
+    this.thresholdStatus.set('idle');
+    this.thresholdError.set('');
+
+    this.http
+      .put<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`, {
+        threshold,
+      })
+      .subscribe({
+        next: (response) => {
+          this.batteryThreshold.set(response.threshold ?? threshold);
+          this.thresholdInput.set(response.threshold ?? threshold);
+          this.thresholdSaving.set(false);
+          this.thresholdStatus.set('saved');
+        },
+        error: (error: HttpErrorResponse) => {
+          this.thresholdSaving.set(false);
+          this.thresholdError.set(this.refusalReason(error));
+          this.thresholdStatus.set('error');
+        },
+      });
+  }
+
+  private loadBatteryThreshold(): void {
+    this.http
+      .get<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`)
+      .subscribe({
+        next: (response) => {
+          if (typeof response?.threshold === 'number') {
+            const value = Math.round(response.threshold);
+            this.batteryThreshold.set(value);
+            this.thresholdInput.set(value);
+          }
+        },
+      });
   }
 }
