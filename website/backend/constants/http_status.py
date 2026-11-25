@@ -11,5 +11,5 @@ NOT_FOUND_CODE = 404
 MISSION_REFUSED_CODE = 409
 # No robot could be reached, or answered in time.
 ROBOT_UNAVAILABLE_CODE = 503
-# No API key, or the Claude API could not be reached.
+# Ollama could not be reached, or does not have the model yet.
 COMMAND_UNAVAILABLE_CODE = 503

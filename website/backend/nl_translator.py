@@ -1,25 +1,22 @@
 """Turns an operator's instruction, in French or English, into a plan of dashboard actions (R.F.21).
 
-Claude only translates. Its answer must match PLAN_SCHEMA, the backend checks it
-again with CommandPlanSchema, and nothing runs until the operator confirms it
-(POST /api/command/execute, command_executor.py).
+A local model served by Ollama only translates. Its answer must match PLAN_SCHEMA,
+the backend checks it again with CommandPlanSchema, and nothing runs until the
+operator confirms it (POST /api/command/execute, command_executor.py).
 """
 
 import json
 import logging
-import os
-import ssl
-
-import anthropic
-import certifi
-from pydantic import ValidationError
+import re
+import urllib.error
+import urllib.request
 
 from constants.command import (
-    CLAUDE_MAX_RETRIES,
-    CLAUDE_TIMEOUT_SEC,
-    COMMAND_MAX_TOKENS,
-    COMMAND_MODEL,
-    FALLBACK_BETA,
+    MAX_PLAN_TOKENS,
+    OLLAMA_KEEP_ALIVE,
+    OLLAMA_MODEL,
+    OLLAMA_TIMEOUT_SEC,
+    OLLAMA_URL,
     CommandAction,
     DashboardPage,
 )
@@ -29,6 +26,10 @@ from schemas import CommandPlanSchema
 logger = logging.getLogger(__name__)
 
 NOT_UNDERSTOOD = "Instruction non comprise, reformulez-la."
+NO_SUCH_ROBOT = "Ce robot n'existe pas : la flotte compte"
+# "robot 1", "robots 1 et 2", "robot n°2", "robots 1, 2 and 3"; not "les robots 2 minutes".
+ROBOT_NUMBERS = re.compile(r"\brobots?\s*(?:n[°o]\s*)?(\d+(?:\s*(?:,|et|and|&)\s*\d+)*)(?!\d)"
+                           r"(?!\s*(?:min|sec|s\b|h\b|heure|hour))", re.IGNORECASE)
 
 SYSTEM_PROMPT = """You translate an operator's instruction for a fleet of Unitree Go2 robots into a plan.
 The instruction is in French or English. Use only these actions:
@@ -39,11 +40,12 @@ The instruction is in French or English. Use only these actions:
 - wait: wait `seconds` before the next step
 - open_page: show a dashboard page: home (accueil), robot_stats (Robot Stats), missions (Missions),
   history (Historique), maps (Cartes)
-`robots` lists robot ids; an empty list means every robot. Robots are numbered in the order
-given: the first one is "robot 1". Convert durations to seconds. Use 0 or "" for fields an
-action does not use. If the instruction asks for something these actions cannot do, set
-understood to false, leave steps empty and say why in summary. Write summary in the
-instruction's language, as one short sentence the operator confirms."""
+`robots` lists robot ids; an empty list means every robot. Each robot has a number: "robot 1"
+(or "le robot 1") means the robot whose number is 1, and only that robot. Convert durations
+to seconds. Use 0 or "" for fields an action does not use. If the instruction asks for
+something these actions cannot do, set understood to false, leave steps empty and say why
+in summary. Write summary in the instruction's language, as one short sentence the operator
+confirms."""
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -71,61 +73,79 @@ PLAN_SCHEMA = {
 
 
 class TranslationUnavailable(Exception):
-    """Claude could not be reached, or refused the API key."""
-
-
-_client = None
-
-
-def configured():
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    """Ollama could not be reached, or does not have the model yet."""
 
 
 def interpret(text, robots):
     """Return {understood, summary, steps} for the instruction. The steps are checked, not run."""
-    response = _ask_claude(text, robots)
-    logger.info("Instruction %r: %s input and %s output tokens, stop reason %s", text,
-                response.usage.input_tokens, response.usage.output_tokens, response.stop_reason)
-    # refusal (from every model the request was routed to) or max_tokens: no usable plan.
-    if response.stop_reason != "end_turn":
+    named = _named_robots(text)
+    if None in named:
+        return {"understood": False, "summary": f"{NO_SUCH_ROBOT} {len(ROBOT_IDS)} robot(s).", "steps": []}
+    numbered = [{"number": ROBOT_IDS.index(robot["id"]) + 1, **robot} for robot in robots]
+    response = _ask_ollama(text, numbered)
+    logger.info("Instruction %r: %s prompt and %s answer tokens, done reason %s", text,
+                response.get("prompt_eval_count"), response.get("eval_count"), response.get("done_reason"))
+    # "length": the answer was cut off, so its JSON is incomplete.
+    if response.get("done_reason") != "stop":
         return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
-
-    answer = json.loads(next(block.text for block in response.content if block.type == "text"))
-    if not answer["understood"]:
-        return {"understood": False, "summary": answer["summary"], "steps": []}
     try:
+        answer = json.loads(response["message"]["content"])
+        if not answer["understood"]:
+            return {"understood": False, "summary": answer["summary"], "steps": []}
         plan = CommandPlanSchema.model_validate({"steps": answer["steps"]})
-    except ValidationError as error:
+    except (ValueError, KeyError, TypeError) as error:  # ValidationError is a ValueError
         logger.warning("Plan for %r refused: %s", text, error)
         return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
-    return {"understood": True, "summary": answer["summary"], "steps": plan.model_dump(mode="json")["steps"]}
+    steps = plan.model_dump(mode="json")["steps"]
+    if named and not _targets_only(steps, named):
+        logger.warning("Plan for %r refused: it does not target only %s: %s", text, sorted(named), steps)
+        return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
+    return {"understood": True, "summary": answer["summary"], "steps": steps}
 
 
-def _ask_claude(text, robots):
+def _named_robots(text):
+    """The robot ids the instruction names ("robot 1", "robots 1 et 2", "go2_1"); None for a number with no robot."""
+    numbers = [int(number) for group in ROBOT_NUMBERS.findall(text) for number in re.findall(r"\d+", group)]
+    named = {ROBOT_IDS[number - 1] if 1 <= number <= len(ROBOT_IDS) else None for number in numbers}
+    return named | {robot_id for robot_id in ROBOT_IDS if re.search(rf"\b{re.escape(robot_id)}\b", text)}
+
+
+def _targets_only(steps, named):
+    """Every robot step names its robots, all among those the instruction named."""
+    robot_steps = [step for step in steps if step["action"] not in (CommandAction.WAIT, CommandAction.OPEN_PAGE)]
+    return all(step["robots"] and set(step["robots"]) <= named for step in robot_steps)
+
+
+def _ask_ollama(text, robots):
+    body = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Robots: {json.dumps(robots)}\nInstruction: {text}"},
+        ],
+        # Ollama holds the model to this schema while it writes the answer.
+        "format": PLAN_SCHEMA,
+        "stream": False,
+        "keep_alive": OLLAMA_KEEP_ALIVE,
+        # temperature 0: the same instruction gives the same plan.
+        "options": {"temperature": 0, "num_predict": MAX_PLAN_TOKENS},
+    }
+    request = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
     try:
-        return _claude().beta.messages.create(
-            model=COMMAND_MODEL,
-            max_tokens=COMMAND_MAX_TOKENS,
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": PLAN_SCHEMA}},
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": f"Robots: {json.dumps(robots)}\nInstruction: {text}"}],
-        )
-    except anthropic.AuthenticationError as error:
-        raise TranslationUnavailable("Claude API key refused") from error
-    except anthropic.APIStatusError as error:
-        raise TranslationUnavailable(f"Claude API error {error.status_code}: {error.message}") from error
-    except anthropic.APIConnectionError as error:
-        raise TranslationUnavailable("Claude API unreachable") from error
+        with urllib.request.urlopen(request, timeout=OLLAMA_TIMEOUT_SEC) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        reason = _error_message(error)
+        if error.code == 404:
+            raise TranslationUnavailable(f"Model {OLLAMA_MODEL} not downloaded yet: {reason}") from error
+        raise TranslationUnavailable(f"Ollama error {error.code}: {reason}") from error
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        raise TranslationUnavailable(f"Ollama unreachable at {OLLAMA_URL}") from error
 
 
-def _claude():
-    global _client
-    if _client is None:
-        # Under main.py's eventlet monkey patch, truststore (the SDK's default certificate
-        # check) recurses forever on macOS. A plain context on certifi's bundle works.
-        tls = ssl.create_default_context(cafile=certifi.where())
-        _client = anthropic.Anthropic(timeout=CLAUDE_TIMEOUT_SEC, max_retries=CLAUDE_MAX_RETRIES,
-                                      http_client=anthropic.DefaultHttpxClient(verify=tls))
-    return _client
+def _error_message(error):
+    try:
+        return json.load(error).get("error", "")
+    except ValueError:
+        return ""

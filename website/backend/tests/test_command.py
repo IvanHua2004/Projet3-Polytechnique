@@ -1,10 +1,9 @@
 """Natural-language commands (R.F.21): translation, the two routes, and running a plan.
 
-Claude is replaced by a fake here; tests/test_command_live.py calls the real API.
+Ollama is replaced by a fake here; tests/test_command_live.py calls the real model.
 """
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -36,20 +35,18 @@ def no_cancelled_plan():
     command_executor._cancelled.clear()
 
 
-def claude_answers(monkeypatch, answer, stop_reason="end_turn"):
-    """Make Claude answer this; return the requests the translator sends it."""
-    requests = []
-    response = SimpleNamespace(
-        stop_reason=stop_reason,
-        usage=SimpleNamespace(input_tokens=400, output_tokens=150),
-        content=[SimpleNamespace(type="thinking", thinking=""),
-                 SimpleNamespace(type="text", text=json.dumps(answer))],
-    )
-    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
-        create=lambda **request: requests.append(request) or response)))
-    monkeypatch.setattr(nl_translator, "_claude", lambda: fake)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    return requests
+def model_answers(monkeypatch, answer, done_reason="stop"):
+    """Make Ollama answer this; return the instructions the translator sends it."""
+    instructions = []
+    response = {"message": {"role": "assistant", "content": answer if isinstance(answer, str) else json.dumps(answer)},
+                "done_reason": done_reason, "prompt_eval_count": 900, "eval_count": 130}
+    monkeypatch.setattr(nl_translator, "_ask_ollama",
+                        lambda text, robots: instructions.append((text, robots)) or response)
+    return instructions
+
+
+def step(action, robots=(), seconds=0):
+    return {"action": action, "robots": list(robots), "seconds": seconds, "page": ""}
 
 
 def progress(socket):
@@ -60,34 +57,83 @@ def progress(socket):
 
 
 def test_an_instruction_is_translated_into_a_checked_plan(client, monkeypatch):
-    requests = claude_answers(monkeypatch, {"understood": True, "summary": "Je vais explorer 2 min.",
-                                            "steps": EXPLORE_THEN_RETURN})
+    instructions = model_answers(monkeypatch, {"understood": True, "summary": "Je vais explorer 2 min.",
+                                               "steps": EXPLORE_THEN_RETURN})
 
     response = client.post("/api/command/interpret", json={"text": INSTRUCTION})
 
     assert response.status_code == OK_CODE
     assert response.get_json() == {"understood": True, "summary": "Je vais explorer 2 min.",
                                    "steps": EXPLORE_THEN_RETURN}
-    assert INSTRUCTION in requests[0]["messages"][0]["content"]
+    assert [text for text, _ in instructions] == [INSTRUCTION]
+
+
+def test_the_model_gets_each_robot_number(client, monkeypatch):
+    instructions = model_answers(monkeypatch, {"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN})
+    monkeypatch.setattr(extensions.robot_client, "robots",
+                        lambda: [{"id": "go2_1", "state": "IDLE"}, {"id": "go2_2", "state": "IDLE"}])
+
+    client.post("/api/command/interpret", json={"text": INSTRUCTION})
+
+    assert instructions[0][1] == [{"number": 1, "id": "go2_1", "state": "IDLE"},
+                                  {"number": 2, "id": "go2_2", "state": "IDLE"}]
+
+
+@pytest.mark.parametrize("text, steps", [
+    ("Arrête le robot 1", [step("stop_mission", ["go2_1"])]),
+    ("Explore 30 s avec le robot n°2 puis arrête-le",
+     [step("start_mission", ["go2_2"]), step("wait", seconds=30), step("stop_mission", ["go2_2"])]),
+    ("Identify robots 1 and 2", [step("identify", ["go2_1", "go2_2"])]),
+    ("Arrête go2_2", [step("stop_mission", ["go2_2"])]),
+    ("Explore avec les robots 2 minutes", [step("start_mission"), step("wait", seconds=120)]),
+    ("Démarre la mission", [step("start_mission")]),
+])
+def test_a_plan_on_the_robots_the_instruction_names_is_kept(client, monkeypatch, text, steps):
+    model_answers(monkeypatch, {"understood": True, "summary": "ok", "steps": steps})
+
+    assert client.post("/api/command/interpret", json={"text": text}).get_json()["steps"] == steps
+
+
+@pytest.mark.parametrize("text, steps", [
+    ("Continue la mission avec le robot 1", [step("start_mission")]),
+    ("Arrête le robot 1", [step("stop_mission", ["go2_2"])]),
+    ("Arrête le robot 1", [step("stop_mission", ["go2_1", "go2_2"])]),
+])
+def test_a_plan_on_other_robots_than_the_instruction_names_is_refused(client, monkeypatch, text, steps):
+    model_answers(monkeypatch, {"understood": True, "summary": "ok", "steps": steps})
+
+    body = client.post("/api/command/interpret", json={"text": text}).get_json()
+
+    assert body == {"understood": False, "summary": nl_translator.NOT_UNDERSTOOD, "steps": []}
+
+
+def test_a_robot_number_beyond_the_fleet_is_refused_before_the_model(client, monkeypatch):
+    monkeypatch.setattr(nl_translator, "_ask_ollama", lambda *_: pytest.fail("the model must not be called"))
+
+    body = client.post("/api/command/interpret", json={"text": "Arrête le robot 3"}).get_json()
+
+    assert body["understood"] is False
+    assert body["summary"] == "Ce robot n'existe pas : la flotte compte 2 robot(s)."
 
 
 def test_an_instruction_the_actions_cannot_do_is_not_understood(client, monkeypatch):
-    claude_answers(monkeypatch, {"understood": False, "summary": "Je ne connais pas la cuisine.", "steps": []})
+    model_answers(monkeypatch, {"understood": False, "summary": "Je ne connais pas la cuisine.", "steps": []})
 
     body = client.post("/api/command/interpret", json={"text": "Va dans la cuisine"}).get_json()
 
     assert body == {"understood": False, "summary": "Je ne connais pas la cuisine.", "steps": []}
 
 
-@pytest.mark.parametrize("answer, stop_reason", [
+@pytest.mark.parametrize("answer, done_reason", [
     ({"understood": True, "summary": "", "steps": [{"action": "wait", "robots": [], "seconds": 0, "page": ""}]},
-     "end_turn"),
-    ({"understood": True, "summary": "", "steps": []}, "end_turn"),
-    ({"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN}, "max_tokens"),
-    ({"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN}, "refusal"),
+     "stop"),
+    ({"understood": True, "summary": "", "steps": []}, "stop"),
+    ({"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN}, "length"),
+    ('{"understood": true, "summary": "", "steps": [', "stop"),
+    ({"understood": True, "summary": ""}, "stop"),
 ])
-def test_a_plan_that_cannot_run_is_not_understood(client, monkeypatch, answer, stop_reason):
-    claude_answers(monkeypatch, answer, stop_reason)
+def test_a_plan_that_cannot_run_is_not_understood(client, monkeypatch, answer, done_reason):
+    model_answers(monkeypatch, answer, done_reason)
 
     body = client.post("/api/command/interpret", json={"text": INSTRUCTION}).get_json()
 
@@ -98,31 +144,19 @@ def test_a_plan_that_cannot_run_is_not_understood(client, monkeypatch, answer, s
 @pytest.mark.parametrize("body", [
     {}, [], {"text": ""}, {"text": "   "}, {"text": 3}, {"text": "a" * (MAX_INSTRUCTION_LENGTH + 1)},
 ])
-def test_a_bad_instruction_is_refused_before_reaching_claude(client, monkeypatch, body):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(nl_translator, "_claude", lambda: pytest.fail("Claude must not be called"))
+def test_a_bad_instruction_is_refused_before_reaching_the_model(client, monkeypatch, body):
+    monkeypatch.setattr(nl_translator, "_ask_ollama", lambda *_: pytest.fail("the model must not be called"))
 
     assert client.post("/api/command/interpret", json=body).status_code == BAD_REQUEST_CODE
 
 
-def test_without_an_api_key_the_instruction_answers_503(client, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-
-    assert client.post("/api/command/interpret", json={"text": INSTRUCTION}).status_code == COMMAND_UNAVAILABLE_CODE
-
-
-def test_an_unreachable_claude_answers_503_with_the_reason(client, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-
-    def unreachable(*_):
-        raise nl_translator.TranslationUnavailable("Claude API unreachable")
-
-    monkeypatch.setattr(nl_translator, "interpret", unreachable)
+def test_an_unreachable_ollama_answers_503_with_the_reason(client, monkeypatch):
+    monkeypatch.setattr(nl_translator, "OLLAMA_URL", "http://127.0.0.1:9")  # nothing listens on port 9
 
     response = client.post("/api/command/interpret", json={"text": INSTRUCTION})
 
     assert response.status_code == COMMAND_UNAVAILABLE_CODE
-    assert response.get_json()["message"] == "Claude API unreachable"
+    assert response.get_json()["message"] == "Ollama unreachable at http://127.0.0.1:9"
 
 
 # --- POST /api/command/execute ---

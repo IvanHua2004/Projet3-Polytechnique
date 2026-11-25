@@ -1,10 +1,9 @@
-"""The R.F.21 test instructions (Tests.pdf), sent to the real Claude API.
+"""The R.F.21 test instructions (Tests.pdf), sent to the real model through Ollama.
 
-Skipped unless RUN_LIVE_CLAUDE_TESTS=1 and ANTHROPIC_API_KEY are set: each
-instruction costs about a cent. From website/backend:
+Skipped unless RUN_LIVE_OLLAMA_TESTS=1, since it needs the ollama service up with
+its model downloaded (docker compose up). From website/backend:
 
-    set -a; source ../.env; set +a
-    RUN_LIVE_CLAUDE_TESTS=1 python -m pytest tests/test_command_live.py -v -s
+    RUN_LIVE_OLLAMA_TESTS=1 python -m pytest tests/test_command_live.py -v -s
 
 -s prints each summary, for the "observed" column.
 """
@@ -17,9 +16,8 @@ import nl_translator
 from constants.command import CommandAction
 from constants.server import ROBOT_IDS
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("RUN_LIVE_CLAUDE_TESTS") != "1" or not os.environ.get("ANTHROPIC_API_KEY"),
-    reason="calls the paid Claude API: set RUN_LIVE_CLAUDE_TESTS=1 and ANTHROPIC_API_KEY")
+pytestmark = pytest.mark.skipif(os.environ.get("RUN_LIVE_OLLAMA_TESTS") != "1",
+                                reason="needs the ollama service: set RUN_LIVE_OLLAMA_TESTS=1")
 
 ROBOTS = [{"id": "go2_1", "state": "IDLE", "battery": 90.0}, {"id": "go2_2", "state": "IDLE", "battery": 85.0}]
 START, STOP, RETURN, IDENTIFY = ("start_mission", "stop_mission", "return_to_base", "identify")

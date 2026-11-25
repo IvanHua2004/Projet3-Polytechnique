@@ -1,10 +1,4 @@
-import os
-
-# eventlet's own DNS resolver cannot read every resolv.conf (an IPv6 link-local server on
-# macOS, for one), which leaves api.anthropic.com unresolved. The system resolver works.
-os.environ.setdefault("EVENTLET_NO_GREENDNS", "yes")
-
-import eventlet  # noqa: E402
+import eventlet
 
 eventlet.monkey_patch()
 
