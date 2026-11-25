@@ -17,7 +17,7 @@ export class SemanticObjectService {
 
   load(): void {
     this.http
-      .get<{ objects: SemanticObject[] }>(`${environment.apiBaseUrl}${ApiEndpoint.SemanticObjects}`)
+      .get<{ objects: SemanticObject[] }>(`${environment.apiUrl}${ApiEndpoint.SemanticObjects}`)
       .subscribe({
         next: ({ objects }) => this.objects.set(objects ?? []),
         error: () => undefined,

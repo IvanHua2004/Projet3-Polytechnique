@@ -15,7 +15,7 @@ describe('SemanticObjectService', () => {
     });
     service = TestBed.inject(SemanticObjectService);
     http = TestBed.inject(HttpTestingController);
-    http.expectOne(`${environment.apiBaseUrl}${ApiEndpoint.SemanticObjects}`).flush({ objects: [] });
+    http.expectOne(`${environment.apiUrl}${ApiEndpoint.SemanticObjects}`).flush({ objects: [] });
   });
 
   afterEach(() => {
