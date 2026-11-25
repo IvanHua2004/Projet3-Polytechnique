@@ -20,6 +20,9 @@ import { environment } from '@environments/environment';
 })
 export class RobotStatsPage {
   private static readonly homeToleranceMeters = 1;
+  private static readonly minBatteryThreshold = 0;
+  private static readonly maxBatteryThreshold = 100;
+  private static readonly defaultBatteryThreshold = 30;
   private readonly robotData = inject(RobotDataService);
   private readonly http = inject(HttpClient);
 
@@ -33,6 +36,11 @@ export class RobotStatsPage {
   private readonly missionRobotIds = signal<string[]>([]);
   protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
+  protected readonly batteryThreshold = signal(RobotStatsPage.defaultBatteryThreshold);
+  protected readonly thresholdInput = signal(String(RobotStatsPage.defaultBatteryThreshold));
+  protected readonly thresholdSaving = signal(false);
+  protected readonly thresholdError = signal('');
+  protected readonly thresholdSaved = signal('');
 
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
@@ -43,6 +51,7 @@ export class RobotStatsPage {
   protected readonly selectedNames = this.robotData.selectedNames;
 
   constructor() {
+    this.loadBatteryThreshold();
     effect(() => {
       const running = this.missionRunning();
       untracked(() => {
@@ -238,5 +247,58 @@ export class RobotStatsPage {
     for (const [robotId, status] of previousStatuses) {
       this.robotData.setStatus(robotId, status);
     }
+  }
+
+  protected onThresholdInput(value: string): void {
+    this.thresholdInput.set(value);
+    this.thresholdError.set('');
+    this.thresholdSaved.set('');
+  }
+
+  protected saveBatteryThreshold(): void {
+    const parsed = Number(this.thresholdInput().trim());
+    if (
+      this.thresholdInput().trim() === '' ||
+      !Number.isFinite(parsed) ||
+      parsed < RobotStatsPage.minBatteryThreshold ||
+      parsed > RobotStatsPage.maxBatteryThreshold
+    ) {
+      this.thresholdError.set('Le seuil doit être un nombre entre 0 et 100 %.');
+      this.thresholdSaved.set('');
+      return;
+    }
+    this.thresholdSaving.set(true);
+    this.thresholdError.set('');
+    this.thresholdSaved.set('');
+    this.http
+      .put<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`, {
+        threshold: parsed,
+      })
+      .subscribe({
+        next: ({ threshold }) => {
+          this.batteryThreshold.set(threshold);
+          this.thresholdInput.set(String(threshold));
+          this.thresholdSaving.set(false);
+          this.thresholdSaved.set(`Seuil appliqué : ${threshold}%`);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.thresholdSaving.set(false);
+          this.thresholdError.set(error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE);
+        },
+      });
+  }
+
+  private loadBatteryThreshold(): void {
+    this.http.get<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`).subscribe({
+      next: ({ threshold }) => {
+        if (Number.isFinite(threshold)) {
+          this.batteryThreshold.set(threshold);
+          this.thresholdInput.set(String(threshold));
+        }
+      },
+      error: () => {
+        // Keep the default 30% display if the backend is unreachable at startup.
+      },
+    });
   }
 }

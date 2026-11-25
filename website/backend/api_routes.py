@@ -33,6 +33,7 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
+from constants.server import MAX_BATTERY_THRESHOLD, MIN_BATTERY_THRESHOLD
 from extensions import mission_logger, obstacles, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
@@ -277,7 +278,26 @@ def _obstacle_from(body):
 
 @api.route("/api/config/battery-threshold", methods=["GET", "PUT"])
 def battery_threshold():
-    return _not_implemented()
+    if request.method == "GET":
+        return jsonify(threshold=robot_client.battery_threshold)
+    body = request.get_json(silent=True) or {}
+    threshold = body.get("threshold")
+    if not _number(threshold) or not MIN_BATTERY_THRESHOLD <= threshold <= MAX_BATTERY_THRESHOLD:
+        return jsonify(
+            status=MissionStatus.ERROR,
+            message=f"threshold must be a number from {int(MIN_BATTERY_THRESHOLD)} to {int(MAX_BATTERY_THRESHOLD)}",
+        ), BAD_REQUEST_CODE
+    value = float(threshold)
+    robot_client.battery_threshold = value
+    results = {}
+    for robot_id in robot_client.robot_ids:
+        try:
+            accepted, message = robot_client.set_battery_threshold(robot_id, value)
+            results[robot_id] = {"accepted": accepted, "message": message}
+        except RobotUnavailable as error:
+            results[robot_id] = {"accepted": False, "message": str(error)}
+    logger.info("Battery threshold set to %.1f%%: %s", value, results)
+    return jsonify(threshold=value, results=results), OK_CODE
 
 
 def _send_to_robots(command):

@@ -12,6 +12,7 @@ from main import app as flask_app
 
 import extensions
 from constants.mission import MISSIONS_TABLE
+from constants.server import DEFAULT_BATTERY_THRESHOLD
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +22,7 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_current_id", None)
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.robot_client, "_mission_distances", {})
+    monkeypatch.setattr(extensions.robot_client, "battery_threshold", DEFAULT_BATTERY_THRESHOLD)
 
 
 @pytest.fixture

@@ -30,6 +30,7 @@ from constants.trajectory import (
 )
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
+    DEFAULT_BATTERY_THRESHOLD,
     OFFLINE_TIMEOUT_SEC,
     RECONNECT_MAX_DELAY_SEC,
     SERVICE_TIMEOUT_SEC,
@@ -53,6 +54,7 @@ class _RobotInterface(NamedTuple):
     identify: roslibpy.Service
     return_home: roslibpy.Service
     follow_trajectory: roslibpy.Service
+    set_battery_threshold: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
     semantic_objects: roslibpy.Topic
@@ -66,6 +68,7 @@ class RobotClient:
         self._ros = roslibpy.Ros(host=host, port=port)
         self._ros.factory.maxDelay = RECONNECT_MAX_DELAY_SEC
         self._robots = {robot_id: self._interface(robot_id) for robot_id in robot_ids}
+        self.battery_threshold = DEFAULT_BATTERY_THRESHOLD
         # Last state and battery each robot reported. OFFLINE until its first message.
         self._status = {
             robot_id: {"state": RobotState.OFFLINE, "battery": None, "distanceToHome": None}
@@ -273,6 +276,20 @@ class RobotClient:
                            "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
                           SERVICE_TIMEOUT_SEC)
 
+    def set_battery_threshold(self, robot_id, threshold):
+        """Update low_battery_threshold on the robot's state_manager node."""
+        response = self._request(
+            self._robot(robot_id).set_battery_threshold,
+            {"parameters": [{"name": "low_battery_threshold",
+                             "value": {"type": 3, "double_value": float(threshold)}}]},
+            SERVICE_TIMEOUT_SEC,
+        )
+        results = response.get("results") or []
+        if results and results[0].get("successful"):
+            return True, "Battery threshold updated"
+        reason = results[0].get("reason", "Rejected") if results else "No response"
+        return False, reason
+
     def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
         return self._request(
@@ -297,6 +314,9 @@ class RobotClient:
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
             follow_trajectory=roslibpy.Service(
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
+            set_battery_threshold=roslibpy.Service(
+                self._ros, f"/{robot_id}/state_manager/set_parameters",
+                "rcl_interfaces/srv/SetParameters"),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(

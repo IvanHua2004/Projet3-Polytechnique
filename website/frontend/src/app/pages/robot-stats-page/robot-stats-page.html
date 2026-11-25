@@ -11,6 +11,34 @@
     <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
   </div>
 
+  <div class="threshold-bar">
+    <div class="threshold-info">
+      <span class="threshold-label">Seuil de retour automatique à la base :</span>
+      <strong class="threshold-current">{{ batteryThreshold() }}%</strong>
+    </div>
+    <form class="threshold-form" (submit)="$event.preventDefault(); saveBatteryThreshold()">
+      <label class="threshold-input-label" for="battery-threshold-input">Nouveau seuil (%)</label>
+      <input
+        id="battery-threshold-input"
+        class="threshold-input"
+        type="number"
+        min="0"
+        max="100"
+        step="1"
+        [value]="thresholdInput()"
+        (input)="onThresholdInput($any($event.target).value)"
+      />
+      <button class="threshold-save-btn" type="submit" [disabled]="thresholdSaving()">
+        Appliquer
+      </button>
+      @if (thresholdError(); as message) {
+        <span class="threshold-feedback threshold-error" role="alert">{{ message }}</span>
+      } @else if (thresholdSaved(); as message) {
+        <span class="threshold-feedback threshold-ok">{{ message }}</span>
+      }
+    </form>
+  </div>
+
   <div class="robots">
     @for (robot of robots(); track robot.id) {
       <div
@@ -40,6 +68,11 @@
           <p class="battery-value">{{ robot.battery }}%</p>
           <div class="battery-bar">
             <div class="battery-fill" [style.width.%]="robot.battery"></div>
+            <div
+              class="battery-threshold-marker"
+              [style.left.%]="batteryThreshold()"
+              [title]="'Seuil de retour automatique : ' + batteryThreshold() + '%'"
+            ></div>
           </div>
         </div>
 

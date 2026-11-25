@@ -17,4 +17,5 @@ export enum ApiEndpoint {
   MissionReturnHome = '/mission/return-to-base',
   Obstacles = '/obstacles',
   SemanticObjects = '/semantic-objects',
+  BatteryThreshold = '/config/battery-threshold',
 }

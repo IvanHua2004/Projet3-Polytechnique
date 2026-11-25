@@ -17,6 +17,91 @@
   font-variant-numeric: tabular-nums;
 }
 
+.threshold-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.92rem;
+}
+
+.threshold-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.threshold-label {
+  color: var(--text-muted);
+}
+
+.threshold-current {
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.threshold-input-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.threshold-input {
+  width: 5.5rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-save-btn {
+  padding: 0.35rem 0.95rem;
+  border: 1.5px solid var(--amber);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--amber);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.threshold-save-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.threshold-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.threshold-feedback {
+  font-size: 0.85rem;
+}
+
+.threshold-error {
+  color: var(--red);
+}
+
+.threshold-ok {
+  color: var(--green);
+}
+
 .robots {
   flex: 1;
   min-height: 0;
@@ -161,6 +246,7 @@
 .status-maintenance .battery-value { color: var(--amber); }
 
 .battery-bar {
+  position: relative;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--border);
@@ -170,6 +256,15 @@
 .battery-fill {
   height: 100%;
   border-radius: inherit;
+}
+
+.battery-threshold-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--amber);
+  transform: translateX(-1px);
 }
 
 .status-not-ready .battery-fill { background: var(--text-muted); }

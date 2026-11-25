@@ -453,3 +453,31 @@ def test_robot_return_home_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
+
+
+def test_battery_threshold_defaults_to_30_and_can_be_updated(client, monkeypatch):
+    updated = {}
+
+    def set_threshold(robot_id, value):
+        updated[robot_id] = value
+        return True, "Battery threshold updated"
+
+    monkeypatch.setattr(extensions.robot_client, "set_battery_threshold", set_threshold)
+
+    initial = client.get("/api/config/battery-threshold")
+    assert initial.status_code == 200
+    assert initial.get_json() == {"threshold": 30.0}
+
+    put_response = client.put("/api/config/battery-threshold", json={"threshold": 25})
+    assert put_response.status_code == 200
+    assert put_response.get_json()["threshold"] == 25.0
+    assert updated == {robot_id: 25.0 for robot_id in extensions.robot_client.robot_ids}
+
+    after = client.get("/api/config/battery-threshold")
+    assert after.get_json() == {"threshold": 25.0}
+
+
+def test_battery_threshold_rejects_invalid_values(client):
+    for bad_value in (-1, 101, "25", True, None):
+        response = client.put("/api/config/battery-threshold", json={"threshold": bad_value})
+        assert response.status_code == BAD_REQUEST_CODE, bad_value

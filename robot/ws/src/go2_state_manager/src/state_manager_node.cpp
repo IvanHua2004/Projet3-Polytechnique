@@ -86,6 +86,35 @@ public:
     configured_home_x_ = this->declare_parameter<double>("home_x", 0.0);
     configured_home_y_ = this->declare_parameter<double>("home_y", 0.0);
     low_battery_threshold_ = this->declare_parameter<double>("low_battery_threshold", 30.0);
+    param_callback_handle_ = this->add_on_set_parameters_callback(
+      [this](const std::vector<rclcpp::Parameter> & parameters) {
+        rcl_interfaces::msg::SetParametersResult result;
+        result.successful = true;
+        for (const auto & param : parameters) {
+          if (param.get_name() == "low_battery_threshold") {
+            if (param.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE &&
+              param.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER)
+            {
+              result.successful = false;
+              result.reason = "low_battery_threshold must be a number";
+              return result;
+            }
+            const double value = param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER ?
+              static_cast<double>(param.get_value<int64_t>()) : param.as_double();
+            if (!std::isfinite(value) || value < 0.0 || value > 100.0) {
+              result.successful = false;
+              result.reason = "low_battery_threshold must be between 0 and 100";
+              return result;
+            }
+            low_battery_threshold_ = value;
+            RCLCPP_INFO(
+              get_logger(),
+              "Updated low_battery_threshold to %.1f%%",
+              low_battery_threshold_);
+          }
+        }
+        return result;
+      });
     max_rth_retries_ = this->declare_parameter<int>("max_rth_retries", 2);
     trajectory_abort_limit_ = this->declare_parameter<int>("trajectory_abort_limit", 1);
     // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
@@ -1229,6 +1258,7 @@ private:
     rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr stop;
   };
   std::map<std::string, BehaviorClients> behavior_clients_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_callback_handle_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
