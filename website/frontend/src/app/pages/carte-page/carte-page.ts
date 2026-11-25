@@ -143,7 +143,7 @@ export class CartePage {
 
   protected togglePlanning(): void {
     if (this.planning()) {
-      this.trajectoryData.quitPlanning();
+      this.trajectoryData.setPlanning(false);
     } else {
       this.trajectoryData.setPlanning(true);
       this.editing.set(false);

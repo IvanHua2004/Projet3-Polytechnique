@@ -1,5 +1,6 @@
 # Stores each mission and the robot state events it went through in a TinyDB database
 
+import math
 import threading
 import time
 from collections import deque
@@ -10,9 +11,11 @@ from tinydb.operations import add
 
 from constants.mission import (
     DEFAULT_MISSION_SORT,
+    MIN_STEP_M,
     MISSION_DB_PATH,
     MISSIONS_TABLE,
     RECENT_EVENTS_KEPT,
+    TELEMETRY_PERIOD_SEC,
     MissionKind,
 )
 from constants.mission_record_status import MissionRecordStatus
@@ -60,6 +63,8 @@ class MissionLogger:
         # Robots report their first states just before their answer to the start: start() copies them from here.
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
         self._latest_map = None
+        # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
+        self._odometers = {}
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
@@ -67,13 +72,15 @@ class MissionLogger:
         """Open a mission, with the states those robots reported since `since` (time.monotonic()); return its id."""
         with self._lock:
             mission_id = self._missions.insert(
-                {"started_at": _now(), "kind": kind, "robots": sorted(robot_ids), "events": []})
+                {"started_at": _now(), "kind": kind, "robots": sorted(robot_ids), "events": [], "telemetry": []})
             for open_mission in self._open_missions.values():
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
             self._open_missions[mission_id] = {
                 "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
+            for robot_id in robot_ids:
+                self._odometers.pop(robot_id, None)
             if kind == MissionKind.EXPLORATION:
                 self._latest_map = None
             if since is not None:
@@ -88,6 +95,40 @@ class MissionLogger:
             entry = {"robot": robot_id, "event": event, "at": _now(), **details}
             self._recent.append((time.monotonic(), entry, distance))
             return self._record(entry, distance)
+
+    def track(self, robot_id, battery, position):
+        """Follow a robot in the mission: its battery and the distance it covered are saved every few seconds.
+
+        `position` is its (x, y) in metres, or None while the robot has no pose.
+        """
+        with self._lock:
+            if self._mission_of(robot_id) is None:
+                return
+            odometer = self._odometers.setdefault(
+                robot_id, {"position": None, "distance": 0.0, "battery": None, "saved_at": None})
+            if position is not None:
+                if odometer["position"] is None:
+                    odometer["position"] = position
+                else:
+                    step = math.dist(odometer["position"], position)
+                    if step >= MIN_STEP_M:
+                        odometer["distance"] += step
+                        odometer["position"] = position
+            if battery is not None:
+                odometer["battery"] = battery
+            now = time.monotonic()
+            if odometer["saved_at"] is None or now - odometer["saved_at"] >= TELEMETRY_PERIOD_SEC:
+                self._save_sample(robot_id, now)
+
+    def _save_sample(self, robot_id, now):
+        odometer = self._odometers.get(robot_id)
+        mission_id = self._mission_of(robot_id)
+        if odometer is None or odometer["battery"] is None or mission_id is None:
+            return
+        odometer["saved_at"] = now
+        sample = {"robot": robot_id, "at": _now(), "battery": round(float(odometer["battery"]), 1),
+                  "distance": round(odometer["distance"], 2)}
+        self._missions.update(add("telemetry", [sample]), doc_ids=[mission_id])
 
     def update_map(self, latest_map):
         """Keep the last map the robots sent: a mission saves it when it ends."""
@@ -105,6 +146,9 @@ class MissionLogger:
         self._missions.update(add("events", [entry]), doc_ids=[mission_id])
         # A robot can end its mission on its own: the mission is over once the last one has.
         if entry["event"] in MISSION_END_STATES:
+            # Where the robot ended, whatever the time since its last sample.
+            self._save_sample(entry["robot"], time.monotonic())
+            self._odometers.pop(entry["robot"], None)
             mission = self._open_missions[mission_id]
             mission["robots"].discard(entry["robot"])
             if distance is not None:
@@ -174,6 +218,12 @@ class MissionLogger:
                  "robots": _robots(document),
                  "status": statuses[document.doc_id]}
                 for document in ordered[:limit]]
+
+    def documents(self):
+        """Return every mission as stored, oldest first, each with its id."""
+        with self._lock:
+            documents = self._missions.all()
+        return [{"id": document.doc_id, **document} for document in sorted(documents, key=lambda d: d.doc_id)]
 
     def count(self):
         with self._lock:

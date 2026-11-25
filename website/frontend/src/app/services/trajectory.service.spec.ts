@@ -210,27 +210,16 @@ describe('TrajectoryService', () => {
     request.flush({ accepted: true });
   });
 
-  it('should cancel the running trajectory and the draft when planning is quit', () => {
+  it('should only close the planner, keeping the robots moving and the drafts', () => {
     service.setPlanning(true);
     service.selectRobot('go2_1');
     service.addWaypoint({ x: 1, y: 1 });
     service.update(update(TrajectoryStatus.Running));
 
-    service.quitPlanning();
+    service.setPlanning(false);
 
     expect(service.planning()).toBe(false);
-    expect(service.draft()).toEqual([]);
-    const request = http.expectOne(URL);
-    expect(request.request.method).toBe('DELETE');
-    request.flush({ accepted: true });
-  });
-
-  it('should not stop a robot that is not following a trajectory when planning is quit', () => {
-    service.setPlanning(true);
-    service.update(update(TrajectoryStatus.Blocked));
-
-    service.quitPlanning();
-
+    expect(service.draft()).toEqual([{ x: 1, y: 1 }]);
     http.expectNone(URL);
   });
 });

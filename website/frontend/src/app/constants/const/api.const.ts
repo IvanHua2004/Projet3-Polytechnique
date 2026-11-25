@@ -14,6 +14,7 @@ export enum ApiEndpoint {
   MissionStart = '/mission/start',
   MissionStop = '/mission/stop',
   Missions = '/missions',
+  MissionAnalysis = '/missions/analysis',
   MissionReturnHome = '/mission/return-to-base',
   Obstacles = '/obstacles',
   Alerts = '/alerts',

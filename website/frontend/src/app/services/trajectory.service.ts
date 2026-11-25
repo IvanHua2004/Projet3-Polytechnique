@@ -82,16 +82,6 @@ export class TrajectoryService {
     this.outcome.set([]);
   }
 
-  quitPlanning(): void {
-    for (const trajectory of this.latest().values()) {
-      if (trajectory.status === TrajectoryStatus.Running) {
-        this.cancel(trajectory.id);
-      }
-    }
-    this.waypoints.set(new Map());
-    this.setPlanning(false);
-  }
-
   selectRobot(robotId: string): void {
     this.robotId.set(robotId);
     this.outcome.set([]);

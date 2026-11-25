@@ -2,198 +2,220 @@
 
 <app-page-shell title="Carte combinée de l'exploration">
   <div class="map-layout">
-    <div class="combined-map">
-      @if (map(); as map) {
-        <div
-          #frame
-          class="map-frame"
-          [class.editing]="editing() || canPlaceWaypoints()"
-          [style.aspect-ratio]="map.width + ' / ' + map.height"
-          [style.width]="'min(100%, 70dvh * ' + map.width + ' / ' + map.height + ')'"
-          (click)="clickMap($event, frame)"
-          (dragover)="allowDrop($event)"
-          (drop)="dropObstacle($event, frame)"
-        >
-          <img
-            class="map-image"
-            [src]="map.image"
-            alt="Carte combinée des zones explorées"
-            draggable="false"
-          />
-
-          @for (column of grid().columns; track column) {
-            <div class="grid-line vertical" [style.left.%]="column"></div>
-          }
-          @for (row of grid().rows; track row) {
-            <div class="grid-line horizontal" [style.top.%]="row"></div>
-          }
-
-          @for (marker of obstacleMarkers(); track marker.obstacle.name) {
-            <div
-              class="placed-obstacle"
-              [class.cylinder]="marker.obstacle.shape === 'cylinder'"
-              [style.left.%]="marker.point.left"
-              [style.top.%]="marker.point.top"
-              [style.width.%]="marker.extent.width"
-              [style.height.%]="marker.extent.height"
-              [style.background]="marker.obstacle.color"
-              [title]="marker.obstacle.name"
-            ></div>
-          }
-
-          <svg
-            class="path-layer"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            aria-hidden="true"
+    <div class="map-column">
+      <div class="combined-map">
+        <div class="map-tools" role="toolbar" aria-label="Outils de la carte">
+          <button
+            type="button"
+            class="tool-btn"
+            [class.active]="editing()"
+            [attr.aria-pressed]="editing()"
+            (click)="toggleEditing()"
           >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="7" height="7" rx="1.5" />
+              <circle cx="16.5" cy="16.5" r="3.5" />
+              <path d="M17 4v7M13.5 7.5h7" />
+            </svg>
+            Obstacles
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            [class.active]="planning()"
+            [attr.aria-pressed]="planning()"
+            (click)="togglePlanning()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="5" cy="18" r="2" />
+              <circle cx="19" cy="6" r="2" />
+              <path d="M7 17c4-1 3-8 7-9.5s3 0 3.5-0.5" />
+            </svg>
+            Trajectoire
+          </button>
+        </div>
+
+        @if (editing()) {
+          <p class="map-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</p>
+        } @else if (planning()) {
+          <p class="map-hint">
+            Choisissez un robot, puis cliquez sur la carte pour placer ses points.
+          </p>
+        }
+
+        @if (map(); as map) {
+          <div
+            #frame
+            class="map-frame"
+            [class.editing]="editing() || canPlaceWaypoints()"
+            [style.aspect-ratio]="map.width + ' / ' + map.height"
+            [style.width]="'min(100cqw, 100cqh * ' + map.width + ' / ' + map.height + ')'"
+            (click)="clickMap($event, frame)"
+            (dragover)="allowDrop($event)"
+            (drop)="dropObstacle($event, frame)"
+          >
+            <img
+              class="map-image"
+              [src]="map.image"
+              alt="Carte combinée des zones explorées"
+              draggable="false"
+            />
+
+            @for (column of grid().columns; track column) {
+              <div class="grid-line vertical" [style.left.%]="column"></div>
+            }
+            @for (row of grid().rows; track row) {
+              <div class="grid-line horizontal" [style.top.%]="row"></div>
+            }
+
+            @for (marker of obstacleMarkers(); track marker.obstacle.name) {
+              <div
+                class="placed-obstacle"
+                [class.cylinder]="marker.obstacle.shape === 'cylinder'"
+                [style.left.%]="marker.point.left"
+                [style.top.%]="marker.point.top"
+                [style.width.%]="marker.extent.width"
+                [style.height.%]="marker.extent.height"
+                [style.background]="marker.obstacle.color"
+                [title]="marker.obstacle.name"
+              ></div>
+            }
+
+            <svg
+              class="path-layer"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              @for (path of activePaths(); track path.id) {
+                <polyline
+                  class="path-line"
+                  [class.blocked]="path.blocked"
+                  [attr.points]="path.line"
+                />
+                @if (path.currentLine; as currentLine) {
+                  <polyline class="path-line current" [attr.points]="currentLine" />
+                }
+              }
+              @for (draft of draftPaths(); track draft.id) {
+                <polyline
+                  class="path-line draft"
+                  [class.other]="!draft.chosen"
+                  [attr.points]="draft.line"
+                />
+              }
+            </svg>
+
             @for (path of activePaths(); track path.id) {
-              <polyline
-                class="path-line"
-                [class.blocked]="path.blocked"
-                [attr.points]="path.line"
-              />
-              @if (path.currentLine; as currentLine) {
-                <polyline class="path-line current" [attr.points]="currentLine" />
+              @for (point of path.points; track $index) {
+                <span
+                  class="waypoint"
+                  [class.reached]="!path.blocked && $index < path.current"
+                  [class.current]="!path.blocked && $index === path.current"
+                  [class.blocked]="path.blocked && $index === path.current"
+                  [style.left.%]="point.left"
+                  [style.top.%]="point.top"
+                  [title]="path.id + ' : point ' + ($index + 1)"
+                  >{{ $index + 1 }}</span
+                >
               }
             }
             @for (draft of draftPaths(); track draft.id) {
-              <polyline
-                class="path-line draft"
-                [class.other]="!draft.chosen"
-                [attr.points]="draft.line"
-              />
+              @for (point of draft.points; track $index) {
+                <span
+                  class="waypoint draft"
+                  [class.other]="!draft.chosen"
+                  [style.left.%]="point.left"
+                  [style.top.%]="point.top"
+                  [title]="draft.id + ' : point ' + ($index + 1)"
+                  >{{ $index + 1 }}</span
+                >
+              }
             }
-          </svg>
 
-          @for (path of activePaths(); track path.id) {
-            @for (point of path.points; track $index) {
-              <span
-                class="waypoint"
-                [class.reached]="!path.blocked && $index < path.current"
-                [class.current]="!path.blocked && $index === path.current"
-                [class.blocked]="path.blocked && $index === path.current"
-                [style.left.%]="point.left"
-                [style.top.%]="point.top"
-                [title]="path.id + ' : point ' + ($index + 1)"
-                >{{ $index + 1 }}</span
+            @for (marker of robotMarkers(); track marker.robot.id) {
+              <button
+                type="button"
+                class="marker robot-marker"
+                [class.selected]="isHighlighted(marker.robot)"
+                [disabled]="!planning() && !isSelectable(marker.robot)"
+                [attr.aria-pressed]="isHighlighted(marker.robot)"
+                (click)="clickRobot(marker.robot)"
+                [style.left.%]="marker.point.left"
+                [style.top.%]="marker.point.top"
               >
+                <span [class]="'marker-dot status-' + marker.robot.status + '-bg'"></span>
+                <span class="marker-text">
+                  <span class="marker-name">{{ marker.robot.name }}</span>
+                  <span class="marker-zone">{{ marker.robot.zone }}</span>
+                </span>
+              </button>
             }
-          }
-          @for (draft of draftPaths(); track draft.id) {
-            @for (point of draft.points; track $index) {
-              <span
-                class="waypoint draft"
-                [class.other]="!draft.chosen"
-                [style.left.%]="point.left"
-                [style.top.%]="point.top"
-                [title]="draft.id + ' : point ' + ($index + 1)"
-                >{{ $index + 1 }}</span
-              >
-            }
-          }
-
-          @for (marker of robotMarkers(); track marker.robot.id) {
-            <button
-              type="button"
-              class="marker robot-marker"
-              [class.selected]="isHighlighted(marker.robot)"
-              [disabled]="!planning() && !isSelectable(marker.robot)"
-              [attr.aria-pressed]="isHighlighted(marker.robot)"
-              (click)="clickRobot(marker.robot)"
-              [style.left.%]="marker.point.left"
-              [style.top.%]="marker.point.top"
-            >
-              <span [class]="'marker-dot status-' + marker.robot.status + '-bg'"></span>
-              <span class="marker-text">
-                <span class="marker-name">{{ marker.robot.name }}</span>
-                <span class="marker-zone">{{ marker.robot.zone }}</span>
-              </span>
-            </button>
-          }
-        </div>
-      } @else {
-        <p class="map-waiting">En attente de la carte des robots…</p>
-      }
-    </div>
-
-    <div class="side">
-      <div class="edit-bar">
-        <button
-          type="button"
-          class="edit-toggle"
-          [class.active]="editing()"
-          [attr.aria-pressed]="editing()"
-          (click)="toggleEditing()"
-        >
-          {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
-        </button>
-        <button
-          type="button"
-          class="edit-toggle"
-          [class.active]="planning()"
-          [attr.aria-pressed]="planning()"
-          (click)="togglePlanning()"
-        >
-          {{ planning() ? 'Quitter la trajectoire' : 'Définir une trajectoire' }}
-        </button>
-        @if (editing()) {
-          <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
-        } @else if (planning()) {
-          <span class="edit-hint"
-            >Choisissez un robot, puis cliquez sur la carte pour placer ses points de passage.</span
-          >
+          </div>
+        } @else {
+          <p class="map-waiting">En attente de la carte des robots…</p>
         }
       </div>
-      @if (editing()) {
-        <app-obstacle-palette />
-      }
-      @if (planning()) {
-        <app-trajectory-planner />
-      }
 
-      <div class="panel legend">
+      <div class="legend" aria-label="Légende">
         <section class="legend-section" aria-label="États des robots">
-          <div class="legend-title">États des robots</div>
-          @for (entry of legendEntries; track entry[0]) {
-            <div class="legend-item">
-              <span [class]="'legend-dot status-' + entry[0] + '-bg'"></span>
-              <span>{{ entry[1] }}</span>
-            </div>
-          }
+          <span class="legend-title">Robots</span>
+          <div class="legend-items">
+            @for (entry of legendEntries; track entry[0]) {
+              <div class="legend-item">
+                <span [class]="'legend-dot status-' + entry[0] + '-bg'"></span>
+                <span>{{ entry[1] }}</span>
+              </div>
+            }
+        
+          </div>
         </section>
         <section class="legend-section" aria-label="Carte">
-          <div class="legend-title">Carte</div>
-          <div class="legend-item">
-            <span class="legend-swatch explored"></span>
-            <span>Zone explorée</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch wall"></span>
-            <span>Obstacle détecté</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch placed"></span>
-            <span>Obstacle ajouté</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch path"></span>
-            <span>Trajectoire</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch path-blocked"></span>
-            <span>Trajectoire bloquée</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch unknown"></span>
-            <span>Non explorée</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-swatch grid"></span>
-            <span>Case de {{ gridSpacingM }} m</span>
+          <span class="legend-title">Carte</span>
+          <div class="legend-items">
+            <div class="legend-item">
+              <span class="legend-swatch explored"></span>
+              <span>Zone explorée</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch wall"></span>
+              <span>Obstacle détecté</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch placed"></span>
+              <span>Obstacle ajouté</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch path"></span>
+              <span>Trajectoire</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch path-blocked"></span>
+              <span>Trajectoire bloquée</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch unknown"></span>
+              <span>Non explorée</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch grid"></span>
+              <span>Case de {{ gridSpacingM }} m</span>
+            </div>
+        
           </div>
         </section>
       </div>
     </div>
+
+    @if (editing() || planning()) {
+      <aside class="side">
+        @if (editing()) {
+          <app-obstacle-palette />
+        }
+        @if (planning()) {
+          <app-trajectory-planner />
+        }
+      </aside>
+    }
   </div>
 </app-page-shell>

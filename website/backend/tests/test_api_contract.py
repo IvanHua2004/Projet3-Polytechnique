@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/missions/analysis").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -453,3 +453,31 @@ def test_robot_return_home_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
+
+
+def test_missions_analysis_is_empty_before_the_first_completed_mission(client):
+    extensions.mission_logger.start(["go2_1"])
+
+    response = client.get("/api/missions/analysis")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"missions": []}
+
+
+def test_missions_analysis_returns_the_completed_missions_oldest_first(client):
+    for _ in range(2):
+        extensions.mission_logger.start(["go2_1"])
+        extensions.mission_logger.track("go2_1", 100.0, (0.0, 0.0))
+        emit_map_update(GRID)
+        extensions.mission_logger.track("go2_1", 97.0, (0.0, 2.0))
+        emit_state_update("go2_1", RobotState.IDLE)
+    extensions.mission_logger.start(["go2_1"])
+
+    missions = client.get("/api/missions/analysis").get_json()["missions"]
+
+    assert [mission["id"] for mission in missions] == [1, 2]
+    assert missions[0]["robots"] == ["go2_1"]
+    assert missions[0]["exploredAreaM2"] == 0.01
+    assert missions[0]["distanceM"] == 2.0
+    assert missions[0]["batteryUsed"] == 3.0
+    assert missions[0]["batteryCurve"] == [{"distance": 0.0, "battery": 100.0}, {"distance": 2.0, "battery": 97.0}]

@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
 #include <algorithm>

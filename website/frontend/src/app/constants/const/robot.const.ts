@@ -33,3 +33,7 @@ export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
   [ContractState.Error, RobotStatus.Maintenance],
   [ContractState.Offline, RobotStatus.Offline],
 ]);
+
+export const POSITION_FORMAT = '1.2-2';
+export const DEGREES_PER_HALF_TURN = 180;
+export const DEGREES_PER_RADIAN = DEGREES_PER_HALF_TURN / Math.PI;

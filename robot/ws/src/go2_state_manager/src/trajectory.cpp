@@ -1,0 +1,200 @@
+// Copyright 2026 INF3995-102
+#include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "go2_state_manager/state_manager.hpp"
+
+namespace go2_state_manager
+{
+
+std::string StateManager::trajectory_refusal(
+  const std::vector<geometry_msgs::msg::Point> & waypoints) const
+{
+  if (waypoints.empty()) {
+    return "The trajectory has no waypoint";
+  }
+  for (const auto & waypoint : waypoints) {
+    if (!std::isfinite(waypoint.x) || !std::isfinite(waypoint.y)) {
+      return "Waypoints must have finite coordinates";
+    }
+  }
+  if (state_ == RobotState::ERROR) {
+    return "Robot is in error";
+  }
+  if (!ready()) {
+    return "The robot is not ready: its Nav2 is not active yet";
+  }
+  if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
+    return "The robot is busy";
+  }
+  if (battery_percent_ <= low_battery_threshold_) {
+    return "Battery too low to follow a trajectory";
+  }
+  if (!nav_client_ || !nav_client_->action_server_is_ready()) {
+    return "Nav2 is not available";
+  }
+  return "";
+}
+
+bool StateManager::follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints)
+{
+  if (!trajectory_refusal(waypoints).empty()) {
+    return false;
+  }
+  trajectory_ = waypoints;
+  trajectory_index_ = 0;
+  trajectory_abort_count_ = 0;
+  trajectory_status_ = TrajectoryStatus::RUNNING;
+  trajectory_message_ = "Driving to waypoint 1";
+  transition_to(
+    RobotState::NAVIGATING,
+    "Manual trajectory of " + std::to_string(trajectory_.size()) + " waypoint(s)");
+  navigation_active_ = true;
+  send_trajectory_goal();
+  publish_trajectory_status();
+  return true;
+}
+
+void StateManager::send_trajectory_goal()
+{
+  NavigateToPose::Goal goal;
+  goal.pose.header.stamp = rclcpp::Time(0);
+  goal.pose.header.frame_id = MAP_FRAME;
+  goal.pose.pose.position = trajectory_.at(trajectory_index_);
+  goal.pose.pose.position.z = 0.0;
+  goal.pose.pose.orientation.w = 1.0;
+
+  const auto sequence = ++trajectory_goal_sequence_;
+  rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  options.goal_response_callback =
+    [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
+      if (sequence != trajectory_goal_sequence_) {
+        if (goal_handle) {
+          nav_client_->async_cancel_goal(goal_handle);
+        }
+        return;
+      }
+      if (!goal_handle) {
+        end_trajectory(
+          TrajectoryStatus::BLOCKED,
+          "Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
+        return;
+      }
+      trajectory_goal_handle_ = goal_handle;
+    };
+  options.result_callback =
+    [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+      if (sequence != trajectory_goal_sequence_) {
+        return;
+      }
+      trajectory_result(result.code);
+    };
+  nav_client_->async_send_goal(goal, options);
+}
+
+void StateManager::trajectory_result(rclcpp_action::ResultCode code)
+{
+  trajectory_goal_handle_.reset();
+  if (state_ != RobotState::NAVIGATING) {
+    return;
+  }
+  const bool retry =
+    code == rclcpp_action::ResultCode::ABORTED && trajectory_abort_count_ < trajectory_abort_limit_;
+  if (code == rclcpp_action::ResultCode::SUCCEEDED) {
+    advance_trajectory();
+  } else if (retry) {
+    ++trajectory_abort_count_;
+    RCLCPP_WARN(
+      get_logger(), "Waypoint %zu aborted, sending it again (%d/%d)",
+      trajectory_index_ + 1, trajectory_abort_count_, trajectory_abort_limit_);
+    send_trajectory_goal();
+  } else if (code == rclcpp_action::ResultCode::CANCELED) {
+    end_trajectory(
+      TrajectoryStatus::CANCELED,
+      "Navigation to waypoint " + std::to_string(trajectory_index_ + 1) + " was cancelled");
+  } else {
+    end_trajectory(
+      TrajectoryStatus::BLOCKED,
+      "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
+  }
+}
+
+void StateManager::advance_trajectory()
+{
+  ++trajectory_index_;
+  trajectory_abort_count_ = 0;
+  if (trajectory_index_ >= trajectory_.size()) {
+    trajectory_index_ = trajectory_.size() - 1;
+    end_trajectory(TrajectoryStatus::SUCCEEDED, "Trajectory completed");
+    return;
+  }
+  trajectory_message_ = "Driving to waypoint " + std::to_string(trajectory_index_ + 1);
+  send_trajectory_goal();
+  publish_trajectory_status();
+}
+
+void StateManager::abandon_trajectory(uint8_t status, const std::string & message)
+{
+  ++trajectory_goal_sequence_;
+  if (trajectory_goal_handle_ && nav_client_) {
+    nav_client_->async_cancel_goal(trajectory_goal_handle_);
+  }
+  trajectory_goal_handle_.reset();
+  trajectory_status_ = status;
+  trajectory_message_ = message;
+  if (status == TrajectoryStatus::BLOCKED) {
+    RCLCPP_WARN(get_logger(), "Trajectory blocked: %s", message.c_str());
+  }
+  publish_trajectory_status();
+}
+
+void StateManager::end_trajectory(uint8_t status, const std::string & message)
+{
+  abandon_trajectory(status, message);
+  navigation_active_ = false;
+  stop_robot();
+  transition_to(RobotState::IDLE, message);
+}
+
+void StateManager::clear_trajectory()
+{
+  trajectory_.clear();
+  trajectory_index_ = 0;
+  trajectory_abort_count_ = 0;
+  trajectory_status_ = TrajectoryStatus::IDLE;
+  trajectory_message_.clear();
+  stop_robot();
+  publish_trajectory_status();
+}
+
+void StateManager::publish_trajectory_status()
+{
+  TrajectoryStatus message;
+  message.robot_id = robot_id_;
+  message.status = trajectory_status_;
+  message.current_waypoint = static_cast<uint32_t>(trajectory_index_);
+  message.waypoint_count = static_cast<uint32_t>(trajectory_.size());
+  message.waypoints = trajectory_;
+  message.message = trajectory_message_;
+  trajectory_status_publisher_->publish(message);
+}
+
+void StateManager::follow_trajectory_callback(
+  const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
+  std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  response->message = trajectory_refusal(request->waypoints);
+  response->success = response->message.empty() && follow_trajectory(request->waypoints);
+  if (response->success) {
+    response->message = "Following " + std::to_string(request->waypoints.size()) + " waypoint(s)";
+  }
+}
+
+}  // namespace go2_state_manager
