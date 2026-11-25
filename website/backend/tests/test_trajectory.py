@@ -8,12 +8,13 @@ from constants.http_status import (
     ROBOT_UNAVAILABLE_CODE,
 )
 from constants.mission import MissionKind
+from constants.mission_record_status import MissionRecordStatus
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
-from constants.trajectory import MAX_WAYPOINTS, TrajectoryStatus
+from constants.trajectory import MAX_WAYPOINTS, TRAJECTORY_BLOCKED_EVENT, TrajectoryStatus
 from main import app
 from robot_client import RobotClient, RobotUnavailable
-from socket_events import emit_state_update
+from socket_events import emit_state_update, emit_trajectory_update
 
 WAYPOINTS = [{"x": 1.0, "y": 2.0}, {"x": -0.5, "y": 3.25}]
 
@@ -191,3 +192,60 @@ def test_trajectories_sent_to_two_robots_are_two_missions(client, monkeypatch):
         events = client.get(f"/api/missions/{mission_id}/logs").get_json()["events"]
         assert [(event["robot"], event["event"]) for event in events] == [
             (robot_id, "NAVIGATING"), (robot_id, "IDLE")]
+
+
+def _blocked(robot_id="go2_1"):
+    return {"id": robot_id, "status": TrajectoryStatus.BLOCKED, "waypointIndex": 1, "waypointCount": 2,
+            "waypoints": WAYPOINTS, "message": "Waypoint 2 cannot be reached"}
+
+
+def _follow(client, monkeypatch):
+    def follow_trajectory(robot_id, waypoints):
+        emit_state_update(robot_id, RobotState.NAVIGATING)
+        return True, "Following"
+
+    monkeypatch.setattr(extensions.robot_client, "follow_trajectory", follow_trajectory)
+    client.post("/api/robots/go2_1/trajectory", json={"waypoints": WAYPOINTS})
+
+
+@pytest.mark.parametrize("idle_first", [False, True])
+def test_a_blocked_trajectory_fails_its_mission(client, monkeypatch, idle_first):
+    _follow(client, monkeypatch)
+    if idle_first:
+        emit_state_update("go2_1", RobotState.IDLE)
+    emit_trajectory_update(_blocked())
+    if not idle_first:
+        emit_state_update("go2_1", RobotState.IDLE)
+
+    mission = client.get("/api/missions/1/logs").get_json()
+    assert mission["status"] == MissionRecordStatus.FAILED
+    assert client.get("/api/missions").get_json()["missions"][0]["status"] == MissionRecordStatus.FAILED
+    assert [event["robot"] for event in mission["events"] if event["event"] == TRAJECTORY_BLOCKED_EVENT] == ["go2_1"]
+
+
+def test_a_completed_trajectory_finishes_its_mission(client, monkeypatch):
+    _follow(client, monkeypatch)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    assert client.get("/api/missions/1/logs").get_json()["status"] == MissionRecordStatus.FINISHED
+
+
+def test_a_blocked_trajectory_is_logged_once(client, monkeypatch):
+    _follow(client, monkeypatch)
+    emit_state_update("go2_1", RobotState.IDLE)
+    emit_trajectory_update(_blocked())
+    emit_trajectory_update(_blocked())
+
+    events = client.get("/api/missions/1/logs").get_json()["events"]
+    assert [event["event"] for event in events].count(TRAJECTORY_BLOCKED_EVENT) == 1
+
+
+def test_a_blocked_trajectory_leaves_an_exploration_alone(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    client.post("/api/mission/start", json={"robots": ["go2_1"]})
+    emit_state_update("go2_1", RobotState.EXPLORING)
+
+    emit_trajectory_update(_blocked())
+
+    assert all(event["event"] != TRAJECTORY_BLOCKED_EVENT
+               for event in client.get("/api/missions/1/logs").get_json()["events"])

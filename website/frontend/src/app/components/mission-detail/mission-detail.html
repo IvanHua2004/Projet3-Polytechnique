@@ -49,9 +49,9 @@
                     [class.is-live]="last && isRunning(entry.status)"
                   >
                     <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
-                    <span [class]="'event-state ' + eventClass(event.event)">{{ eventLabel(event.event) }}</span>
+                    <span [class]="'event-state ' + eventClass(event.event)">{{ eventLabel(event.event) | uppercase }}</span>
                     @if (eventDetail(event); as detail) {
-                      <span class="event-detail">{{ detail }}</span>
+                      <span class="event-detail">{{ detail | uppercase }}</span>
                     }
                   </li>
                 } @empty {

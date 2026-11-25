@@ -1,34 +1,6 @@
 <app-dashboard-header />
 
 <app-page-shell title="Carte combinée de l'exploration">
-  <div class="edit-bar">
-    <button
-      type="button"
-      class="edit-toggle"
-      [class.active]="editing()"
-      [attr.aria-pressed]="editing()"
-      (click)="toggleEditing()"
-    >
-      {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
-    </button>
-    <button
-      type="button"
-      class="edit-toggle"
-      [class.active]="planning()"
-      [attr.aria-pressed]="planning()"
-      (click)="togglePlanning()"
-    >
-      {{ planning() ? 'Quitter la trajectoire' : 'Définir une trajectoire' }}
-    </button>
-    @if (editing()) {
-      <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
-    } @else if (planning()) {
-      <span class="edit-hint"
-        >Choisissez un robot, puis cliquez sur la carte pour placer ses points de passage.</span
-      >
-    }
-  </div>
-
   <div class="map-layout">
     <div class="combined-map">
       @if (map(); as map) {
@@ -156,8 +128,21 @@
         >
           {{ editing() ? 'Quitter le mode édition' : 'Mode édition' }}
         </button>
+        <button
+          type="button"
+          class="edit-toggle"
+          [class.active]="planning()"
+          [attr.aria-pressed]="planning()"
+          (click)="togglePlanning()"
+        >
+          {{ planning() ? 'Quitter la trajectoire' : 'Définir une trajectoire' }}
+        </button>
         @if (editing()) {
           <span class="edit-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</span>
+        } @else if (planning()) {
+          <span class="edit-hint"
+            >Choisissez un robot, puis cliquez sur la carte pour placer ses points de passage.</span
+          >
         }
       </div>
       @if (editing()) {

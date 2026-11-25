@@ -18,6 +18,7 @@ from constants.mission import (
 from constants.mission_record_status import MissionRecordStatus
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.robot_state import MISSION_END_STATES, RobotState
+from constants.trajectory import TRAJECTORY_BLOCKED_EVENT
 
 
 def _now():
@@ -37,7 +38,7 @@ def _last_events(document):
     last = {}
     for event in document["events"]:
         # An alert is not a state: the robot is still in the one before it.
-        if not event["event"].startswith(ALERT_EVENT_PREFIX):
+        if not event["event"].startswith(ALERT_EVENT_PREFIX) and event["event"] != TRAJECTORY_BLOCKED_EVENT:
             last[event["robot"]] = event["event"]
     return last
 
@@ -77,7 +78,7 @@ class MissionLogger:
                 self._latest_map = None
             if since is not None:
                 for arrived_at, entry, distance in self._recent:
-                    if arrived_at >= since:
+                    if arrived_at >= since and entry["robot"] in robot_ids:
                         self._record(entry, distance)
             return mission_id
 
@@ -121,6 +122,25 @@ class MissionLogger:
             closing["distances"] = mission["distances"]
         self._missions.update(closing, doc_ids=[mission_id])
 
+    def log_blocked_trajectory(self, robot_id):
+        with self._lock:
+            mission_id = self._mission_of(robot_id) or self._latest_trajectory(robot_id)
+            if mission_id is None:
+                return False
+            document = self._missions.get(doc_id=mission_id)
+            if document.get("kind") != MissionKind.TRAJECTORY or any(
+                    event["event"] == TRAJECTORY_BLOCKED_EVENT and event["robot"] == robot_id
+                    for event in document["events"]):
+                return False
+            entry = {"robot": robot_id, "event": TRAJECTORY_BLOCKED_EVENT, "at": _now()}
+            self._missions.update(add("events", [entry]), doc_ids=[mission_id])
+            return True
+
+    def _latest_trajectory(self, robot_id):
+        missions = [document.doc_id for document in self._missions.all()
+                    if document.get("kind") == MissionKind.TRAJECTORY and robot_id in _robots(document)]
+        return max(missions, default=None)
+
     def _status(self, document):
         last = _last_events(document)
         robots = _robots(document)
@@ -130,7 +150,8 @@ class MissionLogger:
             return MissionRecordStatus.IN_PROGRESS
         if not robots or any(last.get(robot) not in MISSION_END_STATES for robot in robots):
             return MissionRecordStatus.INTERRUPTED
-        if any(last[robot] == RobotState.ERROR for robot in robots):
+        if any(last[robot] == RobotState.ERROR for robot in robots) or any(
+                event["event"] == TRAJECTORY_BLOCKED_EVENT for event in document["events"]):
             return MissionRecordStatus.FAILED
         return MissionRecordStatus.FINISHED
 

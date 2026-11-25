@@ -233,8 +233,18 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_2', event: 'ALERT_CLIFF', at: EVENT_AT, position: { x: 68.77, y: -0.2 } }]);
 
-    expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff]);
-    expect(text('.event-detail')).toBe('près de (68.8, -0.2)');
+    expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase());
+    expect(text('.event-detail')).toBe('PRÈS DE (68.8, -0.2)');
+  });
+
+  it('should show a blocked trajectory among the events', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
+
+    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
+    expect(page().querySelector('.event-detail')).toBeNull();
   });
 
   it('should say why a robot went into maintenance', async () => {
@@ -243,7 +253,7 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT, reason: 'Robot fell over (roll 88 deg, pitch 2 deg)' }]);
 
-    expect(text('.event-detail')).toBe('(Robot fell over (roll 88 deg, pitch 2 deg))');
+    expect(text('.event-detail')).toBe('(ROBOT FELL OVER (ROLL 88 DEG, PITCH 2 DEG))');
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {

@@ -406,6 +406,17 @@ def test_missions_started_on_different_robots_run_side_by_side(logger):
     assert (logger.mission_map(1), logger.mission_map(2)) == (OLDER_MAP, MAP)
 
 
+def test_a_mission_started_alongside_another_only_takes_its_own_robots_states(logger, monkeypatch):
+    monkeypatch.setattr(mission_logger_module.time, "monotonic", lambda: 10.0)
+    logger.log("go2_1", RobotState.NAVIGATING)
+    logger.log("go2_2", RobotState.NAVIGATING)
+    logger.start(["go2_1"], since=5.0, kind=MissionKind.TRAJECTORY)
+    logger.start(["go2_2"], since=5.0, kind=MissionKind.TRAJECTORY)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_1", "NAVIGATING")]
+    assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [("go2_2", "NAVIGATING")]
+
+
 def test_a_robot_started_again_leaves_its_previous_mission(logger):
     logger.start(["go2_1", "go2_2"])
     logger.start(["go2_1"])

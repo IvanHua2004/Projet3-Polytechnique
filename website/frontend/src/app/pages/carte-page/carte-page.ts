@@ -178,12 +178,14 @@ export class CartePage {
 
   protected clickMap(event: MouseEvent, frame: HTMLElement): void {
     const target = event.target as HTMLElement;
-    if (target.closest('.robot-marker, .placed-obstacle')) {
+    if (target.closest('.robot-marker')) {
       return;
     }
     if (this.editing()) {
-      this.placeAt(event, frame);
-    } else if (this.canPlaceWaypoints()) {
+      if (!target.closest('.placed-obstacle')) {
+        this.placeAt(event, frame);
+      }
+    } else if (this.canPlaceWaypoints() && !target.closest('.waypoint')) {
       const point = this.worldPointAt(event, frame);
       if (point) {
         this.trajectoryData.addWaypoint(point);
