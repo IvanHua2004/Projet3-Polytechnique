@@ -3,6 +3,13 @@
     <img src="/homble-logo.webp" alt="Homble logo" class="team-logo" />
     <span class="team-name-text">HOMBLE</span>
   </a>
+
+  <nav class="tabs" aria-label="Navigation principale">
+    @for (tab of tabs; track tab.route) {
+      <a class="tab-btn" [routerLink]="tab.route" routerLinkActive="active">{{ tab.label }}</a>
+    }
+  </nav>
+
   <span class="status" role="status">
     Status&nbsp;:
     @if (connected()) {
@@ -21,9 +28,3 @@
 }
 
 <app-trajectory-alert />
-
-<nav class="tabs">
-  @for (tab of tabs; track tab.route) {
-    <a class="tab-btn" [routerLink]="tab.route" routerLinkActive="active">{{ tab.label }}</a>
-  }
-</nav>
