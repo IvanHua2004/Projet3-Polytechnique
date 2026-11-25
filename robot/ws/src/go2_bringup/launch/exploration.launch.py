@@ -285,9 +285,9 @@ def generate_launch_description():
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",
-            default_value="true",
+            default_value="false",
             description="Leave out the RGB camera to reduce Gazebo load; "
-                        "exploration only uses the Velodyne.",
+                        "required for semantic object detection.",
         ),
         DeclareLaunchArgument("disable_d455", default_value="true"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
@@ -328,7 +328,8 @@ def generate_launch_description():
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
                              "/*/follow_trajectory]'",
-            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /map]'",
+            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, "
+                               "/*/semantic_objects, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

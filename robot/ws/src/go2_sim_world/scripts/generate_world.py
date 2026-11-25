@@ -34,10 +34,10 @@ MAX_ATTEMPTS = 200
 
 WALL_COLOUR = "0.55 0.58 0.62"
 OBSTACLE_COLOURS = (
-    "0.85 0.55 0.2",
-    "0.3 0.45 0.75",
-    "0.7 0.35 0.45",
-    "0.4 0.6 0.45",
+    "0.90 0.55 0.15",  # pillar (orange)
+    "0.15 0.40 0.85",  # crate (blue)
+    "0.90 0.12 0.12",  # hazard (red)
+    "0.15 0.75 0.30",  # medkit (green)
 )
 
 

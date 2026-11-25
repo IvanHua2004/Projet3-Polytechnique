@@ -302,6 +302,20 @@ def launch_setup(context, *args, **kwargs):
             "joint_group_effort_controller", controller_manager, namespace),
     )
 
+    semantic_detector_node = Node(
+        package="go2_bringup",
+        executable="semantic_detector_node.py",
+        name="semantic_detector_node",
+        output="screen",
+        parameters=[{
+            "robot_id": namespace or "go2_1",
+            "map_frame": "map",
+            "camera_frame": prefix + "camera_link",
+        }],
+        remappings=[] if namespace else [("semantic_objects", "/go2_1/semantic_objects")],
+        condition=UnlessCondition(LaunchConfiguration("disable_camera")),
+    )
+
     inner = [
         SetParameter(name="use_sim_time", value=True),
         robot_state_publisher_node,
@@ -312,6 +326,7 @@ def launch_setup(context, *args, **kwargs):
         state_estimator_node,
         state_manager_node,
         exploration_node,
+        semantic_detector_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         map_to_odom_tf_node,

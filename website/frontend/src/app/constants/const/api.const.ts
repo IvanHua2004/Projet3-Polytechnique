@@ -6,6 +6,7 @@ export enum SocketEvent {
   ObstaclesUpdate = 'obstacles_update',
   MissionsUpdate = 'missions_update',
   TrajectoryUpdate = 'trajectory_update',
+  SemanticObjectsUpdate = 'semantic_objects_update',
 }
 
 export enum ApiEndpoint {
@@ -15,4 +16,5 @@ export enum ApiEndpoint {
   Missions = '/missions',
   MissionReturnHome = '/mission/return-to-base',
   Obstacles = '/obstacles',
+  SemanticObjects = '/semantic-objects',
 }

@@ -6,6 +6,11 @@ import { PageShell } from '@app/components/page-shell/page-shell';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
 import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
 import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import {
+  DEFAULT_SEMANTIC_META,
+  SEMANTIC_CATEGORIES,
+  SEMANTIC_CATEGORY_MAP,
+} from '@app/constants/const/semantic.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { TrajectoryStatus, Waypoint } from '@app/constants/interfaces/trajectory.interface';
@@ -14,6 +19,7 @@ import { MapDataService } from '@app/services/map-data.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
+import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import {
   MapPoint,
@@ -34,6 +40,7 @@ export class CartePage {
   private readonly robotData = inject(RobotDataService);
   private readonly robotSocket = inject(RobotSocketService);
   private readonly obstacleData = inject(ObstacleService);
+  private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
 
   protected readonly map = inject(MapDataService).current;
@@ -49,6 +56,8 @@ export class CartePage {
 
   protected readonly editing = signal(false);
   protected readonly placedObstacles = this.obstacleData.all;
+  protected readonly semanticObjects = this.semanticObjectData.all;
+  protected readonly semanticCategories = SEMANTIC_CATEGORIES;
   protected readonly planning = this.trajectoryData.planning;
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
 
@@ -113,6 +122,27 @@ export class CartePage {
       .filter((marker) => isInsideMap(marker.point));
   });
 
+  protected readonly semanticMarkers = computed(() => {
+    const map = this.map();
+    if (!map) {
+      return [];
+    }
+    return this.semanticObjects()
+      .map((object) => ({
+        object,
+        meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+        point: toMapPercent(map, object.x, object.y),
+      }))
+      .filter((marker) => isInsideMap(marker.point));
+  });
+
+  protected readonly semanticCatalog = computed(() =>
+    this.semanticObjects().map((object) => ({
+      object,
+      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+    })),
+  );
+
   protected readonly obstacleMarkers = computed(() => {
     const map = this.map();
     if (!map) {
@@ -126,6 +156,27 @@ export class CartePage {
       }))
       .filter((marker) => isInsideMap(marker.point));
   });
+
+  protected readonly semanticMarkers = computed(() => {
+    const map = this.map();
+    if (!map) {
+      return [];
+    }
+    return this.semanticObjects()
+      .map((object) => ({
+        object,
+        meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+        point: toMapPercent(map, object.x, object.y),
+      }))
+      .filter((marker) => isInsideMap(marker.point));
+  });
+
+  protected readonly semanticCatalog = computed(() =>
+    this.semanticObjects().map((object) => ({
+      object,
+      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+    })),
+  );
 
   protected toggleEditing(): void {
     this.editing.update((editing) => !editing);

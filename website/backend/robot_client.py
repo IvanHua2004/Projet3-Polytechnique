@@ -17,6 +17,11 @@ from constants.obstacle import (
     SPAWN_OBSTACLE_TYPE,
 )
 from constants.robot_state import STATE_NAMES, RobotState
+from constants.semantic import (
+    SEMANTIC_MERGE_RADIUS_M,
+    SEMANTIC_OBJECTS_TOPIC_SUFFIX,
+    SEMANTIC_OBJECTS_TYPE,
+)
 from constants.trajectory import (
     FOLLOW_TRAJECTORY_TYPE,
     TRAJECTORY_STATUS_NAMES,
@@ -50,6 +55,7 @@ class _RobotInterface(NamedTuple):
     follow_trajectory: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
+    semantic_objects: roslibpy.Topic
 
 
 class RobotClient:
@@ -69,6 +75,8 @@ class RobotClient:
         self._mission_distances = {}
         self._last_emitted_battery = {}
         self._trajectories = {}
+        self._semantic_by_robot = {}
+        self._semantic_objects = []
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
@@ -94,6 +102,31 @@ class RobotClient:
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
                     if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def semantic_objects(self):
+        with self._status_lock:
+            return list(self._semantic_objects)
+
+    def record_semantic_objects(self, robot_id, message):
+        """Merge semantic detections across robots; return list if changed, else None."""
+        incoming = [
+            {
+                "category": str(obj.get("category", "")),
+                "x": float(obj.get("x", 0.0)),
+                "y": float(obj.get("y", 0.0)),
+                "confidence": float(obj.get("confidence", 0.0)),
+                "detectedBy": str(obj.get("detected_by") or robot_id),
+            }
+            for obj in (message.get("objects") or [])
+            if obj.get("category")
+        ]
+        with self._status_lock:
+            self._semantic_by_robot[robot_id] = incoming
+            merged = self._merge_semantic_objects(self._semantic_by_robot)
+            if merged == self._semantic_objects:
+                return None
+            self._semantic_objects = merged
+        return list(merged)
 
     def record_trajectory(self, robot_id, message):
         """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
@@ -187,7 +220,8 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None):
+    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None,
+                on_semantic_objects=None):
         def on_message(robot_id, message):
             state = self.record_state(robot_id, message)
             if state is not None:
@@ -203,6 +237,10 @@ class RobotClient:
             if on_trajectory is not None:
                 robot.trajectory.subscribe(
                     lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
+            if on_semantic_objects is not None:
+                robot.semantic_objects.subscribe(
+                    lambda message, robot_id=robot_id: self._on_semantic_objects(
+                        robot_id, message, on_semantic_objects))
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -263,12 +301,62 @@ class RobotClient:
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            semantic_objects=roslibpy.Topic(
+                self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE),
         )
 
     def _on_trajectory(self, robot_id, message, on_trajectory):
         trajectory = self.record_trajectory(robot_id, message)
         if trajectory is not None:
             on_trajectory(trajectory)
+
+    def _on_semantic_objects(self, robot_id, message, on_semantic_objects):
+        objects = self.record_semantic_objects(robot_id, message)
+        if objects is not None:
+            on_semantic_objects(objects)
+
+    @staticmethod
+    def _merge_semantic_objects(by_robot):
+        clusters = []
+        for robot_id in sorted(by_robot):
+            for obj in by_robot[robot_id]:
+                matched = None
+                for cluster in clusters:
+                    if (cluster["category"] == obj["category"] and
+                            math.hypot(cluster["x"] - obj["x"], cluster["y"] - obj["y"]) <= SEMANTIC_MERGE_RADIUS_M):
+                        matched = cluster
+                        break
+                if matched is not None:
+                    count = matched["count"]
+                    matched["x"] = (matched["x"] * count + obj["x"]) / (count + 1)
+                    matched["y"] = (matched["y"] * count + obj["y"]) / (count + 1)
+                    matched["confidence"] = max(matched["confidence"], obj["confidence"])
+                    matched["count"] = count + 1
+                    if obj["detectedBy"] not in matched["robots"]:
+                        matched["robots"].append(obj["detectedBy"])
+                else:
+                    clusters.append({
+                        "category": obj["category"],
+                        "x": obj["x"],
+                        "y": obj["y"],
+                        "confidence": obj["confidence"],
+                        "count": 1,
+                        "robots": [obj["detectedBy"]],
+                    })
+        counts = {}
+        result = []
+        for cluster in clusters:
+            category = cluster["category"]
+            counts[category] = counts.get(category, 0) + 1
+            result.append({
+                "id": f"{category}-{counts[category]}",
+                "category": category,
+                "x": round(cluster["x"], 2),
+                "y": round(cluster["y"], 2),
+                "confidence": round(cluster["confidence"], 2),
+                "detectedBy": ", ".join(sorted(cluster["robots"])),
+            })
+        return result
 
     def _robot(self, robot_id):
         if robot_id not in self._robots:

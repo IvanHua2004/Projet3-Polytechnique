@@ -24,6 +24,7 @@ past that lives in [`docs/`](docs/):
 | Guide | Read it when |
 |---|---|
 | [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `node_controller`, adding a mission algorithm |
+| [semantic-map.md](docs/semantic-map.md) | semantic object categories, camera detection, and 2D map projection |
 | [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, health checks, the settings navigation depends on |
 | [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |

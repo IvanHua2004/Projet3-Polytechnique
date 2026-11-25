@@ -332,3 +332,8 @@ def stop_mission():
 
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
+
+
+@api.route("/api/semantic-objects", methods=["GET"])
+def list_semantic_objects():
+    return jsonify(objects=robot_client.semantic_objects())

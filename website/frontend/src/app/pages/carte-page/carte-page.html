@@ -69,6 +69,27 @@
             ></div>
           }
 
+          @for (marker of semanticMarkers(); track marker.object.id) {
+            <div
+              class="marker semantic-marker"
+              [style.left.%]="marker.point.left"
+              [style.top.%]="marker.point.top"
+              [style.--semantic-color]="marker.meta.color"
+              [title]="
+                marker.meta.label +
+                ' (' +
+                marker.object.x.toFixed(2) +
+                ' m, ' +
+                marker.object.y.toFixed(2) +
+                ' m) — ' +
+                marker.object.detectedBy
+              "
+            >
+              <span class="semantic-badge">{{ marker.meta.badge }}</span>
+              <span class="semantic-label">{{ marker.meta.label }}</span>
+            </div>
+          }
+
           <svg
             class="path-layer"
             viewBox="0 0 100 100"
@@ -198,6 +219,34 @@
             <span class="legend-swatch grid"></span>
             <span>Case de {{ gridSpacingM }} m</span>
           </div>
+        </section>
+        <section class="legend-section" aria-label="Carte sémantique">
+          <div class="legend-title">Objets d'intérêt ({{ semanticCatalog().length }})</div>
+          @for (entry of semanticCategories; track entry.category) {
+            <div class="legend-item">
+              <span class="semantic-legend-badge" [style.background]="entry.color">{{
+                entry.badge
+              }}</span>
+              <span>{{ entry.label }}</span>
+            </div>
+          }
+          @if (semanticCatalog().length === 0) {
+            <p class="semantic-empty">Aucun objet détecté pour l'instant.</p>
+          } @else {
+            <ul class="semantic-list">
+              @for (item of semanticCatalog(); track item.object.id) {
+                <li class="semantic-list-item">
+                  <span class="semantic-legend-badge" [style.background]="item.meta.color">{{
+                    item.meta.badge
+                  }}</span>
+                  <span class="semantic-item-name">{{ item.meta.label }}</span>
+                  <span class="semantic-item-coords">
+                    ({{ item.object.x.toFixed(2) }}, {{ item.object.y.toFixed(2) }}) m
+                  </span>
+                </li>
+              }
+            </ul>
+          }
         </section>
       </div>
     </div>

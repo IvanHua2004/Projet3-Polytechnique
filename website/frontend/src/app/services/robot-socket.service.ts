@@ -5,6 +5,7 @@ import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
+import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
 import { TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
@@ -12,6 +13,7 @@ import { MapDataService } from '@app/services/map-data.service';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
+import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { environment } from '@environments/environment';
 
@@ -21,6 +23,7 @@ export class RobotSocketService {
   private readonly mapData = inject(MapDataService);
   private readonly obstacleData = inject(ObstacleService);
   private readonly missionHistory = inject(MissionHistoryService);
+  private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
@@ -49,6 +52,9 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.MissionsUpdate, () => this.missionHistory.notifyChanged());
     this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
       this.trajectoryData.update(trajectory),
+    );
+    this.socket.on(SocketEvent.SemanticObjectsUpdate, (objects: SemanticObject[]) =>
+      this.semanticObjectData.set(objects ?? []),
     );
   }
 }
