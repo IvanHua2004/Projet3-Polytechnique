@@ -199,11 +199,16 @@ void StateManager::exploration_status_callback(
     active_algorithm_.clear();
     transition_to(RobotState::IDLE);
   } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {
-    navigation_active_ = false;
+    // Return home instead of waiting where the exploration gave up. Going
+    // straight from EXPLORING to RETURNING keeps the walk back in the mission,
+    // which the ground station would close on an IDLE in between. The explorer
+    // has already stopped, so there is no behaviour left to wait for.
     active_algorithm_.clear();
-    transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
-    // Return home instead of waiting where the exploration gave up.
-    return_home();
+    RCLCPP_WARN(get_logger(), "Exploration ended (status FAILED); returning home");
+    if (!return_home()) {
+      navigation_active_ = false;
+      transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
+    }
   }
 }
 
