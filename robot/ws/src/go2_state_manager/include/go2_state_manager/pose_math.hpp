@@ -13,6 +13,14 @@ namespace go2_state_manager
 
 double planar_distance(double from_x, double from_y, double to_x, double to_y);
 
+struct Tilt
+{
+  double roll;
+  double pitch;
+};
+
+Tilt tilt_of(const geometry_msgs::msg::Quaternion & orientation);
+
 bool tilted_beyond(const geometry_msgs::msg::Quaternion & orientation, double max_tilt_rad);
 
 bool is_unset(const geometry_msgs::msg::Quaternion & orientation);

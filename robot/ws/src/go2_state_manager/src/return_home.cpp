@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -93,6 +94,7 @@ bool StateManager::return_home()
 
   reset_return_home();
   rth_abort_count_ = 0;
+  rth_abort_distance_ = std::numeric_limits<double>::infinity();
 
   transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
 
@@ -197,11 +199,24 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     complete_return_home();
   } else if (retry) {
     // Nav2 also aborts on a passing hiccup, such as a late transform under load.
+    if (dist < rth_abort_distance_ - RTH_PROGRESS_RESET_DISTANCE) {
+      rth_abort_count_ = 0;
+    }
+    rth_abort_distance_ = dist;
     ++rth_abort_count_;
     RCLCPP_WARN(
-      get_logger(), "Return-home navigation aborted (dist=%.2f), sending it again (%d/%d).",
-      dist, rth_abort_count_, abort_limit_);
-    send_return_home_goal();
+      get_logger(),
+      "Return-home navigation aborted (dist=%.2f), sending it again in %d s (%d/%d).",
+      dist, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
+      rth_abort_count_, abort_limit_);
+    rth_retry_timer_ = create_wall_timer(
+      timing::RTH_ABORT_RETRY_DELAY,
+      [this]() {
+        cancel_rth_retry();
+        if (state_ == RobotState::RETURNING) {
+          send_return_home_goal();
+        }
+      });
   } else {
     RCLCPP_WARN(
       get_logger(),

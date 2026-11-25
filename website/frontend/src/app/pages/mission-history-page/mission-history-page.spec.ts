@@ -8,10 +8,12 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/const/mission.const';
+import { SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
@@ -216,6 +218,25 @@ describe('MissionHistoryPage', () => {
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
     expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
+  });
+
+  it('should spell out an alert among the events, with where the hazard is', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_2', event: 'ALERT_CLIFF', at: EVENT_AT, position: { x: 68.77, y: -0.2 } }]);
+
+    expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff]);
+    expect(text('.event-detail')).toBe('près de (68.8, -0.2)');
+  });
+
+  it('should say why a robot went into maintenance', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT, reason: 'Robot fell over (roll 88 deg, pitch 2 deg)' }]);
+
+    expect(text('.event-detail')).toBe('(Robot fell over (roll 88 deg, pitch 2 deg))');
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {

@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/msg/safety_alert.hpp"
 #include "go2_msgs/msg/trajectory_status.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
@@ -26,10 +29,12 @@
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
+#include "go2_state_manager/pose_math.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
 #ifndef STATE_MANAGER_INTERNALS
@@ -117,6 +122,9 @@ STATE_MANAGER_INTERNALS:
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message);
   void record_initial_pose(const nav_msgs::msg::Odometry & message);
 
+  void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message);
+  void report_fall(const Tilt & tilt);
+
   struct BehaviorClients
   {
     rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr start;
@@ -144,6 +152,7 @@ STATE_MANAGER_INTERNALS:
   bool mission_stop_pending_{false};
   std::string active_algorithm_;
   uint8_t state_{RobotState::IDLE};
+  std::string error_reason_;
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
   rclcpp::Time last_odom_;
@@ -167,6 +176,7 @@ STATE_MANAGER_INTERNALS:
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
   int rth_retry_count_{0};
   int rth_abort_count_{0};
+  double rth_abort_distance_{std::numeric_limits<double>::infinity()};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};
@@ -177,6 +187,8 @@ STATE_MANAGER_INTERNALS:
   uint64_t trajectory_goal_sequence_{0};
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   uint8_t previous_state_{RobotState::IDLE};
+  std::optional<rclcpp::Time> tilted_since_;
+  bool fall_reported_{false};
   IdentifyGesture identify_gesture_;
   std::chrono::steady_clock::time_point identify_started_;
   std::map<std::string, BehaviorClients> behavior_clients_;
@@ -185,7 +197,9 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr body_pose_publisher_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
+  rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
     exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;

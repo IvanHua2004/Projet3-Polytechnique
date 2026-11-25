@@ -192,3 +192,17 @@ Two things to look for, both of which are normal:
   went there. A map only fills in where the robot has actually been, which is the
   whole point of R.F.4.
 
+
+## Lidar odometry
+
+SLAM follows odometry along a corridor, where a 2D scan cannot measure
+progress. CHAMP's leg odometry gave 0.65 to 1.05 of the distance walked,
+depending on speed and terrain, so the maps of two robots drifted apart and
+the merged map showed the same tunnel twice, or 5 m off at the far end of
+`tunnels.sdf`.
+
+`robot.launch.py` therefore runs `rko_lio` (lidar and IMU) on every robot with
+a Velodyne, and `footprint_to_odom_ekf` takes x, y and yaw from it, with the
+legs' velocities in between scans. Measured on 13 November 2026 against
+Gazebo's ground truth: 0.99 to 1.01 of the distance on twelve Nav2 legs, and
+the merged map of the whole 86 m network within about 0.5 m of the walls.

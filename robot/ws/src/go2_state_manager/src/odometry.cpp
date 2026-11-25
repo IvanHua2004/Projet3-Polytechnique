@@ -27,11 +27,6 @@ void StateManager::odom_callback(const nav_msgs::msg::Odometry::SharedPtr messag
     record_initial_pose(*message);
   }
 
-  if (tilted_beyond(message->pose.pose.orientation, MAX_TILT_RAD)) {
-    transition_to(RobotState::ERROR, "Robot fell over (tilt > 60 deg)");
-    return;
-  }
-
   // Check if robot has returned to starting point (within tolerance) and stopped
   if (state_ == RobotState::RETURNING && navigation_active_) {
     const bool stopped = linear_speed_ <= moving_speed_threshold_ &&

@@ -83,6 +83,12 @@ void StateManager::create_interfaces()
   cmd_vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>(topics::CMD_VEL, QUEUE_DEPTH);
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
     topics::ODOM, QUEUE_DEPTH, std::bind(&StateManager::odom_callback, this, _1));
+  // Falls are detected from the IMU: odom comes from a 2D filter whose roll
+  // and pitch are always zero.
+  imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
+    topics::IMU, rclcpp::SensorDataQoS(), std::bind(&StateManager::imu_callback, this, _1));
+  safety_alert_publisher_ =
+    create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
     topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
@@ -182,6 +188,7 @@ void StateManager::transition_to(uint8_t next_state, const std::string & reason)
     abandon_trajectory(TrajectoryStatus::CANCELED, reason);
   }
 
+  error_reason_ = next_state == RobotState::ERROR ? reason : "";
   if (next_state == RobotState::ERROR) {
     RCLCPP_ERROR(
       get_logger(), "State transition: %u -> %u (reason: %s)",
@@ -235,6 +242,7 @@ void StateManager::publish_state(bool from_timer)
   message.pose = pose_;
   message.mission_distance = static_cast<float>(mission_distance_);
   message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
+  message.reason = state_ == RobotState::ERROR ? error_reason_ : "";
   publisher_->publish(message);
   if (from_timer) {
     publish_trajectory_status();

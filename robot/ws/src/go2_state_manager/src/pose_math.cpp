@@ -12,17 +12,19 @@ double planar_distance(double from_x, double from_y, double to_x, double to_y)
   return std::hypot(to_x - from_x, to_y - from_y);
 }
 
-bool tilted_beyond(const geometry_msgs::msg::Quaternion & orientation, double max_tilt_rad)
+Tilt tilt_of(const geometry_msgs::msg::Quaternion & orientation)
 {
   const auto & q = orientation;
   const double sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z);
   const double cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
-  const double roll = std::atan2(sinr_cosp, cosr_cosp);
-
   const double sinp = std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0);
-  const double pitch = std::asin(sinp);
+  return {std::atan2(sinr_cosp, cosr_cosp), std::asin(sinp)};
+}
 
-  return std::abs(roll) > max_tilt_rad || std::abs(pitch) > max_tilt_rad;
+bool tilted_beyond(const geometry_msgs::msg::Quaternion & orientation, double max_tilt_rad)
+{
+  const Tilt tilt = tilt_of(orientation);
+  return std::abs(tilt.roll) > max_tilt_rad || std::abs(tilt.pitch) > max_tilt_rad;
 }
 
 bool is_unset(const geometry_msgs::msg::Quaternion & orientation)

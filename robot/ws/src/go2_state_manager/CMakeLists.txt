@@ -13,6 +13,7 @@ find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 
 set(STATE_MANAGER_DEPENDENCIES
@@ -24,11 +25,13 @@ set(STATE_MANAGER_DEPENDENCIES
   rclcpp
   rclcpp_action
   rclcpp_components
+  sensor_msgs
   std_srvs
 )
 
 set(STATE_MANAGER_SOURCES
   src/battery.cpp
+  src/fall.cpp
   src/identify.cpp
   src/mission.cpp
   src/odometry.cpp
@@ -83,6 +86,7 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_state_manager
     test/test_battery.cpp
+    test/test_fall.cpp
     test/test_identify.cpp
     test/test_mission.cpp
     test/test_odometry.cpp

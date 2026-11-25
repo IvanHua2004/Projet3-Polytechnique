@@ -85,7 +85,7 @@ the frontend receives.
 | GET | `/api/missions/:id` | Mission detail |
 | GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
-| GET | `/api/missions/analysis` | Aggregated analysis across missions (R.F.16, shape TBD) |
+| GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |
 
 ```jsonc
 // POST save
@@ -119,9 +119,16 @@ the frontend receives.
 // still running, or over before the robots sent one.
 // → 200 { "image": "data:image/png;base64,...", "width": 244, "height": 205,
 //         "resolution": 0.05, "origin": { "x": -6.1, "y": -5.1 } }
+
+// GET missions/analysis: the completed missions only, oldest first. exploredAreaM2 is
+// null without a saved map; distanceM and batteryUsed are null, and batteryCurve empty,
+// for a mission recorded before the battery and the distance were.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "durationSec": 760.0,
+//         "robots": ["go2_1", "go2_2"], "exploredAreaM2": 118.48, "distanceM": 328.76,
+//         "batteryUsed": 15.3, "batteryCurve": [{ "distance": 0.0, "battery": 98.0 }] }] }
 ```
 
-### Obstacles (R.F.18, simulation)
+### Obstacles (simulation)
 
 The map page's edit mode drops obstacles into the simulated world: the backend
 forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
@@ -147,6 +154,25 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
 //         "message": "spawned obstacle_1 at (2.00, -1.50)" }
 ```
 
+### Safety alerts
+
+A robot stops itself short of a drop, whatever is driving it (`cliff_guard`, in
+`go2_nav`), and says so once as the stop begins. The backend dates the alert,
+keeps it in `data/alerts.json`, mission or not, and adds it to the running
+mission's events as `ALERT_<cause>`.
+
+| Method | Route | Notes |
+|---|---|---|
+| GET | `/api/alerts?limit=` | The most recent alerts first → `{ alerts: [alert, …], total }`; 400 if `limit` is not a positive integer |
+
+```jsonc
+// An alert. cause: "CLIFF" (the ground ends in a drop in the robot's way),
+// "SENSOR_SILENT" (the depth camera that watches for drops went quiet) or
+// "UNKNOWN". at: when the backend received it. distance: metres from the
+// robot's centre to the drop, 0 when the cause has none.
+{ "id": 7, "robot": "go2_1", "cause": "CLIFF", "at": "2026-11-11T19:02:15+00:00", "distance": 0.83 }
+```
+
 ### Config
 
 | Method | Path | Description |
@@ -167,6 +193,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
 | `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
+| `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -203,6 +230,7 @@ entry below must be added there too.
 | Topic | Type | Notes | Status |
 |---|---|---|---|
 | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
+| `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cause` (0 `CLIFF`, 1 `SENSOR_SILENT`), `stamp`, `distance`. Published by `cliff_guard` once as it stops the robot short of a drop, whatever was driving it. The backend dates it, logs it and forwards it as `safety_alert` | Implemented (sim) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -236,6 +264,9 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
+| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance }` | `cliff_guard_node.cpp` → `robot_client.py` |
+| backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance }` | `socket_events.py` → `robot-socket.service.ts` |
+| frontend → backend | HTTP | `GET /api/alerts?limit=` | none → `{ alerts, total }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -286,3 +317,26 @@ mission, which the robot's state manager sums from its odometry while it is
 offset; the dashboard shows them in local time. `GET /api/missions` sorts by date,
 duration, robots (how many, then their names) or distance. The platform R.F.12 asks
 for is not stored: every mission runs in simulation for now.
+
+While a robot is in a mission, the backend also samples its battery and the distance
+it has covered since the start, every 5 s and once more when it leaves the mission.
+That distance, used by the analyses below, is summed by the backend from the positions of
+`robot_state`, apart from `mission_distance`; moves under 5 cm are
+ignored, as a robot standing still reports a pose that jitters.
+
+### Comparative analyses (R.F.16)
+
+The "Analyses" page compares the completed missions of that database: those whose
+robots have all reported `IDLE` or `ERROR`. It asks for at least five and shows the
+eight most recent, with their figures in a table under two charts:
+
+- **Vitesse d'exploration par mission** (columns, m²/min): the area of the cells
+  known in the map saved at the end of the mission, free or occupied, divided by the
+  time from its start to its last event. It shows how fast the fleet maps the
+  environment, and which missions were slowed down, by obstacles or a lost link for
+  instance.
+- **Batterie selon la distance parcourue** (one line per mission): the mean battery
+  of the robots of the mission against the distance they have covered together. The
+  slope is the energy a metre costs: a line that falls faster is a mission that used
+  more battery for the same distance. The table gives it as "Autonomie", the metres
+  covered per percent of battery.

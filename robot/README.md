@@ -24,6 +24,7 @@ past that lives in [`docs/`](docs/):
 | Guide | Read it when |
 |---|---|
 | [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `node_controller`, adding a mission algorithm |
+| [nav2-settings.md](docs/nav2-settings.md) | why each Nav2 setting has its value, with the measurements |
 | [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, health checks, the settings navigation depends on |
 | [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |
@@ -328,7 +329,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
-| `disable_d455` | `true` | Leave out the RealSense depth camera |
+| `disable_d455` | `false` | Leave out the RealSense depth camera, and with it the stop short of a drop |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
@@ -365,6 +366,16 @@ boundary between free and unknown space never closes. It is still reachable:
 ```bash
 ros2 launch go2_bringup sim.launch.py \
   world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
+```
+
+`tunnels.sdf` is the course's world
+([source](https://github.com/lajoiepy/inf3995-simulation)): corridors, hills
+and a ramp up to a gallery. Start the robots in its flat north-west room:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
+  world_init_x:=-8.8 world_init_y:=14.4
 ```
 
 ### Driving the robot
@@ -615,11 +626,14 @@ of obstacles, too high and low obstacles are missed.
 
 Velocity commands reach the robot as
 `controller_server` to `/cmd_vel_nav` to `velocity_smoother` to
-`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel`, which CHAMP
-subscribes to. Every link in that chain has to be configured or the robot sits
-still while Nav2 reports a perfectly good plan. Under a namespace every one of
-those is prefixed, `/go2_1/cmd_vel` and so on, and the remap that feeds CHAMP
-is relative for exactly that reason.
+`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel` to `cliff_guard` to
+`/cmd_vel_safe`, which CHAMP subscribes to. Every link in that chain has to be
+configured or the robot sits still while Nav2 reports a perfectly good plan.
+Under a namespace every one of those is prefixed, `/go2_1/cmd_vel` and so on,
+and the remap that feeds CHAMP is relative for exactly that reason.
+
+`cliff_guard` stops any command that heads for a drop; see
+[navigation.md](docs/navigation.md#stopping-short-of-a-drop).
 
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier

@@ -32,6 +32,8 @@ inline constexpr const char * STATE = "state";
 inline constexpr const char * BODY_POSE = "body_pose";
 inline constexpr const char * CMD_VEL = "cmd_vel";
 inline constexpr const char * ODOM = "odom";
+inline constexpr const char * IMU = "imu/data";
+inline constexpr const char * SAFETY_ALERT = "safety_alert";
 inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
@@ -88,6 +90,10 @@ inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};
+// Resent at once after an abort, the goal was refused by the same planner
+// state and the robot went to ERROR within a second.
+inline constexpr seconds RTH_ABORT_RETRY_DELAY{3};
+inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
 }  // namespace timing
@@ -96,6 +102,8 @@ inline constexpr int QUEUE_DEPTH = 10;
 inline constexpr double MIN_BATTERY_PERCENT = 0.0;
 inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
+// Progress beyond this since the last return-home abort means the robot is not stuck.
+inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
 
 }  // namespace go2_state_manager

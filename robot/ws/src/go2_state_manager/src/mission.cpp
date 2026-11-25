@@ -202,6 +202,8 @@ void StateManager::exploration_status_callback(
     navigation_active_ = false;
     active_algorithm_.clear();
     transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
+    // Return home instead of waiting where the exploration gave up.
+    return_home();
   }
 }
 
