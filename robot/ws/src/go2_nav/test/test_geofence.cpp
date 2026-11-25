@@ -1,0 +1,152 @@
+// Copyright 2026 INF3995-102
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "go2_nav/geofence.hpp"
+
+namespace
+{
+using go2_nav::Geofence;
+using go2_nav::ZonePoint;
+
+constexpr double EPSILON = 1e-9;
+
+// The 3 m by 2 m rectangle the dashboard sends for min (0, 0), max (3, 2).
+Geofence rectangle(double min_x, double min_y, double max_x, double max_y)
+{
+  const std::vector<ZonePoint> corners{{min_x, min_y}, {max_x, min_y}, {max_x, max_y},
+    {min_x, max_y}};
+  const auto zone = Geofence::from(corners);
+  EXPECT_TRUE(zone.has_value());
+  return *zone;
+}
+
+TEST(GeofenceTest, RefusesWhatIsNotAConvexPolygon)
+{
+  std::string why;
+  EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}}, &why));
+  EXPECT_EQ(why, "The zone needs at least 3 vertices");
+  EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}, {NAN, 1}}, &why));
+  EXPECT_EQ(why, "The zone's vertices must have finite coordinates");
+  EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}, {2, 0}}, &why));
+  EXPECT_EQ(why, "The zone has no area");
+  EXPECT_FALSE(Geofence::from({{0, 0}, {0, 0}, {0, 0}, {1, 1}}, &why));
+  EXPECT_EQ(why, "The zone has no area");
+  // An L shape, and a star whose every turn goes the same way.
+  EXPECT_FALSE(Geofence::from({{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}}, &why));
+  EXPECT_EQ(why, "The zone must be convex");
+  std::vector<ZonePoint> star;
+  for (int k = 0; k < 5; ++k) {
+    const double angle = 2.0 * M_PI * ((2 * k) % 5) / 5.0;
+    star.push_back({std::cos(angle), std::sin(angle)});
+  }
+  EXPECT_FALSE(Geofence::from(star, &why));
+  EXPECT_EQ(why, "The zone must be convex");
+}
+
+TEST(GeofenceTest, RefusesASpikeButNotAStraightVertexRoundedToFloats)
+{
+  std::string why;
+  EXPECT_FALSE(Geofence::from({{0, 0}, {4, 0}, {3, 1}, {4, 0}, {4, 4}, {0, 4}}, &why));
+  EXPECT_EQ(why, "The zone must be convex");
+  const auto rounded = [](double value) {return static_cast<double>(static_cast<float>(value));};
+  EXPECT_TRUE(
+    Geofence::from(
+      {{0, 0}, {rounded(10.0 / 3.0), rounded(1.0 / 3.0)}, {10, 1}, {10, 11}, {0, 10}}));
+}
+
+TEST(GeofenceTest, TakesEitherOrderAndRepeatedVertices)
+{
+  const auto clockwise = Geofence::from({{0, 2}, {3, 2}, {3, 0}, {0, 0}, {0, 2}});
+  ASSERT_TRUE(clockwise.has_value());
+  EXPECT_EQ(clockwise->vertices().size(), 4U);
+  EXPECT_NEAR(clockwise->area(), 6.0, EPSILON);
+  EXPECT_TRUE(clockwise->contains({1.5, 1.0}));
+}
+
+TEST(GeofenceTest, DepthIsTheDistanceToTheNearestEdge)
+{
+  const Geofence zone = rectangle(0, 0, 3, 2);
+  EXPECT_NEAR(zone.depth({1.5, 1.0}), 1.0, EPSILON);
+  EXPECT_NEAR(zone.depth({0.2, 1.0}), 0.2, EPSILON);
+  EXPECT_LT(zone.depth({-0.5, 1.0}), 0.0);
+  EXPECT_TRUE(zone.contains({0.2, 1.0}, 0.2));
+  EXPECT_FALSE(zone.contains({0.2, 1.0}, 0.35));
+  EXPECT_TRUE(zone.contains({0.0, 0.0}));
+  EXPECT_FALSE(zone.contains({3.01, 1.0}));
+}
+
+TEST(GeofenceTest, ShrinksByMovingEveryEdgeIn)
+{
+  const Geofence zone = rectangle(0, 0, 3, 2);
+  const auto inner = zone.shrunk(0.5);
+  ASSERT_TRUE(inner.has_value());
+  EXPECT_NEAR(inner->area(), 2.0 * 1.0, EPSILON);
+  EXPECT_TRUE(inner->contains({0.5, 0.5}));
+  EXPECT_FALSE(inner->contains({0.4, 1.0}));
+  EXPECT_TRUE(zone.fits(0.99));
+  EXPECT_FALSE(zone.fits(1.0));
+
+  // A triangle loses its short edges' worth too: still exact.
+  const auto triangle = Geofence::from({{0, 0}, {4, 0}, {0, 3}});
+  ASSERT_TRUE(triangle.has_value());
+  const auto smaller = triangle->shrunk(0.5);
+  ASSERT_TRUE(smaller.has_value());
+  for (const ZonePoint & vertex : smaller->vertices()) {
+    EXPECT_NEAR(triangle->depth(vertex), 0.5, 1e-6);
+  }
+}
+
+TEST(GeofenceTest, EntryPointIsTheNearestPointDeepEnough)
+{
+  const Geofence zone = rectangle(0, 0, 3, 2);
+  // Beside the zone: straight in, to margin from the edge.
+  const auto beside = zone.entry_point({-2.0, 1.0}, 0.7);
+  ASSERT_TRUE(beside.has_value());
+  EXPECT_NEAR(beside->x, 0.7, EPSILON);
+  EXPECT_NEAR(beside->y, 1.0, EPSILON);
+  // Off a corner: the shrunk zone's corner.
+  const auto corner = zone.entry_point({5.0, 4.0}, 0.7);
+  ASSERT_TRUE(corner.has_value());
+  EXPECT_NEAR(corner->x, 2.3, EPSILON);
+  EXPECT_NEAR(corner->y, 1.3, EPSILON);
+  // Already deep enough: stays.
+  const auto inside = zone.entry_point({1.5, 1.0}, 0.7);
+  ASSERT_TRUE(inside.has_value());
+  EXPECT_NEAR(inside->x, 1.5, EPSILON);
+  EXPECT_NEAR(inside->y, 1.0, EPSILON);
+  // Nothing is that deep.
+  EXPECT_FALSE(zone.entry_point({-2.0, 1.0}, 1.2).has_value());
+}
+
+TEST(GeofenceTest, WithinNeedsEveryVertexInside)
+{
+  const Geofence lab = rectangle(-5, -5, 5, 5);
+  EXPECT_TRUE(rectangle(0, 0, 3, 2).within(lab));
+  EXPECT_TRUE(lab.within(lab));
+  EXPECT_FALSE(rectangle(4, 0, 6, 2).within(lab));
+}
+
+TEST(GeofenceTest, RowSpanFollowsTheEdges)
+{
+  const Geofence zone = rectangle(0, 0, 3, 2);
+  const auto row = zone.row_span(1.0);
+  ASSERT_TRUE(row.has_value());
+  EXPECT_NEAR(row->first, 0.0, EPSILON);
+  EXPECT_NEAR(row->second, 3.0, EPSILON);
+  EXPECT_FALSE(zone.row_span(2.5).has_value());
+  EXPECT_FALSE(zone.row_span(-0.1).has_value());
+
+  // A square turned 45 degrees: the span narrows towards its corners.
+  const auto diamond = Geofence::from({{0, -1}, {1, 0}, {0, 1}, {-1, 0}});
+  ASSERT_TRUE(diamond.has_value());
+  const auto near_top = diamond->row_span(0.75);
+  ASSERT_TRUE(near_top.has_value());
+  EXPECT_NEAR(near_top->first, -0.25, EPSILON);
+  EXPECT_NEAR(near_top->second, 0.25, EPSILON);
+}
+}  // namespace
