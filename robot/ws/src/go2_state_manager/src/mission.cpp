@@ -64,6 +64,8 @@ bool StateManager::start_mission(const std::string & algorithm_id)
         return;
       }
       consecutive_aborts_ = 0;
+      // The explorer takes a robot outside the safety zone in first.
+      reentry_pending_ = false;
       transition_to(RobotState::EXPLORING, "Exploration started");
     });
   return true;
@@ -182,7 +184,12 @@ void StateManager::stop_mission_callback(
   const std::shared_ptr<go2_msgs::srv::StopMission::Request> request,
   std::shared_ptr<go2_msgs::srv::StopMission::Response> response)
 {
-  response->success = valid_robot(request->robot_id) && stop_mission();
+  const bool mine = valid_robot(request->robot_id);
+  if (mine) {
+    // Stopped by the operator, a robot outside the safety zone stays put.
+    reentry_pending_ = false;
+  }
+  response->success = mine && stop_mission();
   response->message = response->success ? "Mission stopped" : "Stop rejected";
 }
 

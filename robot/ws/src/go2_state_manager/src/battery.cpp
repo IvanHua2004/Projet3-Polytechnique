@@ -52,7 +52,9 @@ void StateManager::stop_for_depleted_battery()
 
 void StateManager::return_home_on_low_battery()
 {
-  if ((state_ == RobotState::EXPLORING || state_ == RobotState::NAVIGATING) &&
+  // The short walk into the safety zone is not a mission.
+  if ((state_ == RobotState::EXPLORING ||
+    (state_ == RobotState::NAVIGATING && !entering_geofence_)) &&
     battery_percent_ <= low_battery_threshold_)
   {
     RCLCPP_WARN(

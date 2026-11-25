@@ -20,6 +20,9 @@ std::string StateManager::trajectory_refusal(
       return "Waypoints must have finite coordinates";
     }
   }
+  if (const auto outside = first_waypoint_outside(waypoints)) {
+    return "Waypoint " + std::to_string(*outside + 1) + " is outside the safety zone";
+  }
   if (state_ == RobotState::ERROR) {
     return "Robot is in error";
   }
@@ -43,18 +46,25 @@ bool StateManager::follow_trajectory(const std::vector<geometry_msgs::msg::Point
   if (!trajectory_refusal(waypoints).empty()) {
     return false;
   }
+  start_trajectory(
+    waypoints, "Manual trajectory of " + std::to_string(waypoints.size()) + " waypoint(s)");
+  return true;
+}
+
+void StateManager::start_trajectory(
+  const std::vector<geometry_msgs::msg::Point> & waypoints, const std::string & reason,
+  bool entering_geofence)
+{
+  entering_geofence_ = entering_geofence;
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
-  trajectory_message_ = "Driving to waypoint 1";
-  transition_to(
-    RobotState::NAVIGATING,
-    "Manual trajectory of " + std::to_string(trajectory_.size()) + " waypoint(s)");
+  trajectory_message_ = entering_geofence_ ? "Entering the safety zone" : "Driving to waypoint 1";
+  transition_to(RobotState::NAVIGATING, reason);
   navigation_active_ = true;
   send_trajectory_goal();
   publish_trajectory_status();
-  return true;
 }
 
 void StateManager::send_trajectory_goal()
@@ -117,6 +127,7 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   } else {
     end_trajectory(
       TrajectoryStatus::BLOCKED,
+      entering_geofence_ ? "The safety zone cannot be reached" :
       "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
   }
 }
@@ -127,7 +138,9 @@ void StateManager::advance_trajectory()
   trajectory_abort_count_ = 0;
   if (trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = trajectory_.size() - 1;
-    end_trajectory(TrajectoryStatus::SUCCEEDED, "Trajectory completed");
+    end_trajectory(
+      TrajectoryStatus::SUCCEEDED,
+      entering_geofence_ ? "Inside the safety zone" : "Trajectory completed");
     return;
   }
   trajectory_message_ = "Driving to waypoint " + std::to_string(trajectory_index_ + 1);
@@ -142,6 +155,7 @@ void StateManager::abandon_trajectory(uint8_t status, const std::string & messag
     nav_client_->async_cancel_goal(trajectory_goal_handle_);
   }
   trajectory_goal_handle_.reset();
+  entering_geofence_ = false;
   trajectory_status_ = status;
   trajectory_message_ = message;
   if (status == TrajectoryStatus::BLOCKED) {

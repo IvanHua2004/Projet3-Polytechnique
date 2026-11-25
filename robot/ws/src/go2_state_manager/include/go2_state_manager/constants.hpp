@@ -37,6 +37,7 @@ inline constexpr const char * SAFETY_ALERT = "safety_alert";
 inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
+inline constexpr const char * GEOFENCE = "geofence";
 }  // namespace topics
 
 namespace services
@@ -48,6 +49,7 @@ inline constexpr const char * RETURN_HOME = "mission_manager/return_home";
 inline constexpr const char * IDENTIFY = "identify";
 inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
+inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
 }  // namespace services
 
@@ -77,6 +79,7 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+inline constexpr double ROBOT_RADIUS = 0.35;
 }  // namespace defaults
 
 namespace timing
@@ -105,5 +108,9 @@ inline constexpr double MAX_TILT_RAD = 1.05;
 // Progress beyond this since the last return-home abort means the robot is not stuck.
 inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
+inline constexpr double MIN_GEOFENCE_AREA = 4.0;
+inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
+// min_x, min_y, max_x, max_y
+inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 
 }  // namespace go2_state_manager
