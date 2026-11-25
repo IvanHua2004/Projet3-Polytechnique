@@ -18,5 +18,11 @@ float32 battery_percent
 geometry_msgs/Pose pose
 bool has_pose
 
+# Distance travelled in metres since the last mission start
+float32 mission_distance
+
 # Distance to the configured home position, in metres.
 float32 distance_to_home
+# Why the robot is in its state, when it is ERROR: what made it stop working
+# (a fall, a failed return home). Empty otherwise.
+string reason

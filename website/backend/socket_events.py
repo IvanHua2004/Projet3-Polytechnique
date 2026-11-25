@@ -5,9 +5,10 @@ import logging
 from flask_socketio import emit
 
 from constants.robot_state import RobotState
+from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from extensions import mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, mission_logger, obstacles, socketio, robot_client
 
 from map_image import map_update
 
@@ -18,8 +19,27 @@ latest_map = None
 
 def emit_state_update(robot_id, state):
     logger.debug("State update from %s: %s", robot_id, state)
-    mission_logger.log(robot_id, state)
-    socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
+    reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
+    details = {"reason": reason} if reason else {}
+    if reason:
+        logger.warning("Robot %s in maintenance: %s", robot_id, reason)
+    if mission_logger.log(robot_id, state, robot_client.mission_distance(robot_id), **details):
+        emit_missions_update()
+    socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state, **details})
+
+
+def emit_missions_update():
+    socketio.emit(SocketEvent.MISSIONS_UPDATE)
+
+
+def emit_safety_alert(robot_id, cause, distance, position=None):
+    """A robot stopped itself: keep the alert, put it in the running mission's log, tell the dashboard."""
+    logger.warning("Safety alert from %s: %s, %.2f m away, at %s", robot_id, cause, distance, position)
+    alert = alert_logger.log(robot_id, cause, distance, position)
+    details = {} if position is None else {"position": position}
+    if mission_logger.log(robot_id, ALERT_EVENT_PREFIX + cause, **details):
+        emit_missions_update()
+    socketio.emit(SocketEvent.SAFETY_ALERT, alert)
 
 
 def emit_map_update(grid):

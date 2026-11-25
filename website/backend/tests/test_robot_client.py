@@ -39,6 +39,7 @@ def test_record_state_returns_the_state_only_when_it_changes(client, clock):
         "state": RobotState.EXPLORING,
         "battery": 79.0,
         "distanceToHome": None,
+        "reason": "",
     }
 
 
@@ -105,6 +106,16 @@ def test_a_robot_marked_offline_loses_its_position(client, clock):
     client.mark_silent_robots_offline()
 
     assert client.positions() == []
+
+
+def test_the_last_reported_mission_distance_is_kept(client, clock):
+    assert client.mission_distance("go2_1") is None
+
+    client.record_state("go2_1", {**EXPLORING_MESSAGE, "mission_distance": 3.5})
+    client.record_state("go2_1", {**IDLE_MESSAGE, "mission_distance": 8.25})
+
+    assert client.mission_distance("go2_1") == 8.25
+    assert client.mission_distance("go2_2") is None
 
 
 def test_record_battery_reports_battery_changes(client):

@@ -2,9 +2,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +18,7 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/msg/trajectory_status.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
+#include "go2_msgs/msg/safety_alert.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
@@ -26,33 +30,8 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "std_srvs/srv/trigger.hpp"
-
-/*
-Remaining implementation work:
-
-1. Integrate the Nav2 action client:
-   - Send the mission goal when StartMission is accepted.
-   - Cancel the active goal when StopMission is accepted.
-   - Send home_pose_ as the return-home goal.
-   - Track the manager's goal UUID and ignore terminal statuses from other
-     Nav2 clients.
-
-2. Complete the identification behavior by connecting an actuator or action
-   once its interface is defined. The timer-based state restoration is already
-   in place.
-
-3. Define ERROR recovery. Until a reset service or recovery policy is agreed
-   on, ERROR remains latched intentionally.
-
-4. Run and extend the unit tests in test/state_manager_node_test.cpp as the
-  state machine gains new external integrations.
-
-5. Validate the node in the namespaced launch setup, for example:
-   source install/setup.bash
-   ros2 topic hz /robot1/state
-   ros2 service list | grep robot1
-*/
 
 using namespace std::chrono_literals;
 using go2_state_manager::IdentifyGesture;
@@ -127,6 +106,12 @@ public:
     cmd_vel_publisher_ = this->create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
     odom_subscription_ = this->create_subscription<nav_msgs::msg::Odometry>(
       "odom", 10, std::bind(&StateManager::odom_callback, this, std::placeholders::_1));
+    // Falls are detected from the IMU: odom comes from a 2D filter whose roll
+    // and pitch are always zero.
+    imu_subscription_ = this->create_subscription<sensor_msgs::msg::Imu>(
+      "imu/data", rclcpp::SensorDataQoS(),
+      std::bind(&StateManager::imu_callback, this, std::placeholders::_1));
+    safety_alert_publisher_ = this->create_publisher<go2_msgs::msg::SafetyAlert>("safety_alert", 10);
     nav_status_subscription_ = this->create_subscription<action_msgs::msg::GoalStatusArray>(
       "navigate_to_pose/_action/status", 10,
       std::bind(&StateManager::nav_status_callback, this, std::placeholders::_1));
@@ -238,6 +223,7 @@ private:
       abandon_trajectory(go2_msgs::msg::TrajectoryStatus::CANCELED, reason);
     }
 
+    error_reason_ = next_state == go2_msgs::msg::RobotState::ERROR ? reason : "";
     if (next_state == go2_msgs::msg::RobotState::ERROR) {
       RCLCPP_ERROR(
         get_logger(), "State transition: %u -> %u (reason: %s)",
@@ -300,6 +286,7 @@ private:
     auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
     request->robot_id = robot_id_;
     active_algorithm_ = algorithm_id;
+    mission_distance_ = 0.0;
     mission_start_pending_ = true;
     transition_to(go2_msgs::msg::RobotState::STARTING, "Mission start requested for " + algorithm_id);
     behavior->second.start->async_send_request(
@@ -527,6 +514,7 @@ private:
     }
     rth_retry_count_ = 0;
     rth_abort_count_ = 0;
+    rth_abort_distance_ = std::numeric_limits<double>::infinity();
 
     if (rth_goal_handle_ && nav_client_) {
       nav_client_->async_cancel_goal(rth_goal_handle_);
@@ -659,12 +647,28 @@ private:
       rth_abort_count_ < abort_limit_)
     {
       // Nav2 also aborts on a passing hiccup, such as a late transform under load.
+      // Progress of more than 1 m since the last abort: not stuck, reset the count.
+      if (dist < rth_abort_distance_ - 1.0) {
+        rth_abort_count_ = 0;
+      }
+      rth_abort_distance_ = dist;
       ++rth_abort_count_;
       RCLCPP_WARN(
         get_logger(),
-        "Return-home navigation aborted (dist=%.2f), sending it again (%d/%d).",
+        "Return-home navigation aborted (dist=%.2f), sending it again in 3 s (%d/%d).",
         dist, rth_abort_count_, abort_limit_);
-      send_return_home_goal();
+      // Delayed: resent immediately, the goals were refused by the same planner
+      // state and the robot went to ERROR within a second.
+      rth_retry_timer_ = this->create_wall_timer(
+        std::chrono::seconds(3), [this]() {
+          if (rth_retry_timer_) {
+            rth_retry_timer_->cancel();
+            rth_retry_timer_.reset();
+          }
+          if (state_ == go2_msgs::msg::RobotState::RETURNING) {
+            send_return_home_goal();
+          }
+        });
     } else {
       RCLCPP_WARN(
         get_logger(),
@@ -990,8 +994,17 @@ private:
 
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
   {
+    const auto & position = message->pose.pose.position;
+    const double speed = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    if (has_odom_ && speed > moving_speed_threshold_ &&
+      (state_ == go2_msgs::msg::RobotState::EXPLORING ||
+      state_ == go2_msgs::msg::RobotState::RETURNING))
+    {
+      mission_distance_ +=
+        std::hypot(position.x - pose_.position.x, position.y - pose_.position.y);
+    }
     pose_ = message->pose.pose;
-    linear_speed_ = std::hypot(message->twist.twist.linear.x, message->twist.twist.linear.y);
+    linear_speed_ = speed;
     angular_speed_ = std::abs(message->twist.twist.angular.z);
     last_odom_ = this->get_clock()->now();
     has_odom_ = true;
@@ -1021,21 +1034,6 @@ private:
         home_frame_id_.c_str());
     }
 
-    // Fall detection: check roll and pitch tilt from orientation quaternion
-    const auto &q = message->pose.pose.orientation;
-    const double sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z);
-    const double cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
-    const double roll = std::atan2(sinr_cosp, cosr_cosp);
-
-    const double sinp = std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0);
-    const double pitch = std::asin(sinp);
-
-    constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
-    if (std::abs(roll) > MAX_TILT_RAD || std::abs(pitch) > MAX_TILT_RAD) {
-      transition_to(go2_msgs::msg::RobotState::ERROR, "Robot fell over (tilt > 60 deg)");
-      return;
-    }
-
     // Check if robot has returned to starting point (within tolerance) and stopped
     if (state_ == go2_msgs::msg::RobotState::RETURNING && navigation_active_) {
       const double dist = distance_to_home();
@@ -1045,6 +1043,41 @@ private:
         complete_return_home();
       }
     }
+  }
+
+  // Tilt past 60 deg for 0.5 s is a fall: go to ERROR and alert once.
+  void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
+  {
+    const auto & q = message->orientation;
+    const double roll = std::atan2(2.0 * (q.w * q.x + q.y * q.z), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+    const double pitch = std::asin(std::clamp(2.0 * (q.w * q.y - q.z * q.x), -1.0, 1.0));
+    constexpr double MAX_TILT_RAD = 1.05;  // ~60 degrees
+    constexpr double FALL_CONFIRM_SEC = 0.5;
+    const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
+    if (std::abs(roll) <= MAX_TILT_RAD && std::abs(pitch) <= MAX_TILT_RAD) {
+      tilted_since_.reset();
+      return;
+    }
+    if (!tilted_since_) {
+      tilted_since_ = stamp;
+    }
+    if ((stamp - *tilted_since_).seconds() < FALL_CONFIRM_SEC || fall_reported_) {
+      return;
+    }
+    fall_reported_ = true;
+    char reason[96];
+    std::snprintf(
+      reason, sizeof(reason), "Robot fell over (roll %.0f deg, pitch %.0f deg)",
+      roll * 180.0 / M_PI, pitch * 180.0 / M_PI);
+    stop_robot();
+    navigation_active_ = false;
+    active_algorithm_.clear();
+    transition_to(go2_msgs::msg::RobotState::ERROR, reason);
+    go2_msgs::msg::SafetyAlert alert;
+    alert.robot_id = robot_id_;
+    alert.cause = go2_msgs::msg::SafetyAlert::FALLEN;
+    alert.stamp = this->get_clock()->now();
+    safety_alert_publisher_->publish(alert);
   }
 
   void exploration_status_callback(
@@ -1063,6 +1096,8 @@ private:
       navigation_active_ = false;
       active_algorithm_.clear();
       transition_to(go2_msgs::msg::RobotState::IDLE, "Exploration ended (status FAILED)");
+      // Return home instead of waiting where the exploration gave up.
+      return_home();
     }
   }
 
@@ -1157,7 +1192,9 @@ private:
       go2_msgs::msg::RobotState::NOT_READY : state_;
     message.battery_percent = static_cast<float>(battery_percent_);
     message.pose = pose_;
+    message.mission_distance = static_cast<float>(mission_distance_);
     message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
+    message.reason = state_ == go2_msgs::msg::RobotState::ERROR ? error_reason_ : "";
     publisher_->publish(message);
     if (from_timer) {
       publish_trajectory_status();
@@ -1178,6 +1215,7 @@ private:
   int abort_limit_{3};
   double linear_speed_{0.0};
   double angular_speed_{0.0};
+  double mission_distance_{0.0};
   bool has_odom_{false};
   bool navigation_active_{false};
   bool mission_start_pending_{false};
@@ -1209,6 +1247,7 @@ private:
   int max_rth_retries_{2};
   int rth_retry_count_{0};
   int rth_abort_count_{0};
+  double rth_abort_distance_{std::numeric_limits<double>::infinity()};
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};
@@ -1235,6 +1274,11 @@ private:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Publisher<go2_msgs::msg::RobotState>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
+  rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
+  std::optional<rclcpp::Time> tilted_since_;
+  bool fall_reported_{false};
+  std::string error_reason_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
   struct BehaviorClients

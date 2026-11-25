@@ -8,4 +8,5 @@ import { Component, input } from '@angular/core';
 export class PageShell {
   readonly title = input.required<string>();
   readonly backRoute = input<string>('/');
+  readonly compact = input(false);
 }

@@ -1,15 +1,15 @@
 :host {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .edit-bar {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.75rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
 }
 
 .edit-toggle {
@@ -36,7 +36,9 @@
 
 .map-layout {
   display: flex;
-  align-items: flex-start;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
   gap: 1rem;
 }
 
@@ -44,7 +46,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: max(26.25rem, 55dvh);
+  min-height: 0;
   border: 1px solid var(--cyan-dim);
   border-radius: 10px;
   background: var(--surface);
@@ -222,14 +224,18 @@
   box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.45);
 }
 
+/* The dot, not the middle of dot and label, is where the robot is. */
 .robot-marker {
+  --marker-pad-x: 0.5rem;
+  --marker-dot: 0.85rem;
+  transform: translate(calc(-1 * (var(--marker-pad-x) + 1px + var(--marker-dot) / 2)), -50%);
   display: flex;
   align-items: center;
   gap: 0.5rem;
   color: inherit;
   font: inherit;
   text-align: left;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem var(--marker-pad-x);
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -247,8 +253,9 @@
 }
 
 .marker-dot {
-  width: 0.85rem;
-  height: 0.85rem;
+  flex: none;
+  width: var(--marker-dot);
+  height: var(--marker-dot);
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -275,6 +282,8 @@
 
 .side {
   flex-shrink: 0;
+  min-height: 0;
+  overflow-y: auto;
   width: 15rem;
   display: flex;
   flex-direction: column;
@@ -371,8 +380,9 @@
 /* Touch screens: give the robot markers a finger-sized hit area. */
 @media (pointer: coarse) {
   .robot-marker {
+    --marker-pad-x: 0.6rem;
     min-height: 2.75rem;
-    padding: 0.35rem 0.6rem;
+    padding: 0.35rem var(--marker-pad-x);
   }
 }
 

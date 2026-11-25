@@ -1,13 +1,6 @@
 // Copyright 2026 INF3995-102
-//
-// Publish scan_slam and scan_nav from scan, around the other robots' positions
-// in the shared TF tree. The geometry, and why there are two scans, is in
-// go2_nav/scan_filter.hpp. slam.launch.py starts one per robot whenever there
-// are other robots.
-//
-// Parameters:
-//   other_robots    comma separated namespaces of the other robots
-//   safety_radius   radius of the disc around each one. Default 0.7
+// Publish scan_slam and scan_nav from scan, around the other robots' positions in the shared TF
+// tree.
 
 #include <tf2/exceptions.h>
 #include <tf2_ros/buffer.h>

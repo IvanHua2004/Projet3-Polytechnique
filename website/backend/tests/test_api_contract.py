@@ -10,6 +10,7 @@ from constants.http_status import (
 )
 from constants.mission import DEFAULT_ALGORITHM_ID
 from constants.robot_state import RobotState
+from constants.socket_event import SocketEvent
 import socket_events
 from map_image import map_update
 from socket_events import emit_map_update, emit_state_update
@@ -22,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/missions/analysis").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -54,6 +55,25 @@ def test_list_missions_refuses_a_limit_that_is_not_a_positive_integer(client):
         response = client.get(f"/api/missions?limit={limit}")
 
         assert response.status_code == BAD_REQUEST_CODE, limit
+
+
+def test_list_missions_sorts_by_the_attribute_and_order_asked(client):
+    for distance in (5.0, 1.0, 3.0):
+        extensions.mission_logger.start(["go2_1"])
+        extensions.mission_logger.log("go2_1", RobotState.IDLE, distance)
+
+    def ids(query):
+        return [mission["id"] for mission in client.get(f"/api/missions?{query}").get_json()["missions"]]
+
+    assert ids("sort=distance") == [1, 3, 2]
+    assert ids("sort=distance&order=asc") == [2, 3, 1]
+    assert ids("sort=distance&order=asc&limit=1") == [2]
+    assert ids("order=asc") == [1, 2, 3]
+
+
+def test_list_missions_refuses_an_unknown_sort_or_order(client):
+    assert client.get("/api/missions?sort=colour").status_code == BAD_REQUEST_CODE
+    assert client.get("/api/missions?order=sideways").status_code == BAD_REQUEST_CODE
 
 
 def test_mission_logs_of_an_unknown_mission_answers_404(client):
@@ -181,6 +201,38 @@ def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
     assert response.status_code == 200, response.status_code
     assert response.get_json()["algorithmId"] == DEFAULT_ALGORITHM_ID
     assert sent == {"go2_1": DEFAULT_ALGORITHM_ID}
+
+
+def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    first = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+    second = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+
+    assert (first, second) == (1, 2)
+    assert client.get(f"/api/missions/{second}/logs").status_code == 200
+
+
+def test_the_dashboard_is_told_when_a_mission_starts_or_records_an_event(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(socket_events.socketio, "emit", lambda event, *args, **kwargs: sent.append(event))
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    emit_state_update("go2_1", RobotState.IDLE)
+    assert SocketEvent.MISSIONS_UPDATE not in sent
+
+    client.post("/api/mission/start", json=ROBOTS)
+    assert sent.count(SocketEvent.MISSIONS_UPDATE) == 1
+
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+    assert sent.count(SocketEvent.MISSIONS_UPDATE) == 3
+
+
+def test_a_refused_mission_start_returns_no_mission_id(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (False, "busy"))
+
+    assert client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"] is None
 
 
 def test_mission_start_refused_answers_409_with_the_reason(client, monkeypatch):
@@ -352,6 +404,18 @@ def test_a_mission_map_is_the_map_the_dashboard_last_got_before_the_mission_ende
     assert response.get_json() == map_update(GRID)
 
 
+def test_a_mission_keeps_the_distance_its_robot_reports_when_it_ends(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    monkeypatch.setitem(extensions.robot_client._status, "go2_1", {"state": RobotState.IDLE, "battery": None})
+
+    client.post("/api/mission/start", json=ROBOTS)
+    for message in ({"state": 1, "mission_distance": 1.5}, {"state": 0, "mission_distance": 4.26}):
+        emit_state_update("go2_1", extensions.robot_client.record_state("go2_1", message))
+
+    assert client.get("/api/missions").get_json()["missions"][0]["distance"] == 4.26
+    assert client.get("/api/missions/1/logs").get_json()["distances"] == {"go2_1": 4.26}
+
+
 def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
     monkeypatch.setattr(socket_events, "latest_map", None)
     monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
@@ -389,3 +453,31 @@ def test_robot_return_home_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
+
+
+def test_missions_analysis_is_empty_before_the_first_completed_mission(client):
+    extensions.mission_logger.start(["go2_1"])
+
+    response = client.get("/api/missions/analysis")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"missions": []}
+
+
+def test_missions_analysis_returns_the_completed_missions_oldest_first(client):
+    for _ in range(2):
+        extensions.mission_logger.start(["go2_1"])
+        extensions.mission_logger.track("go2_1", 100.0, (0.0, 0.0))
+        emit_map_update(GRID)
+        extensions.mission_logger.track("go2_1", 97.0, (0.0, 2.0))
+        emit_state_update("go2_1", RobotState.IDLE)
+    extensions.mission_logger.start(["go2_1"])
+
+    missions = client.get("/api/missions/analysis").get_json()["missions"]
+
+    assert [mission["id"] for mission in missions] == [1, 2]
+    assert missions[0]["robots"] == ["go2_1"]
+    assert missions[0]["exploredAreaM2"] == 0.01
+    assert missions[0]["distanceM"] == 2.0
+    assert missions[0]["batteryUsed"] == 3.0
+    assert missions[0]["batteryCurve"] == [{"distance": 0.0, "battery": 100.0}, {"distance": 2.0, "battery": 97.0}]

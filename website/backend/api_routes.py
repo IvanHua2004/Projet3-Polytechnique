@@ -21,7 +21,13 @@ from constants.http_status import (
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
 )
-from constants.mission import DEFAULT_ALGORITHM_ID
+from constants.mission import (
+    DEFAULT_ALGORITHM_ID,
+    DEFAULT_MISSION_SORT,
+    DESCENDING_ORDER,
+    MISSION_SORT_ATTRIBUTES,
+    MISSION_SORT_ORDERS,
+)
 from constants.mission_status import MissionStatus
 from constants.obstacle import (
     DEFAULT_COLOR,
@@ -32,10 +38,11 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import mission_logger, obstacles, robot_client
+from extensions import alert_logger, mission_logger, obstacles, robot_client
+from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
 from schemas import CommandPlanSchema, TrajectorySchema, validation_message
-from socket_events import emit_obstacles_update
+from socket_events import emit_missions_update, emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
@@ -163,12 +170,21 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit), total=mission_logger.count())
+    sort = request.args.get("sort", DEFAULT_MISSION_SORT)
+    if sort not in MISSION_SORT_ATTRIBUTES:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+    order = request.args.get("order", DESCENDING_ORDER)
+    if order not in MISSION_SORT_ORDERS:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+                   total=mission_logger.count())
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
 def missions_analysis():
-    return _not_implemented()
+    return jsonify(missions=analyse(mission_logger.documents()))
 
 
 @api.route("/api/missions/<mission_id>", methods=["GET"])
@@ -190,6 +206,17 @@ def get_mission_map(mission_id):
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+# --- Safety alerts ---
+
+
+@api.route("/api/alerts", methods=["GET"])
+def list_alerts():
+    limit = request.args.get("limit", type=int)
+    if "limit" in request.args and (limit is None or limit < 1):
+        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    return jsonify(alerts=alert_logger.alerts(limit), total=alert_logger.count())
 
 
 # --- Obstacles ---
@@ -309,17 +336,20 @@ def _start_robots(robot_ids):
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID), robot_ids)
     logger.info("Mission start: %s", results)
+    mission_id = None
     if status_code == OK_CODE:
-        mission_logger.start([robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
-    return robot_ids, results, status_code
+        mission_id = mission_logger.start(
+            [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+        emit_missions_update()
+    return robot_ids, results, status_code, mission_id
 
 
 @api.route("/api/mission/start", methods=["POST"])
 def start_mission():
-    robot_ids, results, status_code = _start_robots(_requested_robots())
+    robot_ids, results, status_code, mission_id = _start_robots(_requested_robots())
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
-                   results=results), status_code
+                   results=results, missionId=mission_id), status_code
 
 
 @api.route("/api/mission/stop", methods=["POST"])
@@ -338,7 +368,7 @@ def stop_mission():
 
 # The robot actions a plan can hold; command_executor runs wait and open_page itself.
 _COMMAND_ACTIONS = {
-    CommandAction.START_MISSION: _start_robots,
+    CommandAction.START_MISSION: lambda robot_ids: _start_robots(robot_ids)[:3],
     CommandAction.STOP_MISSION: lambda robot_ids: _send_to_robots(robot_client.stop_mission, robot_ids),
     CommandAction.RETURN_TO_BASE: lambda robot_ids: _send_to_robots(robot_client.return_home, robot_ids),
     CommandAction.IDENTIFY: lambda robot_ids: _send_to_robots(robot_client.identify, robot_ids),
@@ -352,8 +382,6 @@ def interpret_command():
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_INSTRUCTION_LENGTH:
         return jsonify(status=MissionStatus.ERROR,
                        message=f"text must be 1 to {MAX_INSTRUCTION_LENGTH} characters"), BAD_REQUEST_CODE
-    if not nl_translator.configured():
-        return jsonify(status=MissionStatus.ERROR, message="ANTHROPIC_API_KEY is not set"), COMMAND_UNAVAILABLE_CODE
     try:
         plan = nl_translator.interpret(text.strip(), robot_client.robots())
     except nl_translator.TranslationUnavailable as error:
@@ -364,7 +392,7 @@ def interpret_command():
 
 @api.route("/api/command/execute", methods=["POST"])
 def execute_command():
-    # Checked again: the steps come back from the browser, not straight from Claude.
+    # Checked again: the steps come back from the browser, not straight from the model.
     try:
         steps = CommandPlanSchema.model_validate(request.get_json(silent=True)).model_dump(mode="json")["steps"]
     except ValidationError as error:

@@ -16,6 +16,7 @@
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 #define private public
@@ -264,6 +265,20 @@ TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
   EXPECT_FALSE(manager->navigation_active_);
 }
 
+TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
+{
+  manager->odom_callback(std::make_shared<nav_msgs::msg::Odometry>());
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
+  failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
+  manager->exploration_status_callback(failure);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+}
+
 TEST_F(StateManagerTest, RepeatedAbortedGoalsDoNotTriggerError)
 {
   auto status = std::make_shared<action_msgs::msg::GoalStatusArray>();
@@ -289,19 +304,45 @@ TEST_F(StateManagerTest, RepeatedAbortedGoalsDoNotTriggerError)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
-TEST_F(StateManagerTest, FallingOverEntersLatchedError)
+namespace
 {
-  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
-  // Normal upright orientation (quaternion w=1.0)
-  odom->pose.pose.orientation.w = 1.0;
-  manager->odom_callback(odom);
+sensor_msgs::msg::Imu::SharedPtr imu(double roll, double seconds)
+{
+  auto message = std::make_shared<sensor_msgs::msg::Imu>();
+  message->orientation.x = std::sin(roll / 2.0);
+  message->orientation.w = std::cos(roll / 2.0);
+  message->header.stamp = rclcpp::Time(static_cast<int64_t>(seconds * 1e9), RCL_ROS_TIME);
+  return message;
+}
+}  // namespace
+
+TEST_F(StateManagerTest, FallingOverEntersLatchedErrorWithItsReason)
+{
+  manager->imu_callback(imu(0.0, 10.0));
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 
-  // Severe tilt / fall: roll > 60 deg (1.05 rad) -> roll = 1.2 rad
+  // Tilted 69 degrees, but only for an instant: a stumble.
+  manager->imu_callback(imu(1.2, 10.1));
+  manager->imu_callback(imu(1.2, 10.3));
+  manager->imu_callback(imu(0.0, 10.4));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  // Tilted for half a second: fallen.
+  manager->imu_callback(imu(1.2, 11.0));
+  manager->imu_callback(imu(1.2, 11.6));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_NE(manager->error_reason_.find("fell over"), std::string::npos) << manager->error_reason_;
+  EXPECT_TRUE(manager->fall_reported_);
+}
+
+// odom comes from a 2D filter: its orientation says nothing about a fall.
+TEST_F(StateManagerTest, OdometryAloneNeverReportsAFall)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   odom->pose.pose.orientation.x = std::sin(1.2 / 2.0);
   odom->pose.pose.orientation.w = std::cos(1.2 / 2.0);
   manager->odom_callback(odom);
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
@@ -714,6 +755,66 @@ TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenEx
   // Rejection 3 (exhausted)
   manager->rth_goal_response_callback(nullptr);
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, MissionDistanceSumsMovesWhileExploring)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  odom->pose.pose.position.x = 3.0;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.y = 4.0;
+  manager->odom_callback(odom);
+
+  EXPECT_DOUBLE_EQ(manager->mission_distance_, 7.0);
+}
+
+TEST_F(StateManagerTest, MissionDistanceIgnoresOdometryNoiseWhenStill)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+
+  odom->pose.pose.position.x = 0.01;
+  manager->odom_callback(odom);
+
+  EXPECT_DOUBLE_EQ(manager->mission_distance_, 0.0);
+}
+
+TEST_F(StateManagerTest, MissionDistanceIgnoresMovesOutsideAMission)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
+
+  EXPECT_DOUBLE_EQ(manager->mission_distance_, 0.0);
+}
+
+TEST_F(StateManagerTest, MissionDistanceIsKeptAfterTheMissionAndResetOnTheNextStart)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->stop_mission());
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  EXPECT_DOUBLE_EQ(manager->mission_distance_, 2.0);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  EXPECT_DOUBLE_EQ(manager->mission_distance_, 0.0);
 }
 
 namespace
