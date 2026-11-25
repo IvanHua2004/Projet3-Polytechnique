@@ -59,6 +59,36 @@ def test_a_relative_cloud_topic_is_made_absolute_too(tmp_path):
         "/go2_1/velodyne_points/points")
 
 
+def test_the_ground_filtered_cloud_is_made_absolute_too(tmp_path):
+    source = tmp_path / "source.yaml"
+    source.write_text(yaml.safe_dump({
+        "local_costmap": {"obstacle_layer": {
+            "velodyne": {"topic": "/velodyne_points/obstacles"}}},
+        "collision_monitor": {"velodyne": {"topic": "velodyne_points/obstacles"}},
+    }))
+    rewritten = _rewritten(tmp_path, source)
+    assert rewritten["local_costmap"]["obstacle_layer"]["velodyne"]["topic"] == (
+        "/go2_1/velodyne_points/obstacles")
+    assert rewritten["collision_monitor"]["velodyne"]["topic"] == (
+        "/go2_1/velodyne_points/obstacles")
+
+
+def test_every_cloud_nav2_reads_has_the_ground_taken_out():
+    """The raw cloud walls in tunnels.sdf's hills; see ground_filter.hpp."""
+    with open(NAV2_PARAMS) as source:
+        topics = list(_topics(yaml.safe_load(source)))
+    clouds = [(path, topic) for path, topic in topics if "velodyne" in topic]
+    assert len(clouds) == 3
+    for path, topic in clouds:
+        assert topic.endswith("velodyne_points/obstacles"), ".".join(path)
+
+
+def test_the_ground_filter_works_in_the_robots_own_footprint(tmp_path):
+    source = os.path.join(HERE, "..", "config", "ground_filter.yaml")
+    parameters = _rewritten(tmp_path, source, scan="scan")["/**/ground_filter"]
+    assert parameters["ros__parameters"]["target_frame"] == "go2_1/base_footprint"
+
+
 def _frames(mapping, path=()):
     """Yield (path, value) for every parameter naming a TF frame."""
     for key, value in mapping.items():

@@ -43,8 +43,10 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
                 mapping[key] = "odom"
             elif key == "scan_topic" or (key == "topic" and value in ("/scan", "scan")):
                 mapping[key] = f"/{robot_id}/{scan}"
-            elif key == "topic" and value.lstrip("/") == "velodyne_points/points":
-                mapping[key] = f"/{robot_id}/velodyne_points/points"
+            elif key == "topic" and value.lstrip("/") in (
+                "velodyne_points/points", "velodyne_points/obstacles", "cliff_edges"
+            ):
+                mapping[key] = f"/{robot_id}/{value.lstrip('/')}"
             elif key == "footprint_topic" and value.startswith("/"):
                 mapping[key] = value.lstrip("/")
 
@@ -73,6 +75,7 @@ def launch_setup(context, *args, **kwargs):
     scan_converter_params_file = os.path.join(
         go2_nav, "config", "pointcloud_to_laserscan.yaml"
     )
+    ground_filter_params_file = os.path.join(go2_nav, "config", "ground_filter.yaml")
     other_robots = LaunchConfiguration("other_robots").perform(context)
     split_scan = bool(namespace and other_robots)
     actions = []
@@ -84,11 +87,13 @@ def launch_setup(context, *args, **kwargs):
             (params_file, "nav2_params.yaml", "scan_nav" if split_scan else "scan"),
             (slam_params_file, "slam_params.yaml", "scan_slam" if split_scan else "scan"),
             (scan_converter_params_file, "pointcloud_to_laserscan.yaml", "scan"),
+            (ground_filter_params_file, "ground_filter.yaml", "scan"),
         ):
             destination = os.path.join(temp_dir.name, name)
             _rewrite_robot_parameters(source, destination, namespace, scan)
             rewritten.append(destination)
-        params_file, slam_params_file, scan_converter_params_file = rewritten
+        (params_file, slam_params_file, scan_converter_params_file,
+         ground_filter_params_file) = rewritten
 
         def cleanup(unused_context):
             temp_dir.cleanup()
@@ -179,6 +184,7 @@ def launch_setup(context, *args, **kwargs):
                 launch_arguments={
                     "namespace": namespace,
                     "scan_converter_params_file": scan_converter_params_file,
+                    "ground_filter_params_file": ground_filter_params_file,
                 }.items(),
             ),
             slam,

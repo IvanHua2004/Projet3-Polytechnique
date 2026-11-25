@@ -20,6 +20,10 @@ class FrontierExplorer
   static constexpr int MIN_FRONTIER_CLUSTER_SIZE = 3;
   static constexpr double MIN_FRONTIER_DISTANCE = 0.5;  // in meters
   static constexpr double NODE_BAN_RADIUS = 0.3;         // in meters
+  // Frontiers within this distance past a drop's edge are on the floor below,
+  // reachable only by falling (m).
+  static constexpr double DROP_REACH = 8.0;
+
   static constexpr double K_EPSILON = 0.1;              // avoids division by zero
   // Nav2's robot_radius: its planner never puts the robot's centre nearer an
   // obstacle, so a goal there fails or is cut short.
@@ -29,6 +33,16 @@ class FrontierExplorer
 
 public:
   static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
+  // Goals this close to one already reached are skipped: reaching it did not
+  // clear the frontier, and reaching it again will not either (m).
+  static constexpr double VISITED_GOAL_RADIUS = 1.0;
+
+  // Edge of a drop, and the unit vector pointing over it.
+  struct Drop
+  {
+    robot_utils::Point2D edge;
+    robot_utils::Point2D over;
+  };
 
   bool isFrontierCell(
     const nav_msgs::msg::OccupancyGrid & grid,
@@ -52,6 +66,12 @@ public:
   std::vector<bool> reachableCells(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position) const;
+  // Free cells 4-connected to a reachable cell through free cells (diagonal
+  // steps would cross a wall's line). Frontiers outside were seen through a
+  // wall. O(width * height).
+  std::vector<bool> openCells(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const std::vector<bool> & reachable) const;
   // The reachable cell nearest centroid, within GOAL_REACH_RADIUS.
   std::optional<robot_utils::Point2D> findReachableGoalCell(
     const nav_msgs::msg::OccupancyGrid & map,
@@ -64,7 +84,11 @@ public:
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position,
     const std::vector<robot_utils::Point2D> & banned_goals = {},
-    const std::vector<robot_utils::Point2D> & other_robot_goals = {}) const;
+    const std::vector<robot_utils::Point2D> & other_robot_goals = {},
+    const std::vector<Drop> & drops = {},
+    const std::vector<robot_utils::Point2D> & visited_goals = {}) const;
+  // Whether position lies past a drop, within DROP_REACH. O(drops).
+  static bool isPastDrop(const robot_utils::Point2D & position, const std::vector<Drop> & drops);
   static bool isNearAny(
     const robot_utils::Point2D & point,
     const std::vector<robot_utils::Point2D> & centers,

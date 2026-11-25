@@ -33,7 +33,7 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import mission_logger, obstacles, robot_client
+from extensions import alert_logger, mission_logger, obstacles, robot_client
 from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
@@ -201,6 +201,17 @@ def get_mission_map(mission_id):
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+# --- Safety alerts ---
+
+
+@api.route("/api/alerts", methods=["GET"])
+def list_alerts():
+    limit = request.args.get("limit", type=int)
+    if "limit" in request.args and (limit is None or limit < 1):
+        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    return jsonify(alerts=alert_logger.alerts(limit), total=alert_logger.count())
 
 
 # --- Obstacles ---
