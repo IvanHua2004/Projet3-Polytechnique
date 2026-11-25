@@ -136,9 +136,25 @@ export class AnalysisPage {
     };
   });
 
-  // The colour follows the mission, not its place in the chart: a new mission does not repaint the others.
+  // The colour follows the mission id, not its place in the chart, so a new mission rarely repaints the others. The
+  // missions shown do not have consecutive ids (interrupted ones are skipped), so when two ids share a colour the later
+  // one takes the next free colour; there are as many colours as missions shown, so one is always free.
+  private readonly colors = computed(() => {
+    const used = new Set<string>();
+    const colors = new Map<number, string>();
+    for (const mission of [...this.missions()].sort((first, second) => first.id - second.id)) {
+      let index = (mission.id - 1) % SERIES_COLORS.length;
+      while (used.has(SERIES_COLORS[index]) && used.size < SERIES_COLORS.length) {
+        index = (index + 1) % SERIES_COLORS.length;
+      }
+      used.add(SERIES_COLORS[index]);
+      colors.set(mission.id, SERIES_COLORS[index]);
+    }
+    return colors;
+  });
+
   protected color(mission: MissionAnalysis): string {
-    return SERIES_COLORS[(mission.id - 1) % SERIES_COLORS.length];
+    return this.colors().get(mission.id) ?? SERIES_COLORS[(mission.id - 1) % SERIES_COLORS.length];
   }
 
   protected explorationRate(mission: MissionAnalysis): number | null {
