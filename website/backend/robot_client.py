@@ -190,16 +190,7 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None, on_alert=None):
-        def on_message(robot_id, message):
-            state = self.record_state(robot_id, message)
-            if state is not None:
-                on_state(robot_id, state)
-            if on_battery is not None:
-                battery = self.record_battery(robot_id, message)
-                if battery is not None:
-                    on_battery(robot_id, battery)
-
+    def _subscribe_robots(self, on_message, on_trajectory, on_alert):
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(
                 lambda message, robot_id=robot_id: on_message(robot_id, message))
@@ -209,6 +200,24 @@ class RobotClient:
             if on_alert is not None:
                 robot.alert.subscribe(
                     lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
+
+    def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
+                on_alert=None):
+        def on_message(robot_id, message):
+            # Before the state: the message that ends a mission still counts in it.
+            if on_telemetry is not None:
+                position = message["pose"]["position"] if message.get("has_pose") else None
+                on_telemetry(robot_id, message.get("battery_percent"),
+                             None if position is None else (position["x"], position["y"]))
+            state = self.record_state(robot_id, message)
+            if state is not None:
+                on_state(robot_id, state)
+            if on_battery is not None:
+                battery = self.record_battery(robot_id, message)
+                if battery is not None:
+                    on_battery(robot_id, battery)
+
+        self._subscribe_robots(on_message, on_trajectory, on_alert)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:

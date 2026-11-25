@@ -16,7 +16,7 @@ from constants.server import (  # noqa: E402
     LOG_LEVEL,
     PORT,
 )
-from extensions import robot_client, socketio  # noqa: E402
+from extensions import mission_logger, robot_client, socketio  # noqa: E402
 from socket_events import (  # noqa: E402
     broadcast_robot_positions,
     emit_battery_update,
@@ -39,7 +39,7 @@ socketio.init_app(app, cors_allowed_origins=CORS_ALLOWED_ORIGINS, async_mode=ASY
 
 if __name__ == "__main__":
     robot_client.connect(on_state=emit_state_update, on_map=emit_map_update, on_battery=emit_battery_update,
-                         on_trajectory=emit_trajectory_update,
+                         on_telemetry=mission_logger.track, on_trajectory=emit_trajectory_update,
                          on_alert=emit_safety_alert)
     socketio.start_background_task(watch_for_offline_robots)
     socketio.start_background_task(broadcast_robot_positions)
