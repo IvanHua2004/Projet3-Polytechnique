@@ -60,15 +60,21 @@ export class CartePage {
     );
   });
 
-  protected readonly draftPath = computed(() => {
+  protected readonly draftPaths = computed(() => {
     const map = this.map();
-    const robotId = this.plannedRobotId();
-    if (!map || !this.planning() || robotId === null) {
-      return null;
+    if (!map || !this.planning()) {
+      return [];
     }
-    const robot = this.robots().find((candidate) => candidate.id === robotId);
-    const points = this.trajectoryData.draft().map((point) => toMapPercent(map, point.x, point.y));
-    return { line: this.polyline(robot?.position ?? null, map, points), points };
+    return [...this.trajectoryData.drafts()].map(([robotId, waypoints]) => {
+      const robot = this.robots().find((candidate) => candidate.id === robotId);
+      const points = waypoints.map((point) => toMapPercent(map, point.x, point.y));
+      return {
+        id: robotId,
+        chosen: robotId === this.plannedRobotId(),
+        line: this.polyline(robot?.position ?? null, map, points),
+        points,
+      };
+    });
   });
 
   protected readonly activePaths = computed(() => {
@@ -137,7 +143,7 @@ export class CartePage {
 
   protected togglePlanning(): void {
     if (this.planning()) {
-      this.trajectoryData.quitPlanning();
+      this.trajectoryData.setPlanning(false);
     } else {
       this.trajectoryData.setPlanning(true);
       this.editing.set(false);
@@ -172,12 +178,14 @@ export class CartePage {
 
   protected clickMap(event: MouseEvent, frame: HTMLElement): void {
     const target = event.target as HTMLElement;
-    if (target.closest('.robot-marker, .placed-obstacle')) {
+    if (target.closest('.robot-marker')) {
       return;
     }
     if (this.editing()) {
-      this.placeAt(event, frame);
-    } else if (this.canPlaceWaypoints()) {
+      if (!target.closest('.placed-obstacle')) {
+        this.placeAt(event, frame);
+      }
+    } else if (this.canPlaceWaypoints() && !target.closest('.waypoint')) {
       const point = this.worldPointAt(event, frame);
       if (point) {
         this.trajectoryData.addWaypoint(point);

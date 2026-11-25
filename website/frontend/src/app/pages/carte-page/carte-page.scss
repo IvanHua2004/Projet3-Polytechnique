@@ -257,11 +257,16 @@
   color: var(--bg);
   font-size: 0.65rem;
   font-weight: 700;
-  pointer-events: none;
+  cursor: default;
 }
 
 .waypoint.draft {
   background: var(--cyan);
+}
+
+.waypoint.draft.other,
+.path-line.draft.other {
+  opacity: 0.45;
 }
 
 .waypoint.reached {

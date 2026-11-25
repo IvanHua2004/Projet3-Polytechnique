@@ -7,7 +7,6 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Starting]: 'Démarrage de la mission',
   [RobotStatus.Mission]: 'En mission',
   [RobotStatus.Returning]: 'Retour à la base',
-  [RobotStatus.Trajectory]: 'Trajectoire manuelle',
   [RobotStatus.Maintenance]: 'Maintenance',
   [RobotStatus.Offline]: 'Hors ligne',
   [RobotStatus.Identifying]: 'En identification',
@@ -21,7 +20,6 @@ export const MISSION_STATUSES: RobotStatus[] = [
   RobotStatus.Starting,
   RobotStatus.Mission,
   RobotStatus.Returning,
-  RobotStatus.Trajectory,
 ];
 
 export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
@@ -31,7 +29,7 @@ export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
   [ContractState.Exploring, RobotStatus.Mission],
   [ContractState.Identifying, RobotStatus.Identifying],
   [ContractState.Returning, RobotStatus.Returning],
-  [ContractState.Navigating, RobotStatus.Trajectory],
+  [ContractState.Navigating, RobotStatus.Mission],
   [ContractState.Error, RobotStatus.Maintenance],
   [ContractState.Offline, RobotStatus.Offline],
 ]);
