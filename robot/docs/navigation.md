@@ -411,6 +411,85 @@ not seen until the robot has looked at it from further back. And
 `disable_d455:=true` removes the guard with the camera: CHAMP then takes
 `/cmd_vel` directly.
 
+## Staying inside the safety zone (R.F.19)
+
+The operator draws a rectangle on the dashboard's map, of at least 4 m² and
+more than 1.4 m between opposite sides. It holds for the whole fleet: the
+backend sends it to every robot, which navigates only inside it from then on.
+
+```
+dashboard --PUT /api/geofence--> backend --/{id}/set_geofence--> state_manager
+                                                                   |  geofence (latched,
+                                     +-----------------------------+  PolygonStamped, "map")
+                                     v                             v
+                      both costmaps' geofence_layer       frontier_explorer_node
+```
+
+`state_manager` (`go2_state_manager`, `src/geofence.cpp`) owns the zone. It
+refuses a zone that is not a convex polygon, covers less than 4 m², leaves no
+point 0.7 m from every side, does not contain this robot's base with room for
+its body, or crosses `operating_area` (below). `validate_only` checks a zone
+without applying it: the backend asks every robot first, and if one refuses,
+none takes it, so no robot is left without a zone because another one could
+not take it. An accepted zone is published on `geofence`, latched, in the
+shared `map` frame. It also:
+
+- refuses a trajectory waypoint where the robot's body would not fit inside
+  the zone, and ends a running trajectory `BLOCKED` if the new zone leaves one
+  of its remaining waypoints outside;
+- sends a robot that is IDLE and not wholly inside the zone to its nearest
+  point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entering
+  the safety zone". It does so once per new zone: a robot stopped by the
+  operator on the way stays where it is, and a mission started outside the
+  zone leaves the way in to the explorer. The same zone sent again (the backend
+  does so to a robot back online) changes nothing, and a low battery does not
+  turn the walk in into a return home.
+
+Since the zone always contains the base, a return home never leaves it.
+
+`go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
+the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
+While the robot's whole body is inside, a band along the edge is lethal and the
+rest of the outside inscribed: no path leaves the zone. While its centre is
+outside, the outside costs 200 instead, so the robot is not boxed in lethal
+cells and the planner takes the shortest way in. In between (centre in, body
+across the line), the layer keeps what it had, and the escape recovery drives a
+robot caught on the line inwards. The reasons for each setting are in
+[nav2-settings.md](nav2-settings.md#local_costmaplocal_costmapgeofence_layer).
+
+`frontier_explorer_node` reads the same topic. It keeps only the frontiers
+with cells inside the zone, reached without leaving it, aims at the part
+inside, and places each goal where the robot's body fits 0.1 m clear of the
+line. A robot outside the zone is sent in first, to the same point as the state
+manager would choose; that goal is not announced to the other robots, and after
+10 tries that leave the robot outside, the exploration fails. A new
+zone that leaves the current goal outside cancels it, without banning it or
+counting it as a failure. With no frontier left inside the zone, the
+exploration ends as it does on a fully explored map.
+
+0.7 m is `go2_nav::GEOFENCE_ENTRY_DEPTH`: the robot radius (0.35), plus the
+0.25 m short of its goal at which Nav2 may stop, plus 0.1 m, so that the robot
+ends inside whole. A side of 1.4 m or less leaves no such point, which is why
+the dashboard asks for 1.5 m.
+
+On the physical robot the zone must also lie within the lab's delimited floor
+(R.O.2). That floor is the state manager's `operating_area` parameter,
+`[min_x, min_y, max_x, max_y]` in the shared map frame, measured from where the
+robot starts its map, written as floats (`0.0`, not `0`). It is empty, and so unlimited, in simulation. No launch
+for the physical robot sets it yet.
+
+To try it without the dashboard, with one robot whose base is at the origin:
+
+```bash
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence \
+  "{vertices: [{x: -1.0, y: -1.5}, {x: 3.0, y: -1.5}, {x: 3.0, y: 1.5}, {x: -1.0, y: 1.5}]}"
+ros2 topic echo /go2_1/geofence --once       # or /geofence for a robot without a namespace
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence "{vertices: []}"   # removes it
+```
+
+In RViz, the global costmap shows everything outside the rectangle as lethal
+once the robot is inside.
+
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In

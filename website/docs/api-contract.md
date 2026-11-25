@@ -50,7 +50,6 @@ the frontend receives.
 | POST | `/api/robots/:id/trajectory` | Send waypoints to follow in order (R.F.13) |
 | DELETE | `/api/robots/:id/trajectory` | Stop that robot's trajectory, or clear a blocked one |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
-| POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
 ```jsonc
 // GET robots: battery is null until the robot's first robot_state message
@@ -68,9 +67,6 @@ the frontend receives.
 
 // GET paths?x=1&y=2
 // → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
-
-// POST geofence
-{ "min": { "x": 0, "y": 0 }, "max": { "x": 3, "y": 2 } }
 ```
 
 ### Missions
@@ -178,6 +174,39 @@ mission's events as `ALERT_<cause>`.
   "position": { "x": 2.4, "y": -1.1 } }
 ```
 
+### Safety zone (R.F.19)
+
+One rectangular zone for the whole fleet, in the map frame: the robots
+navigate only inside it, and a robot outside walks in at once. The backend
+keeps it in `data/geofence.json`, sends it to every robot in `ROBOT_IDS`
+(`/{robot_id}/set_geofence`), and sends it again to a robot that comes back
+online, or that was online but missed a change.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/geofence` | The zone in force → `{ zone }`, `null` when there is none |
+| PUT | `/api/geofence` | Set the zone: each robot checks it first, and if one refuses, none takes it |
+| DELETE | `/api/geofence` | Remove it from every robot → 200 `{ zone: null, message, results }` |
+
+```jsonc
+// PUT /api/geofence. Metres, in the map's frame, within ±1000. Each side at least
+// 1.5 m and the area at least 4 m², or 400 with the reason, before any robot is asked.
+{ "min": { "x": -1.0, "y": -2.0 }, "max": { "x": 3.0, "y": 1.0 } }
+// → 200 set on every robot that answered; an OFFLINE robot gets it once back online
+//   { "zone": { "min": ..., "max": ... }, "message": "Safety zone set",
+//     "results": { "go2_1": { "accepted": true, "message": "Safety zone set" } } }
+// → 409 a robot refused it, and no robot took it: zone is still the previous one
+//   { "zone": null, "message": "go2_2: The zone must contain this robot's base, at (2.50, 0.00)",
+//     "results": { ... } }
+// → 503 a robot that is online did not answer, or none could be reached: no robot took it
+```
+
+A robot refuses a zone that leaves no point 0.7 m from every side (more than
+1.4 m between opposite sides), that does not contain its base with room for its
+body, or, on the physical robot, that crosses the lab's delimited floor (R.O.2).
+Just started, it refuses any zone until it knows where its base is; the backend
+retries a robot back online every 3 s, ten times.
+
 ### Config
 
 | Method | Path | Description |
@@ -199,6 +228,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
 | `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
 | `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
+| `geofence_update` | `{ zone }` | The fleet's safety zone, `null` for none, after every change and on connect |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -225,7 +255,7 @@ entry below must be added there too.
 | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` | R.F.1. Answers at once; the robot wiggles its body for 3 s. Simulation only: nothing on the physical robot yet (`robot/docs/web-bridge.md`) | Implemented (sim) |
 | `/{robot_id}/goto` | — `{ points }` | R.F.13 | To define |
 | `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
-| `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
+| `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` | R.F.19. `vertices`: the zone's corners in the map frame, a convex polygon; none removes it. `validate_only` checks the zone without applying it. Served by the state manager | Implemented |
 | `/{robot_id}/set_battery_threshold` | — `{ value }` | R.F.7 | To define |
 | `/spawn_obstacle` | `go2_msgs/srv/SpawnObstacle` `{ at_position, x, y, shape, color, size, height, force }` → also `{ name, x, y }` | R.F.18, `obstacle_bridge` | Implemented (sim) |
 | `/remove_obstacle` | `go2_msgs/srv/RemoveObstacle` `{ name }`, empty for all | R.F.18 | Implemented (sim) |
@@ -278,6 +308,9 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `state_update` | `{ id, state, reason? }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
+| frontend → backend | HTTP | `GET`, `PUT`, `DELETE /api/geofence` | see Safety zone above | `api_routes.py` |
+| backend → robot | rosbridge service | `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/geofence.cpp` |
+| backend → frontend | Socket.IO | `geofence_update` | `{ zone }` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
