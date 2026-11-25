@@ -156,28 +156,7 @@ export class CartePage {
       }))
       .filter((marker) => isInsideMap(marker.point));
   });
-
-  protected readonly semanticMarkers = computed(() => {
-    const map = this.map();
-    if (!map) {
-      return [];
-    }
-    return this.semanticObjects()
-      .map((object) => ({
-        object,
-        meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
-        point: toMapPercent(map, object.x, object.y),
-      }))
-      .filter((marker) => isInsideMap(marker.point));
-  });
-
-  protected readonly semanticCatalog = computed(() =>
-    this.semanticObjects().map((object) => ({
-      object,
-      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
-    })),
-  );
-
+  
   protected toggleEditing(): void {
     this.editing.update((editing) => !editing);
     this.obstacleData.clearResult();
