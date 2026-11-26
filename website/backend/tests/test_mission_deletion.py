@@ -2,7 +2,7 @@ import pytest
 
 import extensions
 from constants.http_status import MISSION_REFUSED_CODE, NOT_FOUND_CODE, OK_CODE
-from constants.mission import MissionDeletion
+from constants.mission import MissionDeletion, MissionKind
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
 from main import app
@@ -59,3 +59,20 @@ def test_the_dashboards_hear_of_a_deletion(client, missions):
 def test_a_mission_deleted_twice_is_missing_the_second_time(missions):
     assert missions.delete(1) == MissionDeletion.DELETED
     assert missions.delete(1) == MissionDeletion.MISSING
+
+
+def test_a_blocked_trajectory_does_not_land_on_an_older_mission_once_the_latest_is_deleted(missions):
+    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
+    missions.log("go2_1", RobotState.IDLE)
+    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
+    missions.log("go2_1", RobotState.IDLE)
+    latest = max(mission["id"] for mission in missions.missions())
+    assert missions.delete(latest) == MissionDeletion.DELETED
+
+    assert missions.log_blocked_trajectory("go2_1") is False
+
+
+def test_nothing_to_delete_deletes_nothing(client):
+    extensions.mission_logger.start(["go2_1"])
+
+    assert client.delete("/api/missions").get_json()["deleted"] == 0

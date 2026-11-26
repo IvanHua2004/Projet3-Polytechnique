@@ -66,6 +66,8 @@ class MissionLogger:
         self._latest_map = None
         # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
         self._odometers = {}
+        # Each robot's latest trajectory mission: once deleted, no older one takes its place.
+        self._last_trajectory = {}
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
@@ -78,6 +80,8 @@ class MissionLogger:
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
+            if kind == MissionKind.TRAJECTORY:
+                self._last_trajectory.update(dict.fromkeys(robot_ids, mission_id))
             self._open_missions[mission_id] = {
                 "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
             for robot_id in robot_ids:
@@ -182,6 +186,9 @@ class MissionLogger:
             return True
 
     def _latest_trajectory(self, robot_id):
+        if robot_id in self._last_trajectory:
+            mission_id = self._last_trajectory[robot_id]
+            return mission_id if self._missions.contains(doc_id=mission_id) else None
         missions = [document.doc_id for document in self._missions.all()
                     if document.get("kind") == MissionKind.TRAJECTORY and robot_id in _robots(document)]
         return max(missions, default=None)

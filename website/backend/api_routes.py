@@ -367,7 +367,8 @@ def _obstacle_from(body):
         return None, "la couleur doit être au format #rrggbb"
     for field, value, (low, high) in (("size", size, SIZE_RANGE_M), ("height", height, HEIGHT_RANGE_M)):
         if not _number(value) or not low <= value <= high:
-            return None, f"{FIELD_NAMES[field]} doit être un nombre de {low} à {high} m"
+            low_text, high_text = (f"{bound:g}".replace(".", ",") for bound in (low, high))
+            return None, f"{FIELD_NAMES[field]} doit être un nombre de {low_text} à {high_text} m"
     if not _number(x) or not _number(y):
         return None, "x et y doivent être des nombres"
     return {"shape": shape, "color": color, "size": float(size), "height": float(height),
