@@ -119,7 +119,7 @@ def test_a_bad_zone_is_refused_before_reaching_the_robots(client, monkeypatch, b
 def test_a_zone_too_small_says_so(client):
     response = client.put("/api/geofence", json={"min": {"x": 0, "y": 0}, "max": {"x": 1.5, "y": 2}})
 
-    assert response.get_json()["message"] == "The zone must cover at least 4.0 m², not 3.00 m²"
+    assert response.get_json()["message"] == "La zone doit couvrir au moins 4 m², et non 3,00 m²"
 
 
 def test_a_two_metre_square_is_not_refused_for_rounding(client, robots):
@@ -144,7 +144,7 @@ def test_a_zone_one_robot_refuses_is_set_on_none(client, monkeypatch):
 
     assert response.status_code == MISSION_REFUSED_CODE
     body = response.get_json()
-    assert body["message"] == "go2_2: The zone must contain this robot's base, at (2.50, 0.00)"
+    assert body["message"] == "go2_2 : The zone must contain this robot's base, at (2.50, 0.00)"
     assert body["zone"] == OTHER_ZONE
     assert all(validate_only for _, validate_only in calls)
     assert extensions.geofence.zone == OTHER_ZONE
@@ -194,7 +194,7 @@ def test_an_online_robot_that_does_not_answer_stops_the_zone(client, monkeypatch
     response = client.put("/api/geofence", json=ZONE)
 
     assert response.status_code == ROBOT_UNAVAILABLE_CODE
-    assert response.get_json()["message"] == "go2_2: Robot did not answer /go2_2/set_geofence"
+    assert response.get_json()["message"] == "go2_2 : Robot did not answer /go2_2/set_geofence"
     assert extensions.geofence.zone is None
 
 

@@ -22,6 +22,7 @@ from constants.mission import (
     DESCENDING_ORDER,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
+    MissionDeletion,
     MissionKind,
 )
 from constants.mission_status import MissionStatus
@@ -160,7 +161,7 @@ def set_geofence():
         geofence.store(zone)
         ready = [robot_id for robot_id, (accepted, _, _) in checks.items() if accepted]
         answers = {**checks, **_ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, zone), ready)}
-    return _geofence_changed(answers, "Safety zone set")
+    return _geofence_changed(answers, "Zone de sécurité appliquée")
 
 
 @api.route("/api/geofence", methods=["DELETE"])
@@ -168,19 +169,19 @@ def remove_geofence():
     with geofence.lock:
         geofence.store(None)
         answers = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, None), robot_client.robot_ids)
-    return _geofence_changed(answers, "Safety zone removed")
+    return _geofence_changed(answers, "Zone de sécurité retirée")
 
 
 def _geofence_problem(checks):
     """(status, message) if the fleet cannot take the zone. An OFFLINE robot gets it once back online."""
-    refusals = [f"{robot_id}: {message}" for robot_id, (accepted, message, unavailable) in checks.items()
+    refusals = [f"{robot_id} : {message}" for robot_id, (accepted, message, unavailable) in checks.items()
                 if not accepted and not unavailable]
     if refusals:
         return MISSION_REFUSED_CODE, "; ".join(refusals)
-    silent = [f"{robot_id}: {message}" for robot_id, (_, message, unavailable) in checks.items()
+    silent = [f"{robot_id} : {message}" for robot_id, (_, message, unavailable) in checks.items()
               if unavailable and robot_client.state(robot_id) != RobotState.OFFLINE]
     if silent or not any(accepted for accepted, _, _ in checks.values()):
-        return ROBOT_UNAVAILABLE_CODE, "; ".join(silent) or "No robot could be reached"
+        return ROBOT_UNAVAILABLE_CODE, "; ".join(silent) or "Aucun robot n'a pu être joint"
     return None
 
 
@@ -227,15 +228,15 @@ def save_mission():
 def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
-        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+        return jsonify(status=MissionStatus.ERROR, message="limit doit être un entier positif"), BAD_REQUEST_CODE
     sort = request.args.get("sort", DEFAULT_MISSION_SORT)
     if sort not in MISSION_SORT_ATTRIBUTES:
         return jsonify(status=MissionStatus.ERROR,
-                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+                       message=f"sort doit valoir {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
     order = request.args.get("order", DESCENDING_ORDER)
     if order not in MISSION_SORT_ORDERS:
         return jsonify(status=MissionStatus.ERROR,
-                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+                       message=f"order doit valoir {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
     return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
                    total=mission_logger.count())
 
@@ -250,11 +251,33 @@ def get_mission(mission_id):
     return _not_implemented()
 
 
+@api.route("/api/missions/<int:mission_id>", methods=["DELETE"])
+def delete_mission(mission_id):
+    deletion = mission_logger.delete(mission_id)
+    if deletion == MissionDeletion.MISSING:
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
+    if deletion == MissionDeletion.RUNNING:
+        message = f"La mission {mission_id} est en cours : terminez-la avant de la supprimer"
+        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
+    logger.info("Mission %s deleted", mission_id)
+    emit_missions_update()
+    return jsonify(id=mission_id, message=f"Mission {mission_id} supprimée"), OK_CODE
+
+
+@api.route("/api/missions", methods=["DELETE"])
+def delete_finished_missions():
+    """Every mission that is over; the ones running stay."""
+    deleted = mission_logger.delete_finished()
+    logger.info("%d finished mission(s) deleted", deleted)
+    emit_missions_update()
+    return jsonify(deleted=deleted, message=f"{deleted} mission(s) supprimée(s)"), OK_CODE
+
+
 @api.route("/api/missions/<int:mission_id>/logs", methods=["GET"])
 def get_mission_logs(mission_id):
     mission = mission_logger.mission(mission_id)
     if mission is None:
-        return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
     return jsonify(mission)
 
 
@@ -262,7 +285,8 @@ def get_mission_logs(mission_id):
 def get_mission_map(mission_id):
     mission_map = mission_logger.mission_map(mission_id)
     if mission_map is None:
-        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+        message = f"Aucune carte enregistrée pour la mission {mission_id}"
+        return jsonify(status=MissionStatus.ERROR, message=message), NOT_FOUND_CODE
     return jsonify(mission_map)
 
 
@@ -273,7 +297,7 @@ def get_mission_map(mission_id):
 def list_alerts():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
-        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+        return jsonify(status=MissionStatus.ERROR, message="limit doit être un entier positif"), BAD_REQUEST_CODE
     return jsonify(alerts=alert_logger.alerts(limit), total=alert_logger.count())
 
 
@@ -327,6 +351,9 @@ def _number(value):
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
+FIELD_NAMES = {"size": "la taille", "height": "la hauteur"}
+
+
 def _obstacle_from(body):
     """Return the requested obstacle and None, or None and why it is refused."""
     shape = body.get("shape", DEFAULT_SHAPE)
@@ -335,14 +362,14 @@ def _obstacle_from(body):
     height = body.get("height", DEFAULT_HEIGHT_M)
     x, y = body.get("x"), body.get("y")
     if shape not in SHAPES:
-        return None, f"shape must be one of {', '.join(SHAPES)}"
+        return None, f"la forme doit être {' ou '.join(SHAPES)}"
     if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        return None, "color must be #rrggbb"
+        return None, "la couleur doit être au format #rrggbb"
     for field, value, (low, high) in (("size", size, SIZE_RANGE_M), ("height", height, HEIGHT_RANGE_M)):
         if not _number(value) or not low <= value <= high:
-            return None, f"{field} must be a number from {low} to {high} m"
+            return None, f"{FIELD_NAMES[field]} doit être un nombre de {low} à {high} m"
     if not _number(x) or not _number(y):
-        return None, "x and y must be numbers"
+        return None, "x et y doivent être des nombres"
     return {"shape": shape, "color": color, "size": float(size), "height": float(height),
             "x": float(x), "y": float(y)}, None
 

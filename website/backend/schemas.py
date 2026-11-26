@@ -42,16 +42,35 @@ class GeofenceSchema(BaseModel):
         height = self.max.y - self.min.y
         if min(width, height) < MIN_SIDE_M - SIZE_TOLERANCE_M:
             raise PydanticCustomError(
-                "geofence_side", "Each side must be at least {side} m, max above min",
-                {"side": MIN_SIDE_M})
+                "geofence_side", "Chaque côté doit faire au moins {side} m, max au-dessus de min",
+                {"side": f"{MIN_SIDE_M:g}".replace(".", ",")})
         if width * height < MIN_AREA_M2 - SIZE_TOLERANCE_M:
             raise PydanticCustomError(
-                "geofence_area", "The zone must cover at least {area} m², not {actual} m²",
-                {"area": MIN_AREA_M2, "actual": f"{width * height:.2f}"})
+                "geofence_area", "La zone doit couvrir au moins {area} m², et non {actual} m²",
+                {"area": f"{MIN_AREA_M2:g}", "actual": f"{width * height:.2f}".replace(".", ",")})
         return self
+
+
+# Pydantic's own messages are English; ours (PydanticCustomError) are not in this table.
+_FRENCH_ERRORS = {
+    "missing": lambda ctx: "champ obligatoire",
+    "float_type": lambda ctx: "un nombre est attendu",
+    "float_parsing": lambda ctx: "un nombre est attendu",
+    "finite_number": lambda ctx: "un nombre fini est attendu",
+    "greater_than_equal": lambda ctx: f"doit valoir au moins {ctx['ge']:g}",
+    "less_than_equal": lambda ctx: f"doit valoir au plus {ctx['le']:g}",
+    "too_short": lambda ctx: f"au moins {ctx['min_length']} élément(s) attendu(s)",
+    "too_long": lambda ctx: f"au plus {ctx['max_length']} élément(s) attendu(s)",
+    "list_type": lambda ctx: "une liste est attendue",
+    "model_type": lambda ctx: "un objet JSON est attendu",
+    "model_attributes_type": lambda ctx: "un objet JSON est attendu",
+    "dict_type": lambda ctx: "un objet JSON est attendu",
+}
 
 
 def validation_message(error: ValidationError) -> str:
     first = error.errors()[0]
+    french = _FRENCH_ERRORS.get(first["type"])
+    message = french(first.get("ctx") or {}) if french else first["msg"]
     location = ".".join(str(part) for part in first["loc"])
-    return f"{location}: {first['msg']}" if location else first["msg"]
+    return f"{location} : {message}" if location else message

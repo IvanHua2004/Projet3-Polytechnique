@@ -16,6 +16,7 @@ from constants.mission import (
     MISSIONS_TABLE,
     RECENT_EVENTS_KEPT,
     TELEMETRY_PERIOD_SEC,
+    MissionDeletion,
     MissionKind,
 )
 from constants.mission_record_status import MissionRecordStatus
@@ -239,6 +240,25 @@ class MissionLogger:
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
                 "distances": document.get("distances", {}), "duration": document.get("duration"),
                 "robots": _robots(document), "status": status}
+
+    def delete(self, mission_id):
+        """Delete a mission that is over: a running one is kept."""
+        with self._lock:
+            if mission_id in self._open_missions:
+                return MissionDeletion.RUNNING
+            if not self._missions.contains(doc_id=mission_id):
+                return MissionDeletion.MISSING
+            self._missions.remove(doc_ids=[mission_id])
+            return MissionDeletion.DELETED
+
+    def delete_finished(self):
+        """Delete every mission that is over; return how many."""
+        with self._lock:
+            over = [document.doc_id for document in self._missions.all()
+                    if document.doc_id not in self._open_missions]
+            if over:
+                self._missions.remove(doc_ids=over)
+            return len(over)
 
     def mission_map(self, mission_id):
         """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""

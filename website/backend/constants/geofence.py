@@ -9,6 +9,6 @@ MAX_COORDINATE_M = 1000.0
 # A 2 m side drawn as -6.1 to -4.1 measures 1.9999999999999996 m.
 SIZE_TOLERANCE_M = 1e-6
 
-# A robot that just started refuses a zone until it knows its base.
+# A robot that just started may refuse a zone until it is ready.
 RESEND_ATTEMPTS = 10
 RESEND_PERIOD_SEC = 3.0

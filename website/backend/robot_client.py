@@ -316,7 +316,7 @@ class RobotClient:
 
     def _robot(self, robot_id):
         if robot_id not in self._robots:
-            raise UnknownRobot(f"Unknown robot '{robot_id}'. Known: {self.robot_ids}")
+            raise UnknownRobot(f"Robot inconnu : {robot_id} (connus : {', '.join(self.robot_ids)})")
         return self._robots[robot_id]
 
     def _call(self, service, request, timeout):
@@ -325,11 +325,12 @@ class RobotClient:
 
     def _request(self, service, request, timeout):
         if not self._ros.is_connected:
-            raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
+            raise RobotUnavailable(f"Robots injoignables : rosbridge ne répond pas sur {self._host}:{self._port}")
         try:
             return service.call(roslibpy.ServiceRequest(request), timeout=timeout)
         except Exception as error:
-            raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
+            logger.warning("Robot did not answer %s: %s", service.name, error)
+            raise RobotUnavailable(f"Le robot n'a pas répondu à {service.name}") from error
 
     @staticmethod
     def _position(pose):

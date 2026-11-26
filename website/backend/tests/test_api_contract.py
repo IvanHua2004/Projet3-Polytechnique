@@ -185,7 +185,7 @@ def test_mission_start_on_an_unknown_robot_answers_409(client):
     response = client.post("/api/mission/start", json={"robots": ["alpha-01"]})
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["results"]["alpha-01"]["message"]
+    assert "Robot inconnu" in response.get_json()["results"]["alpha-01"]["message"]
 
 
 def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
@@ -300,7 +300,7 @@ def test_identify_an_unknown_robot_answers_409(client):
     response = client.post("/api/robots/alpha-01/identify")
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["message"]
+    assert "Robot inconnu" in response.get_json()["message"]
 
 
 def test_identify_accepted(client, monkeypatch):
