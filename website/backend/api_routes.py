@@ -266,8 +266,14 @@ def delete_mission(mission_id):
 
 @api.route("/api/missions", methods=["DELETE"])
 def delete_finished_missions():
-    """Every mission that is over; the ones running stay."""
-    deleted = mission_logger.delete_finished()
+    """Every mission that is over, or those of ?ids=1,2,3; the ones running stay."""
+    ids = request.args.get("ids")
+    try:
+        chosen = None if ids is None else [int(mission_id) for mission_id in ids.split(",")]
+    except ValueError:
+        message = f"Identifiants de mission invalides : {ids}"
+        return jsonify(status=MissionStatus.ERROR, message=message), BAD_REQUEST_CODE
+    deleted = mission_logger.delete_finished(chosen)
     logger.info("%d finished mission(s) deleted", deleted)
     emit_missions_update()
     return jsonify(deleted=deleted, message=f"{deleted} mission(s) supprimée(s)"), OK_CODE

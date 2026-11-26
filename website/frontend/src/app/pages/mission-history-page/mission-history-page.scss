@@ -91,6 +91,7 @@
 }
 
 .list-head {
+  position: relative;
   flex-shrink: 0;
   padding-top: 0.7rem;
   padding-bottom: 0.7rem;
@@ -212,6 +213,34 @@
 
 .mission.open::before {
   background: var(--cyan);
+}
+
+// Left of the row, outside its button: a checkbox may not sit inside a button.
+.mission-select {
+  position: absolute;
+  top: 1.1rem;
+  left: 0.75rem;
+  z-index: 1;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.list-head .mission-select {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.mission-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.list-head,
+.mission-row {
+  padding-left: 2.5rem;
 }
 
 .mission-row {

@@ -553,4 +553,45 @@ describe('MissionHistoryPage', () => {
 
     expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
   });
+
+  function checkbox(index: number): HTMLInputElement {
+    return page().querySelectorAll<HTMLInputElement>('.mission .mission-select')[index];
+  }
+
+  async function check(box: HTMLInputElement): Promise<void> {
+    box.click();
+    TestBed.tick();
+  }
+
+  it('should delete only the missions checked, on a second click', async () => {
+    await answerList();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+
+    await check(checkbox(1));
+    expect(findButton('.delete-selection').textContent).toContain('Supprimer la sélection (1)');
+    await click(findButton('.delete-selection'));
+    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et leur journal ?');
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    const request = http.expectOne(`${MISSIONS_URL}?ids=1`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ deleted: 1, message: '1 mission(s) supprimée(s)' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('1 mission(s) supprimée(s)');
+    expect(page().querySelector('.delete-selection')).toBeNull();
+  });
+
+  it('should check every finished mission at once, but not one still running', async () => {
+    await answer(listUrl(), {
+      missions: [{ ...MISSIONS[0], status: MissionStatus.InProgress }, MISSIONS[1]],
+      total: 2,
+    });
+
+    expect(checkbox(0).disabled).toBe(true);
+    await check(page().querySelector('.select-all') as HTMLInputElement);
+
+    expect(checkbox(1).checked).toBe(true);
+    expect(findButton('.delete-selection').textContent).toContain('(1)');
+  });
 });

@@ -1,7 +1,7 @@
 import pytest
 
 import extensions
-from constants.http_status import MISSION_REFUSED_CODE, NOT_FOUND_CODE, OK_CODE
+from constants.http_status import BAD_REQUEST_CODE, MISSION_REFUSED_CODE, NOT_FOUND_CODE, OK_CODE
 from constants.mission import MissionDeletion, MissionKind
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
@@ -76,3 +76,19 @@ def test_nothing_to_delete_deletes_nothing(client):
     extensions.mission_logger.start(["go2_1"])
 
     assert client.delete("/api/missions").get_json()["deleted"] == 0
+
+
+def test_only_the_missions_chosen_are_deleted(client, missions):
+    missions.start(["go2_1"])
+    missions.log("go2_1", RobotState.IDLE)
+
+    response = client.delete("/api/missions?ids=1,2,9")
+
+    assert response.status_code == OK_CODE
+    assert response.get_json()["deleted"] == 1
+    assert sorted(mission["id"] for mission in client.get("/api/missions").get_json()["missions"]) == [2, 3]
+
+
+def test_mission_ids_that_are_not_numbers_are_refused(client, missions):
+    assert client.delete("/api/missions?ids=1,x").status_code == BAD_REQUEST_CODE
+    assert missions.mission(1) is not None

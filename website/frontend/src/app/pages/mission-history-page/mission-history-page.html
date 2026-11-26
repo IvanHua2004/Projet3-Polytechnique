@@ -9,6 +9,17 @@
       </span>
     }
     <div class="delete-tools">
+      @if (confirmingSelection()) {
+        <span class="confirm-text">
+          Supprimer {{ selection().length }} mission{{ selection().length > 1 ? 's' : '' }} et leur journal ?
+        </span>
+        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+        <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
+      } @else if (selection().length > 0) {
+        <button class="danger-btn outline delete-selection" [disabled]="deleting()" (click)="askDeleteSelection()">
+          Supprimer la sélection ({{ selection().length }})
+        </button>
+      }
       @if (confirmingAll()) {
         <span class="confirm-text">Supprimer toutes les missions terminées ?</span>
         <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
@@ -43,6 +54,14 @@
 
   <div class="mission-table">
     <div class="list-head" role="group" aria-label="Trier les missions">
+      <input
+        type="checkbox"
+        class="mission-select select-all"
+        aria-label="Sélectionner toutes les missions terminées"
+        [checked]="allSelected()"
+        [disabled]="deletableIds().length === 0"
+        (change)="toggleAll()"
+      />
       <span class="head-sort-label">Trier par</span>
       @for (option of sortOptions; track option.sort) {
         <button
@@ -70,6 +89,15 @@
       <ul class="missions" [class.refreshing]="missionList.isLoading()">
         @for (mission of missionList.value().missions; track mission.id) {
           <li class="mission" [class.open]="openedId() === mission.id" [class]="'mission is-' + mission.status">
+            <input
+              type="checkbox"
+              class="mission-select"
+              [attr.aria-label]="'Sélectionner la mission ' + mission.id"
+              [checked]="isSelected(mission.id)"
+              [disabled]="isRunning(mission.status)"
+              [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
+              (change)="toggleSelected(mission.id)"
+            />
             <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
               <span class="cell cell-date">
                 <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>

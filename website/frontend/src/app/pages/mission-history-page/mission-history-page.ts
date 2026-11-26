@@ -51,6 +51,8 @@ export class MissionHistoryPage {
   // The mission whose deletion awaits a second click, or every finished one.
   protected readonly confirmingId = signal<number | null>(null);
   protected readonly confirmingAll = signal(false);
+  protected readonly confirmingSelection = signal(false);
+  private readonly checked = signal<ReadonlySet<number>>(new Set());
   protected readonly deleting = signal(false);
   protected readonly deleteResult = signal<MissionCommandResult | null>(null);
 
@@ -75,6 +77,23 @@ export class MissionHistoryPage {
     () =>
       this.missionList.hasValue() &&
       this.missionList.value().missions.some((mission) => !this.isRunning(mission.status)),
+  );
+
+  // The missions shown that may be deleted.
+  protected readonly deletableIds = computed(() =>
+    this.missionList.hasValue()
+      ? this.missionList
+          .value()
+          .missions.filter((mission) => !this.isRunning(mission.status))
+          .map((mission) => mission.id)
+      : [],
+  );
+
+  // Checked and still deletable: a mission that started running or went away drops out.
+  protected readonly selection = computed(() => this.deletableIds().filter((id) => this.checked().has(id)));
+
+  protected readonly allSelected = computed(
+    () => this.deletableIds().length > 0 && this.selection().length === this.deletableIds().length,
   );
 
   constructor() {
@@ -117,29 +136,66 @@ export class MissionHistoryPage {
     return RUNNING_MISSION_STATUSES.includes(status);
   }
 
+  protected isSelected(id: number): boolean {
+    return this.checked().has(id);
+  }
+
+  protected toggleSelected(id: number): void {
+    this.cancelDelete();
+    this.checked.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  protected toggleAll(): void {
+    this.cancelDelete();
+    this.checked.set(new Set(this.allSelected() ? [] : this.deletableIds()));
+  }
+
   protected askDelete(id: number | null): void {
+    this.cancelDelete();
     this.confirmingId.set(id);
     this.confirmingAll.set(id === null);
+    this.deleteResult.set(null);
+  }
+
+  protected askDeleteSelection(): void {
+    this.cancelDelete();
+    this.confirmingSelection.set(true);
     this.deleteResult.set(null);
   }
 
   protected cancelDelete(): void {
     this.confirmingId.set(null);
     this.confirmingAll.set(false);
+    this.confirmingSelection.set(false);
   }
 
   protected confirmDelete(): void {
     const id = this.confirmingId();
+    const chosen = this.confirmingSelection() ? this.selection() : null;
     this.deleting.set(true);
     // Closed first: its log and map are about to be gone.
-    if (id !== null && this.openedId() === id) {
+    const opened = this.openedId();
+    if (opened !== undefined && (opened === id || chosen?.includes(opened))) {
       this.openedId.set(undefined);
     }
-    const request: Observable<{ message: string }> =
-      id === null ? this.missionHistory.removeFinished() : this.missionHistory.remove(id);
+    let request: Observable<{ message: string }>;
+    if (chosen !== null) {
+      request = this.missionHistory.removeSome(chosen);
+    } else {
+      request = id === null ? this.missionHistory.removeFinished() : this.missionHistory.remove(id);
+    }
     // Reloaded here too, in case the socket that tells of the change is down.
     request.subscribe({
       next: (answer) => {
+        if (chosen !== null) {
+          this.checked.set(new Set());
+        }
         this.finishDelete({ accepted: true, message: answer.message });
         this.missionList.reload();
       },

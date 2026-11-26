@@ -40,6 +40,14 @@ export class MissionHistoryService {
     );
   }
 
+  // Those of ids that are over; the running and unknown ones are skipped.
+  removeSome(ids: readonly number[]): Observable<{ deleted: number; message: string }> {
+    return this.http.delete<{ deleted: number; message: string }>(
+      `${environment.apiUrl}${ApiEndpoint.Missions}`,
+      { params: { ids: ids.join(',') } },
+    );
+  }
+
   // The completed missions only, oldest first.
   analysis(): Observable<MissionAnalysisList> {
     return this.http.get<MissionAnalysisList>(`${environment.apiUrl}${ApiEndpoint.MissionAnalysis}`);

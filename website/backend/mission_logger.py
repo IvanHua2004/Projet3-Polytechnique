@@ -258,11 +258,15 @@ class MissionLogger:
             self._missions.remove(doc_ids=[mission_id])
             return MissionDeletion.DELETED
 
-    def delete_finished(self):
-        """Delete every mission that is over; return how many."""
+    def delete_finished(self, mission_ids=None):
+        """Delete every mission that is over, or those of mission_ids; return how many."""
         with self._lock:
-            over = [document.doc_id for document in self._missions.all()
-                    if document.doc_id not in self._open_missions]
+            if mission_ids is None:
+                chosen = self._missions.all()
+            else:
+                chosen = [self._missions.get(doc_id=mission_id) for mission_id in set(mission_ids)]
+            over = [document.doc_id for document in chosen
+                    if document is not None and document.doc_id not in self._open_missions]
             if over:
                 self._missions.remove(doc_ids=over)
             return len(over)
