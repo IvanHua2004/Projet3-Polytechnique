@@ -113,23 +113,23 @@ std::optional<Geofence> Geofence::from(
   const std::vector<ZonePoint> & vertices, std::string * why)
 {
   if (vertices.size() < 3) {
-    return refuse(why, "The zone needs at least 3 vertices");
+    return refuse(why, "La zone doit avoir au moins 3 sommets");
   }
   for (const ZonePoint & vertex : vertices) {
     if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y)) {
-      return refuse(why, "The zone's vertices must have finite coordinates");
+      return refuse(why, "Les sommets de la zone doivent avoir des coordonnées finies");
     }
   }
   std::vector<ZonePoint> points = without_repeats(vertices);
   const double area = points.size() < 3 ? 0.0 : signed_area(points);
   if (std::abs(area) < NO_AREA) {
-    return refuse(why, "The zone has no area");
+    return refuse(why, "La zone n'a pas de surface");
   }
   if (area < 0.0) {
     std::reverse(points.begin(), points.end());
   }
   if (!convex(points)) {
-    return refuse(why, "The zone must be convex");
+    return refuse(why, "La zone doit être convexe");
   }
   return Geofence(std::move(points));
 }

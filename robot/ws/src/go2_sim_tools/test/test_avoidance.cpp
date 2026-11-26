@@ -343,13 +343,13 @@ TEST(DropBlocker, says_why_a_spot_is_refused)
 {
   const auto world = room();
   const double keep = av::KEEP_AWAY;
-  EXPECT_EQ(av::drop_blocker(drop(9.0, 0.0), world, {}, {}, keep), "outside the world's walls");
-  EXPECT_EQ(av::drop_blocker(drop(4.9, 0.0), world, {}, {}, keep), "against wall_east");
+  EXPECT_EQ(av::drop_blocker(drop(9.0, 0.0), world, {}, {}, keep), "hors des murs du monde");
+  EXPECT_EQ(av::drop_blocker(drop(4.9, 0.0), world, {}, {}, keep), "contre wall_east");
   EXPECT_EQ(av::drop_blocker(drop(0.0, 0.0), world, {{0.5, 0.5}}, {}, keep),
-    "too close to a robot");
+    "trop près d'un robot");
   const std::vector<Shape> earlier{Shape::box("first_drop", 0.8, 0.0, 0.5, 0.5, 0.0)};
   EXPECT_EQ(
-    av::drop_blocker(drop(0.0, 0.0), world, {}, earlier, keep), "within 1.2 m of first_drop");
+    av::drop_blocker(drop(0.0, 0.0), world, {}, earlier, keep), "à moins de 1.2 m de first_drop");
 }
 
 // The generator lets a crate sit against a wall, but keeps a corridor between
@@ -360,8 +360,8 @@ TEST(DropBlocker, a_wall_may_be_touched_but_an_obstacle_keeps_a_corridor)
   const double keep = av::KEEP_AWAY;
   EXPECT_EQ(av::drop_blocker(drop(4.74, 0.0), world, {{-3.0, 0.0}}, {}, keep), "");
   // The pillar's rim is at y = 1.6: 0.65 m from this box, then 1.15 m, then 1.35 m.
-  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.7), world, {}, {}, keep), "within 1.2 m of pillar");
-  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.2), world, {}, {}, keep), "within 1.2 m of pillar");
+  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.7), world, {}, {}, keep), "à moins de 1.2 m de pillar");
+  EXPECT_EQ(av::drop_blocker(drop(2.0, 0.2), world, {}, {}, keep), "à moins de 1.2 m de pillar");
   EXPECT_EQ(av::drop_blocker(drop(2.0, 0.0), world, {{-3.0, 0.0}}, {}, keep), "");
 }
 
@@ -382,7 +382,7 @@ TEST(SealsPassage, a_box_in_the_only_gap_seals_it)
   EXPECT_TRUE(av::seals_passage(split_room(), {}, drop(0.0, 3.4), {-3.0, 0.0}));
   EXPECT_EQ(
     av::drop_blocker(drop(0.0, 3.4), split_room(), {{-3.0, 0.0}}, {}, av::KEEP_AWAY),
-    "sealing a passage");
+    "bloquerait un passage");
 }
 
 TEST(SealsPassage, a_box_on_open_floor_does_not)
@@ -398,7 +398,7 @@ TEST(SealsPassage, every_robot_counts_not_only_the_one_it_is_dropped_for)
   const auto world = split_room();
   EXPECT_EQ(
     av::drop_blocker(drop(0.0, 3.4), world, {{-3.0, 0.0}, {3.0, 0.0}}, {}, av::KEEP_AWAY),
-    "sealing a passage");
+    "bloquerait un passage");
 }
 
 namespace

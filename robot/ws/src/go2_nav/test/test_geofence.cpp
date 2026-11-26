@@ -29,30 +29,30 @@ TEST(GeofenceTest, RefusesWhatIsNotAConvexPolygon)
 {
   std::string why;
   EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}}, &why));
-  EXPECT_EQ(why, "The zone needs at least 3 vertices");
+  EXPECT_EQ(why, "La zone doit avoir au moins 3 sommets");
   EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}, {NAN, 1}}, &why));
-  EXPECT_EQ(why, "The zone's vertices must have finite coordinates");
+  EXPECT_EQ(why, "Les sommets de la zone doivent avoir des coordonnées finies");
   EXPECT_FALSE(Geofence::from({{0, 0}, {1, 0}, {2, 0}}, &why));
-  EXPECT_EQ(why, "The zone has no area");
+  EXPECT_EQ(why, "La zone n'a pas de surface");
   EXPECT_FALSE(Geofence::from({{0, 0}, {0, 0}, {0, 0}, {1, 1}}, &why));
-  EXPECT_EQ(why, "The zone has no area");
+  EXPECT_EQ(why, "La zone n'a pas de surface");
   // An L shape, and a star whose every turn goes the same way.
   EXPECT_FALSE(Geofence::from({{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}}, &why));
-  EXPECT_EQ(why, "The zone must be convex");
+  EXPECT_EQ(why, "La zone doit être convexe");
   std::vector<ZonePoint> star;
   for (int k = 0; k < 5; ++k) {
     const double angle = 2.0 * M_PI * ((2 * k) % 5) / 5.0;
     star.push_back({std::cos(angle), std::sin(angle)});
   }
   EXPECT_FALSE(Geofence::from(star, &why));
-  EXPECT_EQ(why, "The zone must be convex");
+  EXPECT_EQ(why, "La zone doit être convexe");
 }
 
 TEST(GeofenceTest, RefusesASpikeButNotAStraightVertexRoundedToFloats)
 {
   std::string why;
   EXPECT_FALSE(Geofence::from({{0, 0}, {4, 0}, {3, 1}, {4, 0}, {4, 4}, {0, 4}}, &why));
-  EXPECT_EQ(why, "The zone must be convex");
+  EXPECT_EQ(why, "La zone doit être convexe");
   const auto rounded = [](double value) {return static_cast<double>(static_cast<float>(value));};
   EXPECT_TRUE(
     Geofence::from(
