@@ -136,6 +136,22 @@ LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
 LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d   # no Gazebo or RViz window
 ```
 
+To run the whole system in the course's tunnels world (see [Running](#running)),
+starting the robots in its flat north-west room:
+
+```bash
+docker compose down
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" \
+  docker compose up -d --build
+```
+
+If the website is already running, recreate only the robot container:
+
+```bash
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" \
+  docker compose up -d --force-recreate robot
+```
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `LAUNCH_ARGS` | *empty*: two robots, a new random world, the Gazebo window and RViz | Any `exploration.launch.py` argument, listed under [Running](#running) |
@@ -225,6 +241,9 @@ the repo root:
 
 - In the full system (`docker compose up -d` at the root), it relaunches the
   exploration on its own. Follow it with `docker compose logs -f robot`.
+  It relaunches with the `LAUNCH_ARGS` the container was created with, so it
+  cannot switch worlds. To change the world, recreate the robot container with
+  new `LAUNCH_ARGS`, as in [The whole system in one command](#the-whole-system-in-one-command).
 - In the dev container, your shells stay at a prompt; relaunch by hand in
   terminal 1.
 
