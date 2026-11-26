@@ -84,6 +84,10 @@ private:
   // retried one it could not reach for 17 minutes, the robot wriggling enough for its own check.
   static constexpr std::chrono::seconds NO_PROGRESS_TIMEOUT{90};
   static constexpr double PROGRESS_DISTANCE = 0.5;
+  // A path this much longer is a new route (a corridor found blocked): its clock starts again,
+  // at most MAX_ROUTE_CHANGES times per goal, or wriggling between two routes would never end.
+  static constexpr double ROUTE_CHANGE_DISTANCE = 3.0;
+  static constexpr int MAX_ROUTE_CHANGES = 3;
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -122,6 +126,9 @@ private:
   bool abandoning_{false};
   double best_distance_remaining_{std::numeric_limits<double>::infinity()};
   rclcpp::Time last_progress_at_{0, 0, RCL_ROS_TIME};
+  int route_changes_{0};
+  // Only the latest goal's feedback and result count.
+  uint64_t goal_sequence_{0};
   int entry_attempts_{0};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};

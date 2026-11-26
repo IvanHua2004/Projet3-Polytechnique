@@ -154,7 +154,10 @@ void FrontierExplorerNode::stopExploration(
     nav_client_->async_cancel_goal(active_goal_handle_);
     active_goal_handle_.reset();
   }
+  ++goal_sequence_;
   goal_active_ = false;
+  giving_way_ = false;
+  abandoning_ = false;
   exploration_finished_ = false;
   consecutive_goal_failures_ = 0;
   setStatus(go2_msgs::msg::ExplorationStatus::CANCELED);
@@ -485,6 +488,8 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   last_goal_sent_at_ = this->get_clock()->now();
   best_distance_remaining_ = std::numeric_limits<double>::infinity();
   last_progress_at_ = last_goal_sent_at_;
+  route_changes_ = 0;
+  const uint64_t sequence = ++goal_sequence_;
   announceGoal();
 
   RCLCPP_INFO(
@@ -494,10 +499,20 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
   options.goal_response_callback = std::bind(
     &FrontierExplorerNode::goalResponseCallback, this, std::placeholders::_1);
-  options.feedback_callback = std::bind(
-    &FrontierExplorerNode::feedbackCallback, this, std::placeholders::_1, std::placeholders::_2);
-  options.result_callback = std::bind(
-    &FrontierExplorerNode::resultCallback, this, std::placeholders::_1);
+  options.feedback_callback =
+    [this, sequence](
+    GoalHandleNavigateToPose::SharedPtr handle,
+    const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
+      if (sequence == goal_sequence_) {
+        feedbackCallback(handle, feedback);
+      }
+    };
+  options.result_callback =
+    [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+      if (sequence == goal_sequence_) {
+        resultCallback(result);
+      }
+    };
 
   nav_client_->async_send_goal(goal_msg, options);
 }
@@ -515,13 +530,18 @@ void FrontierExplorerNode::feedbackCallback(
       this->get_logger(), "No progress towards (x=%.2f, y=%.2f) for %lds, giving it up.",
       last_goal_position_.x, last_goal_position_.y, NO_PROGRESS_TIMEOUT.count());
     abandoning_ = true;
-    nav_client_->async_cancel_all_goals();
+    if (active_goal_handle_) {
+      nav_client_->async_cancel_goal(active_goal_handle_);
+    }
   }
 }
 
 bool FrontierExplorerNode::noProgress(double distance_remaining, const rclcpp::Time & now)
 {
-  if (distance_remaining < best_distance_remaining_ - PROGRESS_DISTANCE) {
+  const bool new_route = distance_remaining > best_distance_remaining_ + ROUTE_CHANGE_DISTANCE &&
+    route_changes_ < MAX_ROUTE_CHANGES;
+  if (distance_remaining < best_distance_remaining_ - PROGRESS_DISTANCE || new_route) {
+    route_changes_ += new_route ? 1 : 0;
     best_distance_remaining_ = distance_remaining;
     last_progress_at_ = now;
     return false;
@@ -556,6 +576,7 @@ void FrontierExplorerNode::resultCallback(
 
   if (giving_way_) {
     giving_way_ = false;
+    abandoning_ = false;
     return;
   }
 

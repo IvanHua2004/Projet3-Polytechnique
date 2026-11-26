@@ -140,6 +140,8 @@ protected:
       rclcpp::Time(0, 0, RCL_ROS_TIME) + rclcpp::Duration::from_seconds(seconds));
   }
   void abandoning() {node->abandoning_ = true;}
+  void givingWayNow() {node->giving_way_ = true;}
+  bool isAbandoning() const {return node->abandoning_;}
 
   std::shared_ptr<FrontierExplorerNode> node;
 };
@@ -385,4 +387,32 @@ TEST_F(FrontierExplorerNodeTest, AGoalGivenUpIsAFailure)
   finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
   EXPECT_EQ(bans(), 1u);
   EXPECT_EQ(failures(), 1);
+}
+
+// A corridor found blocked: the longer route is a new one, not a lack of progress.
+TEST_F(FrontierExplorerNodeTest, RestartsTheClockOnALongerRoute)
+{
+  EXPECT_FALSE(stuck(8.0, 0.0));
+  EXPECT_FALSE(stuck(30.0, 80.0));
+  EXPECT_FALSE(stuck(25.0, 150.0));
+  EXPECT_TRUE(stuck(25.0, 241.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, AllowsOnlyAFewRouteChangesPerGoal)
+{
+  EXPECT_FALSE(stuck(5.0, 0.0));
+  EXPECT_FALSE(stuck(9.0, 10.0));
+  EXPECT_FALSE(stuck(13.0, 20.0));
+  EXPECT_FALSE(stuck(17.0, 30.0));
+  EXPECT_TRUE(stuck(21.0, 121.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, GivingWayClearsAGoalBeingGivenUp)
+{
+  goalUnderWay({5.0, 1.0}, 5.0);
+  abandoning();
+  givingWayNow();
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(bans(), 0u);
+  EXPECT_FALSE(isAbandoning());
 }
