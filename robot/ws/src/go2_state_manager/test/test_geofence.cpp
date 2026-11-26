@@ -408,3 +408,18 @@ TEST_F(GeofenceTest, AimsInsideTheZoneWithoutTheBasesPosition)
   ASSERT_TRUE(manager->rth_entry_.has_value());
   EXPECT_NEAR(manager->rth_entry_->x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
 }
+
+// Two robots outside: the one nearer the zone takes its nearest point, the other one keeps clear.
+TEST_F(GeofenceTest, TwoRobotsWalkInToPointsApart)
+{
+  serve_navigation();
+  place("map", "go2_2/base_footprint", 4.0, 0.0);
+  place_robot(5.0, 0.1);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+
+  manager->enter_geofence_if_outside();
+  ASSERT_EQ(manager->state_, RobotState::NAVIGATING);
+  ASSERT_EQ(manager->trajectory_.size(), 1U);
+  const auto & target = manager->trajectory_[0];
+  EXPECT_GE(std::hypot(target.x - (3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH), target.y), 1.2 - 1e-6);
+}

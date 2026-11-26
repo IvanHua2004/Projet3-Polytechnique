@@ -150,3 +150,22 @@ TEST(GeofenceTest, RowSpanFollowsTheEdges)
   EXPECT_NEAR(near_top->second, 0.25, EPSILON);
 }
 }  // namespace
+
+TEST(GeofenceTest, EntryPointKeepsClearOfThePointsTaken)
+{
+  const Geofence zone = rectangle(0, 0, 3, 2);
+  const ZonePoint robot{-2.0, 1.0};
+  // Nothing taken: the nearest point.
+  const auto alone = zone.entry_point(robot, 0.7, {}, 1.2);
+  ASSERT_TRUE(alone.has_value());
+  EXPECT_NEAR(alone->x, 0.7, EPSILON);
+  // Its nearest point taken by another robot: the nearest one 1.2 m away from it.
+  const auto other = zone.entry_point(robot, 0.7, {{0.7, 1.0}}, 1.2);
+  ASSERT_TRUE(other.has_value());
+  EXPECT_GE(std::hypot(other->x - 0.7, other->y - 1.0), 1.2 - 1e-9);
+  EXPECT_TRUE(zone.contains(*other, 0.7 - 1e-6));
+  // No room anywhere: the nearest point all the same.
+  const auto crowded = zone.entry_point(robot, 0.7, {{1.5, 1.0}}, 5.0);
+  ASSERT_TRUE(crowded.has_value());
+  EXPECT_NEAR(crowded->x, 0.7, EPSILON);
+}

@@ -110,6 +110,8 @@ inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
 inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
+// Between two robots' entry points, beyond their two bodies (m).
+inline constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
 // min_x, min_y, max_x, max_y
 inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 

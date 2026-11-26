@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,8 @@ constexpr double NO_AREA = 1e-9;
 constexpr double TOLERANCE = 1e-9;
 constexpr double FULL_TURN = 2.0 * M_PI;
 constexpr double TURN_TOLERANCE = 1e-6;
+// Spacing of the points tried for a free entry point (m).
+constexpr double SAMPLE_STEP = 0.1;
 // A sine: float32 messages bend a straight vertex by about 1e-6.
 constexpr double STRAIGHT_SINE = 1e-5;
 
@@ -216,6 +219,65 @@ std::optional<ZonePoint> Geofence::entry_point(const ZonePoint & point, double m
   return best;
 }
 
+std::optional<ZonePoint> Geofence::entry_point(
+  const ZonePoint & point, double margin, const std::vector<ZonePoint> & taken,
+  double clearance) const
+{
+  const std::optional<ZonePoint> nearest = entry_point(point, margin);
+  const std::optional<Geofence> target = shrunk(margin);
+  if (!nearest || !target) {
+    return nearest;
+  }
+  const auto free = [&](const ZonePoint & candidate) {
+      return std::all_of(
+        taken.begin(), taken.end(), [&](const ZonePoint & other) {
+          return std::hypot(candidate.x - other.x, candidate.y - other.y) >= clearance;
+        });
+    };
+  if (free(*nearest)) {
+    return nearest;
+  }
+  // Candidates every SAMPLE_STEP along the shrunk zone's edges and on a grid inside it.
+  std::vector<ZonePoint> candidates;
+  const std::vector<ZonePoint> & corners = target->vertices_;
+  for (std::size_t i = 0; i < corners.size(); ++i) {
+    const ZonePoint & a = corners[i];
+    const ZonePoint & b = corners[(i + 1) % corners.size()];
+    const int steps = std::max(1, static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / SAMPLE_STEP));
+    for (int k = 0; k < steps; ++k) {
+      const double t = static_cast<double>(k) / steps;
+      candidates.push_back({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)});
+    }
+  }
+  double low_x = corners.front().x;
+  double high_x = low_x;
+  double low_y = corners.front().y;
+  double high_y = low_y;
+  for (const ZonePoint & corner : corners) {
+    low_x = std::min(low_x, corner.x);
+    high_x = std::max(high_x, corner.x);
+    low_y = std::min(low_y, corner.y);
+    high_y = std::max(high_y, corner.y);
+  }
+  for (double x = low_x; x <= high_x; x += SAMPLE_STEP) {
+    for (double y = low_y; y <= high_y; y += SAMPLE_STEP) {
+      if (target->contains({x, y})) {
+        candidates.push_back({x, y});
+      }
+    }
+  }
+  std::optional<ZonePoint> best;
+  double best_distance = std::numeric_limits<double>::infinity();
+  for (const ZonePoint & candidate : candidates) {
+    const double distance = std::hypot(candidate.x - point.x, candidate.y - point.y);
+    if (distance < best_distance && free(candidate)) {
+      best_distance = distance;
+      best = candidate;
+    }
+  }
+  return best ? best : nearest;
+}
+
 bool Geofence::within(const Geofence & other) const
 {
   return std::all_of(
@@ -246,5 +308,38 @@ std::optional<std::pair<double, double>> Geofence::row_span(double y) const
     return std::nullopt;
   }
   return std::make_pair(low, high);
+}
+
+std::optional<ZonePoint> shared_entry_point(
+  const Geofence & zone, const ZonePoint & robot, const std::vector<ZonePoint> & others,
+  double body_margin, double depth, double clearance)
+{
+  std::vector<ZonePoint> taken;
+  std::vector<std::pair<double, ZonePoint>> walkers;
+  const auto walk_in = [&](const ZonePoint & position) {
+      const auto nearest = zone.entry_point(position, depth);
+      walkers.emplace_back(
+        nearest ? std::hypot(nearest->x - position.x, nearest->y - position.y) : 0.0, position);
+    };
+  for (const ZonePoint & other : others) {
+    if (zone.contains(other, body_margin)) {
+      taken.push_back(other);
+    } else {
+      walk_in(other);
+    }
+  }
+  walk_in(robot);
+  std::sort(
+    walkers.begin(), walkers.end(), [](const auto & a, const auto & b) {
+      return std::tie(a.first, a.second.x, a.second.y) < std::tie(b.first, b.second.x, b.second.y);
+    });
+  for (const auto & [distance, position] : walkers) {
+    const auto entry = zone.entry_point(position, depth, taken, clearance);
+    if (!entry || (position.x == robot.x && position.y == robot.y)) {
+      return entry;
+    }
+    taken.push_back(*entry);
+  }
+  return std::nullopt;
 }
 }  // namespace go2_nav

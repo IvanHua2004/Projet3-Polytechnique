@@ -88,6 +88,8 @@ private:
   // at most MAX_ROUTE_CHANGES times per goal, or wriggling between two routes would never end.
   static constexpr double ROUTE_CHANGE_DISTANCE = 3.0;
   static constexpr int MAX_ROUTE_CHANGES = 3;
+  // Between two robots' entry points into the safety zone, beyond their two bodies (m).
+  static constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -159,6 +161,8 @@ private:
   void onZone(const geometry_msgs::msg::PolygonStamped & zone);
   bool sendZoneEntryGoal(const robot_utils::Point2D & robot_position);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
+  // In the map frame, from TF: every other <ns>/base_footprint.
+  std::vector<go2_nav::ZonePoint> otherRobotPositions();
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry = false);
   void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);

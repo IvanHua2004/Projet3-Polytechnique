@@ -289,7 +289,10 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
     entry_attempts_ = 0;
     return false;
   }
-  const auto entry = zone_->entry_point(robot, go2_nav::GEOFENCE_ENTRY_DEPTH);
+  // Clear of where the other robots walk in, or the second one cannot get there.
+  const auto entry = go2_nav::shared_entry_point(
+    *zone_, robot, otherRobotPositions(), FrontierExplorer::ROBOT_RADIUS,
+    go2_nav::GEOFENCE_ENTRY_DEPTH, 2.0 * FrontierExplorer::ROBOT_RADIUS + ENTRY_CLEARANCE_MARGIN);
   if (!entry) {
     return false;
   }
@@ -443,6 +446,26 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
   // Not a Nav2 failure: the cancelled result is not counted.
   giving_way_ = true;
   nav_client_->async_cancel_all_goals();
+}
+
+std::vector<go2_nav::ZonePoint> FrontierExplorerNode::otherRobotPositions()
+{
+  const std::string suffix = "/base_footprint";
+  std::vector<go2_nav::ZonePoint> positions;
+  for (const std::string & frame : tf_buffer_.getAllFrameNames()) {
+    if (frame == robot_frame_ || frame.size() <= suffix.size() ||
+      frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
+    {
+      continue;
+    }
+    try {
+      const auto t = tf_buffer_.lookupTransform(map_frame_, frame, tf2::TimePointZero).transform;
+      positions.push_back({t.translation.x, t.translation.y});
+    } catch (const tf2::TransformException &) {
+      continue;  // a robot not placed yet
+    }
+  }
+  return positions;
 }
 
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)

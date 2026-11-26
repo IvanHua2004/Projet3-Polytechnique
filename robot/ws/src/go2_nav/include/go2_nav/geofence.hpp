@@ -38,6 +38,10 @@ public:
   bool fits(double margin) const;
   // The point of the zone shrunk by margin nearest point; nothing if that zone is empty.
   std::optional<ZonePoint> entry_point(const ZonePoint & point, double margin) const;
+  // The same, but at least clearance from every point taken; the nearest point if none is free.
+  std::optional<ZonePoint> entry_point(
+    const ZonePoint & point, double margin, const std::vector<ZonePoint> & taken,
+    double clearance) const;
   bool within(const Geofence & other) const;
   // The x interval the zone covers on the horizontal line at y.
   std::optional<std::pair<double, double>> row_span(double y) const;
@@ -58,4 +62,11 @@ private:
   std::vector<ZonePoint> vertices_;
   std::vector<Edge> edges_;
 };
+
+// Where a robot outside the zone walks in when others may too, worked out alike by each robot
+// from the same positions: the one nearest the zone picks first, every one keeps clearance from
+// the points picked and from the robots already inside (body_margin deep).
+std::optional<ZonePoint> shared_entry_point(
+  const Geofence & zone, const ZonePoint & robot, const std::vector<ZonePoint> & others,
+  double body_margin, double depth, double clearance);
 }  // namespace go2_nav

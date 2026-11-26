@@ -135,6 +135,10 @@ STATE_MANAGER_INTERNALS:
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
+  // In "map", from TF: every other <ns>/base_footprint.
+  std::vector<go2_nav::ZonePoint> other_robot_positions() const;
+  // Where this robot walks into the zone, clear of where the other robots walk in or stand.
+  std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
   std::optional<go2_nav::ZonePoint> base_in_map() const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,

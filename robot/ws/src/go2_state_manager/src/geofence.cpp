@@ -164,8 +164,7 @@ void StateManager::enter_geofence_if_outside()
   if (geofence_->contains(*position, robot_radius_)) {
     return;
   }
-  const std::optional<go2_nav::ZonePoint> entry =
-    geofence_->entry_point(*position, go2_nav::GEOFENCE_ENTRY_DEPTH);
+  const std::optional<go2_nav::ZonePoint> entry = shared_entry_point(*position);
   if (!entry) {
     RCLCPP_WARN(get_logger(), "Outside the safety zone, but nowhere in it is deep enough");
     return;
@@ -176,6 +175,34 @@ void StateManager::enter_geofence_if_outside()
   start_trajectory(
     {target}, "Outside the safety zone at " + format_point(*position) + ": entering it at " +
     format_point(*entry), true);
+}
+
+std::vector<go2_nav::ZonePoint> StateManager::other_robot_positions() const
+{
+  const std::string suffix = "/base_footprint";
+  std::vector<go2_nav::ZonePoint> positions;
+  for (const std::string & frame : tf_buffer_->getAllFrameNames()) {
+    if (frame == robot_frame_ || frame.size() <= suffix.size() ||
+      frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
+    {
+      continue;
+    }
+    try {
+      const auto t = tf_buffer_->lookupTransform(MAP_FRAME, frame, tf2::TimePointZero).transform;
+      positions.push_back({t.translation.x, t.translation.y});
+    } catch (const tf2::TransformException &) {
+      continue;  // a robot not placed yet
+    }
+  }
+  return positions;
+}
+
+std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
+  const go2_nav::ZonePoint & position) const
+{
+  return go2_nav::shared_entry_point(
+    *geofence_, position, other_robot_positions(), robot_radius_, go2_nav::GEOFENCE_ENTRY_DEPTH,
+    2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
