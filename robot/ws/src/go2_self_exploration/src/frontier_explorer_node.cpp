@@ -480,8 +480,11 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
 
   goal_active_ = true;
   giving_way_ = false;
+  abandoning_ = false;
   last_goal_position_ = {pose.pose.position.x, pose.pose.position.y};
   last_goal_sent_at_ = this->get_clock()->now();
+  best_distance_remaining_ = std::numeric_limits<double>::infinity();
+  last_progress_at_ = last_goal_sent_at_;
   announceGoal();
 
   RCLCPP_INFO(
@@ -491,10 +494,39 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
   options.goal_response_callback = std::bind(
     &FrontierExplorerNode::goalResponseCallback, this, std::placeholders::_1);
+  options.feedback_callback = std::bind(
+    &FrontierExplorerNode::feedbackCallback, this, std::placeholders::_1, std::placeholders::_2);
   options.result_callback = std::bind(
     &FrontierExplorerNode::resultCallback, this, std::placeholders::_1);
 
   nav_client_->async_send_goal(goal_msg, options);
+}
+
+void FrontierExplorerNode::feedbackCallback(
+  GoalHandleNavigateToPose::SharedPtr,
+  const std::shared_ptr<const NavigateToPose::Feedback> feedback)
+{
+  // Zero until Nav2 has a path.
+  if (!goal_active_ || giving_way_ || abandoning_ || feedback->distance_remaining <= 0.0F) {
+    return;
+  }
+  if (noProgress(feedback->distance_remaining, this->get_clock()->now())) {
+    RCLCPP_WARN(
+      this->get_logger(), "No progress towards (x=%.2f, y=%.2f) for %lds, giving it up.",
+      last_goal_position_.x, last_goal_position_.y, NO_PROGRESS_TIMEOUT.count());
+    abandoning_ = true;
+    nav_client_->async_cancel_all_goals();
+  }
+}
+
+bool FrontierExplorerNode::noProgress(double distance_remaining, const rclcpp::Time & now)
+{
+  if (distance_remaining < best_distance_remaining_ - PROGRESS_DISTANCE) {
+    best_distance_remaining_ = distance_remaining;
+    last_progress_at_ = now;
+    return false;
+  }
+  return now - last_progress_at_ > rclcpp::Duration(NO_PROGRESS_TIMEOUT);
 }
 
 void FrontierExplorerNode::goalResponseCallback(
@@ -527,7 +559,9 @@ void FrontierExplorerNode::resultCallback(
     return;
   }
 
-  switch (result.code) {
+  const auto code = abandoning_ ? rclcpp_action::ResultCode::ABORTED : result.code;
+  abandoning_ = false;
+  switch (code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
       consecutive_goal_failures_ = 0;

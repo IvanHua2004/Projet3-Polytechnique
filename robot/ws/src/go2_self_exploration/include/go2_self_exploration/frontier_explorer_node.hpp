@@ -2,6 +2,7 @@
 #pragma once
 
 #include <chrono>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -79,6 +80,10 @@ private:
   // A cliff stop this soon after a new goal belongs to the previous goal: the
   // robot is still turning.
   static constexpr std::chrono::seconds CLIFF_GRACE{2};
+  // A goal whose path has not shortened by PROGRESS_DISTANCE for this long is given up: Nav2
+  // retried one it could not reach for 17 minutes, the robot wriggling enough for its own check.
+  static constexpr std::chrono::seconds NO_PROGRESS_TIMEOUT{90};
+  static constexpr double PROGRESS_DISTANCE = 0.5;
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -113,6 +118,10 @@ private:
   bool giving_way_{false};
   // The goal under way only takes the robot into the safety zone.
   bool goal_is_entry_{false};
+  // The goal under way is being cancelled for lack of progress: a failure, not giving way.
+  bool abandoning_{false};
+  double best_distance_remaining_{std::numeric_limits<double>::infinity()};
+  rclcpp::Time last_progress_at_{0, 0, RCL_ROS_TIME};
   int entry_attempts_{0};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
@@ -146,6 +155,11 @@ private:
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry = false);
   void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);
+  void feedbackCallback(
+    GoalHandleNavigateToPose::SharedPtr,
+    const std::shared_ptr<const NavigateToPose::Feedback> feedback);
+  // Whether the goal under way, distance_remaining from the robot along its path, is stuck.
+  bool noProgress(double distance_remaining, const rclcpp::Time & now);
   void resultCallback(const GoalHandleNavigateToPose::WrappedResult & result);
 };
 

@@ -133,6 +133,13 @@ protected:
     node->other_robot_goals_[robot_id] = {goal, node->get_clock()->now()};
   }
   void giveWayIfTaken() {node->giveWayIfGoalTaken();}
+  bool stuck(double distance_remaining, double seconds)
+  {
+    return node->noProgress(
+      distance_remaining,
+      rclcpp::Time(0, 0, RCL_ROS_TIME) + rclcpp::Duration::from_seconds(seconds));
+  }
+  void abandoning() {node->abandoning_ = true;}
 
   std::shared_ptr<FrontierExplorerNode> node;
 };
@@ -360,4 +367,22 @@ TEST_F(FrontierExplorerNodeTest, AnEntryGoalIsNotGivenAway)
   otherRobotGoesTo("go2_0", lastGoal());
   giveWayIfTaken();
   EXPECT_FALSE(givingWay());
+}
+
+// Nav2 retried one goal for 17 minutes, the robot wriggling in place.
+TEST_F(FrontierExplorerNodeTest, GivesUpAGoalWhosePathStopsShortening)
+{
+  EXPECT_FALSE(stuck(10.0, 0.0));
+  EXPECT_FALSE(stuck(8.0, 60.0));
+  EXPECT_FALSE(stuck(7.8, 140.0));
+  EXPECT_TRUE(stuck(7.8, 151.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, AGoalGivenUpIsAFailure)
+{
+  goalUnderWay({5.0, 1.0}, 5.0);
+  abandoning();
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(bans(), 1u);
+  EXPECT_EQ(failures(), 1);
 }
