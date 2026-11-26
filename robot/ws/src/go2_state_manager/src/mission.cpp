@@ -83,7 +83,7 @@ bool StateManager::stop_mission()
   }
 
   if (state_ == RobotState::NAVIGATING) {
-    end_trajectory(TrajectoryStatus::CANCELED, "Trajectory cancelled");
+    end_trajectory(TrajectoryStatus::CANCELED, "Trajectoire annulée");
     return true;
   }
 
@@ -166,18 +166,18 @@ void StateManager::start_mission_callback(
   }
   if (battery_percent_ <= low_battery_threshold_) {
     response->success = false;
-    response->message = "Battery too low to start mission";
+    response->message = "Batterie trop faible pour lancer une mission";
     return;
   }
   if (!ready()) {
     response->success = false;
-    response->message = "The robot is not ready: its Nav2 is not active yet";
+    response->message = "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
     return;
   }
   const std::string algorithm_id =
     request->algorithm_id.empty() ? DEFAULT_BEHAVIOR : request->algorithm_id;
   response->success = start_mission(algorithm_id);
-  response->message = response->success ? "Mission started" : "Mission rejected";
+  response->message = response->success ? "Mission lancée" : "Mission refusée";
 }
 
 void StateManager::stop_mission_callback(
@@ -190,7 +190,7 @@ void StateManager::stop_mission_callback(
     reentry_pending_ = false;
   }
   response->success = mine && stop_mission();
-  response->message = response->success ? "Mission stopped" : "Stop rejected";
+  response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";
 }
 
 void StateManager::exploration_status_callback(

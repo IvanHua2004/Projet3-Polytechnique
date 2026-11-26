@@ -112,44 +112,72 @@ TEST_F(GeofenceTest, ServiceExposedForRobotId)
 TEST_F(GeofenceTest, RefusesZonesTheRobotCannotTake)
 {
   EXPECT_EQ(
-    refusal(rectangle(-1.0, -1.0, 0.5, 0.5)), "The zone must cover at least 4.00 m², not 2.25 m²");
+    refusal(rectangle(-1.0, -1.0, 0.5, 0.5)),
+    "La zone doit couvrir au moins 4,00 m², et non 2,25 m²");
   EXPECT_EQ(
     refusal(rectangle(-1.0, -0.6, 3.0, 0.6)),
-    "The zone is too narrow for the robot: it needs more than 1.40 m between opposite sides");
+    "La zone est trop étroite pour le robot : il faut plus de 1,40 m entre deux côtés opposés");
   EXPECT_EQ(
     refusal({point(-1, -1), point(3, -1), point(3, 0), point(1, 0), point(1, 3), point(-1, 3)}),
-    "The zone must be convex");
-  EXPECT_EQ(refusal({point(0, 0), point(1, 1)}), "The zone needs at least 3 vertices");
-  EXPECT_EQ(
-    refusal(rectangle(2.0, -1.0, 5.0, 1.0)),
-    "The zone must contain this robot's base, at (0.00, 0.00)");
-  // The base inside, but the robot standing there would cross the line.
-  EXPECT_EQ(
-    refusal(rectangle(-0.2, -1.0, 3.0, 1.0)),
-    "The zone must contain this robot's base, at (0.00, 0.00)");
+    "La zone doit être convexe");
+  EXPECT_EQ(refusal({point(0, 0), point(1, 1)}), "La zone doit avoir au moins 3 sommets");
 
   manager->operating_area_ = go2_nav::Geofence::from({{-5, -5}, {5, -5}, {5, 5}, {-5, 5}});
   EXPECT_EQ(
-    refusal(rectangle(-1.0, -1.0, 6.0, 1.0)), "The zone must lie inside the operating area");
-
-  manager->has_initial_pose_ = false;
-  EXPECT_EQ(refusal(rectangle(-1.0, -1.0, 2.0, 1.0)), "This robot's base is not known yet");
+    refusal(rectangle(-1.0, -1.0, 6.0, 1.0)), "La zone doit tenir dans l'aire d'opération");
   EXPECT_FALSE(manager->geofence_.has_value());
+}
+
+TEST_F(GeofenceTest, TakesAZoneAwayFromItsBase)
+{
+  EXPECT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0), true)->success);
+  manager->has_initial_pose_ = false;
+  EXPECT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0), true)->success);
+}
+
+// The base outside the zone: home is the zone's point nearest it.
+TEST_F(GeofenceTest, ReturnsHomeAsFarAsTheZoneAllows)
+{
+  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
+  ASSERT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, RobotState::RETURNING);
+  ASSERT_TRUE(manager->rth_entry_.has_value());
+  EXPECT_NEAR(manager->rth_entry_->x, 2.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(manager->rth_entry_->y, 0.0, EPSILON);
+
+  // A new zone while returning: aimed again.
+  ASSERT_TRUE(set(rectangle(3.0, -1.0, 6.0, 1.0))->success);
+  EXPECT_EQ(manager->state_, RobotState::RETURNING);
+  ASSERT_TRUE(manager->rth_entry_.has_value());
+  EXPECT_NEAR(manager->rth_entry_->x, 3.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+
+  // The zone removed: home again.
+  ASSERT_TRUE(set({})->success);
+  EXPECT_FALSE(manager->rth_entry_.has_value());
+}
+
+TEST_F(GeofenceTest, ReturnsHomeItselfWhenTheBaseIsInsideTheZone)
+{
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  ASSERT_TRUE(manager->return_home());
+  EXPECT_FALSE(manager->rth_entry_.has_value());
 }
 
 TEST_F(GeofenceTest, FindsABaseKeptInTheRobotsOwnMap)
 {
   manager->home_frame_id_ = "go2/map";
   place("map", "go2/map", 2.5, 0.0);
-  EXPECT_FALSE(set(rectangle(-1.0, -1.0, 2.0, 1.0), true)->success);
-  EXPECT_TRUE(set(rectangle(1.0, -1.0, 4.0, 1.0), true)->success);
+  const auto base = manager->base_in_map();
+  ASSERT_TRUE(base.has_value());
+  EXPECT_NEAR(base->x, 2.5, EPSILON);
+  EXPECT_NEAR(base->y, 0.0, EPSILON);
 }
 
 TEST_F(GeofenceTest, ValidateOnlyAppliesNothing)
 {
   const auto response = set(rectangle(-1.0, -1.0, 2.0, 1.0), true);
   EXPECT_TRUE(response->success);
-  EXPECT_EQ(response->message, "This robot can take the zone");
+  EXPECT_EQ(response->message, "Ce robot accepte la zone");
   EXPECT_FALSE(manager->geofence_.has_value());
   EXPECT_FALSE(manager->reentry_pending_);
 }
@@ -163,7 +191,7 @@ TEST_F(GeofenceTest, SetsPublishesAndRemovesTheZone)
 
   const auto response = set(rectangle(-1.0, -1.0, 2.0, 1.0));
   EXPECT_TRUE(response->success);
-  EXPECT_EQ(response->message, "Safety zone set");
+  EXPECT_EQ(response->message, "Zone de sécurité appliquée");
   ASSERT_TRUE(manager->geofence_.has_value());
   EXPECT_NEAR(manager->geofence_->area(), 6.0, EPSILON);
   EXPECT_TRUE(manager->reentry_pending_);
@@ -174,7 +202,7 @@ TEST_F(GeofenceTest, SetsPublishesAndRemovesTheZone)
 
   const auto removed = set({});
   EXPECT_TRUE(removed->success);
-  EXPECT_EQ(removed->message, "Safety zone removed");
+  EXPECT_EQ(removed->message, "Zone de sécurité retirée");
   EXPECT_FALSE(manager->geofence_.has_value());
   EXPECT_FALSE(manager->reentry_pending_);
   spin_nodes();
@@ -186,10 +214,10 @@ TEST_F(GeofenceTest, RefusesWaypointsTheBodyWouldNotFitAt)
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 2.0, 1.0))->success);
   EXPECT_EQ(
     manager->trajectory_refusal({point(0.5, 0.0), point(10.0, 10.0)}),
-    "Waypoint 2 is outside the safety zone");
+    "Le point 2 est hors de la zone de sécurité");
   EXPECT_EQ(
-    manager->trajectory_refusal({point(1.9, 0.0)}), "Waypoint 1 is outside the safety zone");
-  EXPECT_EQ(manager->trajectory_refusal({point(1.5, 0.5)}), "Nav2 is not available");
+    manager->trajectory_refusal({point(1.9, 0.0)}), "Le point 1 est hors de la zone de sécurité");
+  EXPECT_EQ(manager->trajectory_refusal({point(1.5, 0.5)}), "Nav2 n'est pas disponible");
 }
 
 TEST_F(GeofenceTest, ANewZoneBlocksATrajectoryLeavingIt)
@@ -202,7 +230,7 @@ TEST_F(GeofenceTest, ANewZoneBlocksATrajectoryLeavingIt)
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
-  EXPECT_EQ(manager->trajectory_message_, "Waypoint 2 is outside the new safety zone");
+  EXPECT_EQ(manager->trajectory_message_, "Le point 2 est hors de la nouvelle zone de sécurité");
 }
 
 TEST_F(GeofenceTest, AnIdleRobotOutsideWalksIn)
@@ -215,14 +243,14 @@ TEST_F(GeofenceTest, AnIdleRobotOutsideWalksIn)
   EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
   EXPECT_TRUE(manager->entering_geofence_);
   EXPECT_FALSE(manager->reentry_pending_);
-  EXPECT_EQ(manager->trajectory_message_, "Entering the safety zone");
+  EXPECT_EQ(manager->trajectory_message_, "Entrée dans la zone de sécurité");
   ASSERT_EQ(manager->trajectory_.size(), 1U);
   EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
   EXPECT_NEAR(manager->trajectory_[0].y, 0.0, EPSILON);
 
   manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "Inside the safety zone");
+  EXPECT_EQ(manager->trajectory_message_, "Dans la zone de sécurité");
   EXPECT_FALSE(manager->entering_geofence_);
 }
 
@@ -268,7 +296,7 @@ TEST_F(GeofenceTest, ANewZoneWhileEnteringSendsTheRobotAgain)
 
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 4.0, 1.0))->success);
   EXPECT_EQ(manager->state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "The safety zone changed");
+  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité a changé");
   EXPECT_TRUE(manager->reentry_pending_);
   manager->enter_geofence_if_outside();
   EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
@@ -326,7 +354,7 @@ TEST_F(GeofenceTest, RemovingTheZoneEndsTheWalkIn)
 
   ASSERT_TRUE(set({})->success);
   EXPECT_EQ(manager->state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "The safety zone was removed");
+  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité a été retirée");
   EXPECT_FALSE(manager->reentry_pending_);
 }
 

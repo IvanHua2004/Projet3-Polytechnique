@@ -1,4 +1,5 @@
 // Copyright 2026 INF3995-102
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -43,7 +44,8 @@ void StateManager::complete_return_home()
   navigation_active_ = false;
   stop_robot();
   transition_to(
-    RobotState::IDLE,
+    RobotState::IDLE, rth_entry_ ?
+    "Returned to the safety zone, nearest its starting point" :
     "Returned to starting point (within 1m) and immobilized in stable posture");
 }
 
@@ -78,6 +80,29 @@ double StateManager::distance_to_home() const
     current_home_frame_x(), current_home_frame_y(), home_pose_.position.x, home_pose_.position.y);
 }
 
+void StateManager::aim_return_home()
+{
+  rth_entry_.reset();
+  if (!geofence_) {
+    return;
+  }
+  const std::optional<go2_nav::ZonePoint> base = base_in_map();
+  if (base && !geofence_->contains(*base, robot_radius_)) {
+    rth_entry_ = geofence_->entry_point(*base, go2_nav::GEOFENCE_ENTRY_DEPTH);
+  }
+}
+
+double StateManager::distance_to_rth_target() const
+{
+  if (!rth_entry_) {
+    return distance_to_home();
+  }
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  return position ?
+         std::hypot(position->x - rth_entry_->x, position->y - rth_entry_->y) :
+         std::numeric_limits<double>::infinity();
+}
+
 bool StateManager::return_home()
 {
   if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING || !has_initial_pose_ ||
@@ -93,6 +118,7 @@ bool StateManager::return_home()
   }
 
   reset_return_home();
+  aim_return_home();
   rth_abort_count_ = 0;
   rth_abort_distance_ = std::numeric_limits<double>::infinity();
 
@@ -133,8 +159,14 @@ void StateManager::send_return_home_goal()
 
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
-  goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
-  goal.pose.pose = home_pose_;
+  if (rth_entry_) {
+    goal.pose.header.frame_id = MAP_FRAME;
+    goal.pose.pose.position.x = rth_entry_->x;
+    goal.pose.pose.position.y = rth_entry_->y;
+  } else {
+    goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
+    goal.pose.pose = home_pose_;
+  }
   if (is_unset(goal.pose.pose.orientation)) {
     goal.pose.pose.orientation.w = 1.0;
   }
@@ -172,7 +204,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
         get_logger(),
         "Nav2 rejected return-home goal after %d retries. Transitioning to ERROR.",
         max_rth_retries_);
-      abort_return_home("Nav2 rejected return-home goal");
+      abort_return_home("Nav2 a refusé le retour à la base");
     }
     return;
   }
@@ -189,7 +221,7 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     return;
   }
 
-  const double dist = distance_to_home();
+  const double dist = distance_to_rth_target();
   const bool retry =
     result.code == rclcpp_action::ResultCode::ABORTED && rth_abort_count_ < abort_limit_;
   if (result.code == rclcpp_action::ResultCode::SUCCEEDED || dist <= home_tolerance_) {
@@ -223,8 +255,8 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
       "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
       static_cast<int>(result.code), dist, home_tolerance_);
     abort_return_home(
-      "Return-to-home navigation failed before reaching starting point (dist=" +
-      std::to_string(dist) + "m > tolerance " + std::to_string(home_tolerance_) + "m)");
+      "Retour à la base échoué à " + french_decimal(dist) + " m du but (tolérance " +
+      french_decimal(home_tolerance_) + " m)");
   }
 }
 
@@ -239,11 +271,11 @@ void StateManager::return_home_callback(
   }
   if (!has_initial_pose_) {
     response->success = false;
-    response->message = "No initial pose recorded from /odom yet";
+    response->message = "Aucune position de départ enregistrée : pas encore d'odométrie";
     return;
   }
   response->success = return_home();
-  response->message = response->success ? "Return-home started" : "Return-home rejected";
+  response->message = response->success ? "Retour à la base lancé" : "Retour à la base refusé";
 }
 
 }  // namespace go2_state_manager

@@ -57,12 +57,12 @@ void StateManager::self_identify_callback(
   }
   if (state_ == RobotState::IDENTIFYING) {
     response->success = false;
-    response->message = "Already identifying";
+    response->message = "Identification déjà en cours";
     return;
   }
   if (state_ == RobotState::ERROR) {
     response->success = false;
-    response->message = "Robot is in error";
+    response->message = "Le robot est en erreur";
     return;
   }
   if (state_ != RobotState::IDLE) {
@@ -71,7 +71,7 @@ void StateManager::self_identify_callback(
     return;
   }
   response->success = self_identify();
-  response->message = response->success ? "Identifying" : "Identification rejected";
+  response->message = response->success ? "Identification en cours" : "Identification refusée";
 }
 
 }  // namespace go2_state_manager

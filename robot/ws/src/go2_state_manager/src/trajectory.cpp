@@ -13,30 +13,30 @@ std::string StateManager::trajectory_refusal(
   const std::vector<geometry_msgs::msg::Point> & waypoints) const
 {
   if (waypoints.empty()) {
-    return "The trajectory has no waypoint";
+    return "La trajectoire n'a aucun point";
   }
   for (const auto & waypoint : waypoints) {
     if (!std::isfinite(waypoint.x) || !std::isfinite(waypoint.y)) {
-      return "Waypoints must have finite coordinates";
+      return "Les points doivent avoir des coordonnées finies";
     }
   }
   if (const auto outside = first_waypoint_outside(waypoints)) {
-    return "Waypoint " + std::to_string(*outside + 1) + " is outside the safety zone";
+    return "Le point " + std::to_string(*outside + 1) + " est hors de la zone de sécurité";
   }
   if (state_ == RobotState::ERROR) {
-    return "Robot is in error";
+    return "Le robot est en erreur";
   }
   if (!ready()) {
-    return "The robot is not ready: its Nav2 is not active yet";
+    return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
   if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
-    return "The robot is busy";
+    return "Le robot est occupé";
   }
   if (battery_percent_ <= low_battery_threshold_) {
-    return "Battery too low to follow a trajectory";
+    return "Batterie trop faible pour suivre une trajectoire";
   }
   if (!nav_client_ || !nav_client_->action_server_is_ready()) {
-    return "Nav2 is not available";
+    return "Nav2 n'est pas disponible";
   }
   return "";
 }
@@ -60,7 +60,8 @@ void StateManager::start_trajectory(
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
-  trajectory_message_ = entering_geofence_ ? "Entering the safety zone" : "Driving to waypoint 1";
+  trajectory_message_ =
+    entering_geofence_ ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
   transition_to(RobotState::NAVIGATING, reason);
   navigation_active_ = true;
   send_trajectory_goal();
@@ -89,7 +90,7 @@ void StateManager::send_trajectory_goal()
       if (!goal_handle) {
         end_trajectory(
           TrajectoryStatus::BLOCKED,
-          "Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
+          "Nav2 a refusé le point " + std::to_string(trajectory_index_ + 1));
         return;
       }
       trajectory_goal_handle_ = goal_handle;
@@ -123,12 +124,12 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   } else if (code == rclcpp_action::ResultCode::CANCELED) {
     end_trajectory(
       TrajectoryStatus::CANCELED,
-      "Navigation to waypoint " + std::to_string(trajectory_index_ + 1) + " was cancelled");
+      "Trajet vers le point " + std::to_string(trajectory_index_ + 1) + " annulé");
   } else {
     end_trajectory(
       TrajectoryStatus::BLOCKED,
-      entering_geofence_ ? "The safety zone cannot be reached" :
-      "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
+      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
   }
 }
 
@@ -140,10 +141,10 @@ void StateManager::advance_trajectory()
     trajectory_index_ = trajectory_.size() - 1;
     end_trajectory(
       TrajectoryStatus::SUCCEEDED,
-      entering_geofence_ ? "Inside the safety zone" : "Trajectory completed");
+      entering_geofence_ ? "Dans la zone de sécurité" : "Trajectoire terminée");
     return;
   }
-  trajectory_message_ = "Driving to waypoint " + std::to_string(trajectory_index_ + 1);
+  trajectory_message_ = "En route vers le point " + std::to_string(trajectory_index_ + 1);
   send_trajectory_goal();
   publish_trajectory_status();
 }
@@ -207,7 +208,7 @@ void StateManager::follow_trajectory_callback(
   response->message = trajectory_refusal(request->waypoints);
   response->success = response->message.empty() && follow_trajectory(request->waypoints);
   if (response->success) {
-    response->message = "Following " + std::to_string(request->waypoints.size()) + " waypoint(s)";
+    response->message = "Suit " + std::to_string(request->waypoints.size()) + " point(s)";
   }
 }
 

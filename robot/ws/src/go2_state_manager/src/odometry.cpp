@@ -31,7 +31,7 @@ void StateManager::odom_callback(const nav_msgs::msg::Odometry::SharedPtr messag
   if (state_ == RobotState::RETURNING && navigation_active_) {
     const bool stopped = linear_speed_ <= moving_speed_threshold_ &&
       angular_speed_ <= moving_speed_threshold_;
-    if (distance_to_home() <= home_tolerance_ && stopped) {
+    if (distance_to_rth_target() <= home_tolerance_ && stopped) {
       complete_return_home();
     }
   }

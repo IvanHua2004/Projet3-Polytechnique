@@ -63,22 +63,15 @@ std::string StateManager::geofence_refusal(
     return why;
   }
   if (candidate->area() < MIN_GEOFENCE_AREA - GEOFENCE_AREA_TOLERANCE) {
-    return "The zone must cover at least " + format_number(MIN_GEOFENCE_AREA) + " m², not " +
-           format_number(candidate->area()) + " m²";
+    return "La zone doit couvrir au moins " + french_decimal(MIN_GEOFENCE_AREA) + " m², et non " +
+           french_decimal(candidate->area()) + " m²";
   }
   if (!candidate->fits(go2_nav::GEOFENCE_ENTRY_DEPTH)) {
-    return "The zone is too narrow for the robot: it needs more than " +
-           format_number(2.0 * go2_nav::GEOFENCE_ENTRY_DEPTH) + " m between opposite sides";
+    return "La zone est trop étroite pour le robot : il faut plus de " +
+           french_decimal(2.0 * go2_nav::GEOFENCE_ENTRY_DEPTH) + " m entre deux côtés opposés";
   }
   if (operating_area_ && !candidate->within(*operating_area_)) {
-    return "The zone must lie inside the operating area";
-  }
-  const std::optional<go2_nav::ZonePoint> base = base_in_map();
-  if (!base) {
-    return "This robot's base is not known yet";
-  }
-  if (!candidate->contains(*base, robot_radius_)) {
-    return "The zone must contain this robot's base, at " + format_point(*base);
+    return "La zone doit tenir dans l'aire d'opération";
   }
   zone = std::move(candidate);
   return "";
@@ -97,19 +90,23 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
       get_logger(), "Safety zone set: %zu vertices, %.2f m²", geofence_->vertices().size(),
       geofence_->area());
   } else {
-    RCLCPP_INFO(get_logger(), "Safety zone removed");
+    RCLCPP_INFO(get_logger(), "Zone de sécurité retirée");
   }
 
-  if (state_ == RobotState::NAVIGATING) {
+  if (state_ == RobotState::RETURNING) {
+    reset_return_home();
+    aim_return_home();
+    send_return_home_goal();
+  } else if (state_ == RobotState::NAVIGATING) {
     if (entering_geofence_) {
       // Sent again towards the new zone at the next tick.
       end_trajectory(
         TrajectoryStatus::CANCELED,
-        geofence_ ? "The safety zone changed" : "The safety zone was removed");
+        geofence_ ? "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
     } else if (const auto outside = first_waypoint_outside(trajectory_, trajectory_index_)) {
       end_trajectory(
         TrajectoryStatus::BLOCKED,
-        "Waypoint " + std::to_string(*outside + 1) + " is outside the new safety zone");
+        "Le point " + std::to_string(*outside + 1) + " est hors de la nouvelle zone de sécurité");
     }
   }
   reentry_pending_ = geofence_.has_value();
@@ -225,12 +222,13 @@ void StateManager::set_geofence_callback(
     return;
   }
   if (request->validate_only) {
-    response->message = zone ? "This robot can take the zone" : "This robot can do without a zone";
+    response->message =
+      zone ? "Ce robot accepte la zone" : "Ce robot accepte de ne pas avoir de zone";
     return;
   }
   const bool removed = !zone;
   apply_geofence(std::move(zone));
-  response->message = removed ? "Safety zone removed" : "Safety zone set";
+  response->message = removed ? "Zone de sécurité retirée" : "Zone de sécurité appliquée";
 }
 
 }  // namespace go2_state_manager

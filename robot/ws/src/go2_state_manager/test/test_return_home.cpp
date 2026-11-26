@@ -178,7 +178,7 @@ TEST_F(StateManagerTest, ReturnHomeCallbackValidatesRobotIdAndInitialPose)
   // Before odom arrives: rejected
   manager->return_home_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "No initial pose recorded from /odom yet");
+  EXPECT_EQ(response->message, "Aucune position de départ enregistrée : pas encore d'odométrie");
 
   // Record initial odom
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();

@@ -208,7 +208,7 @@ bool StateManager::valid_robot(const std::string & requested_robot_id) const
 
 std::string StateManager::wrong_robot_message(const std::string & requested_robot_id) const
 {
-  return "This is robot '" + robot_id_ + "', not '" + requested_robot_id + "'";
+  return "Ce robot est " + robot_id_ + ", pas " + requested_robot_id;
 }
 
 void StateManager::transition_to(uint8_t next_state, const std::string & reason)

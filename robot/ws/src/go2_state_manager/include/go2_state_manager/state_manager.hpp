@@ -94,6 +94,9 @@ STATE_MANAGER_INTERNALS:
   void complete_return_home();
   void abort_return_home(const std::string & reason);
   double distance_to_home() const;
+  // To the safety zone's point nearest the base when the base is outside the zone, else home.
+  void aim_return_home();
+  double distance_to_rth_target() const;
   double current_home_frame_x() const;
   double current_home_frame_y() const;
   bool return_home();
@@ -217,6 +220,8 @@ STATE_MANAGER_INTERNALS:
   // A new zone was set: an IDLE robot outside it walks in, once.
   bool reentry_pending_{false};
   bool entering_geofence_{false};
+  // Where a return home stops when the base is outside the safety zone (map frame).
+  std::optional<go2_nav::ZonePoint> rth_entry_;
   std::string robot_frame_;
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
