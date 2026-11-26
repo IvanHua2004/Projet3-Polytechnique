@@ -1,3 +1,4 @@
+import { frenchDecimal } from '@app/utils/decimal';
 import { Component, computed, inject } from '@angular/core';
 import { GEOFENCE_MIN_AREA_M2, GEOFENCE_MIN_SIDE_M } from '@app/constants/const/geofence.const';
 import { GeofenceService } from '@app/services/geofence.service';
@@ -19,6 +20,7 @@ export class GeofencePanel {
   protected readonly dragging = this.geofence.dragging;
   protected readonly sending = this.geofence.sending;
   protected readonly result = this.geofence.lastResult;
+  protected readonly decimal = frenchDecimal;
   protected readonly minArea = GEOFENCE_MIN_AREA_M2;
   protected readonly minSide = GEOFENCE_MIN_SIDE_M;
   protected readonly currentArea = computed(() => {

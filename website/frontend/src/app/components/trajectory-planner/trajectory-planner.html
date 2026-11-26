@@ -54,7 +54,7 @@
           <li>
             <span class="waypoint-index">{{ $index + 1 }}</span>
             <span class="waypoint-coords"
-              >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
+              >({{ decimal(point.x, 2) }} ; {{ decimal(point.y, 2) }})</span
             >
             <button
               type="button"

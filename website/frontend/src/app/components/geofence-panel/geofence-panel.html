@@ -1,7 +1,7 @@
 <section class="panel" aria-label="Zone de sécurité">
   <div class="panel-title">Zone de sécurité</div>
   <p class="hint">
-    Glissez sur la carte pour tracer un rectangle d'au moins {{ minArea }} m², de {{ minSide }} m de
+    Glissez sur la carte pour tracer un rectangle d'au moins {{ minArea }} m², de {{ decimal(minSide, 1) }} m de
     côté au moins. Il vaut pour toute la flotte. Un robot qui se trouve dehors y entre aussitôt.
   </p>
 
@@ -9,13 +9,13 @@
     <div class="panel-subtitle">Nouvelle zone</div>
     @if (draftSize(); as size) {
       <p class="size">
-        {{ size.width.toFixed(2) }} × {{ size.height.toFixed(2) }} m, soit
-        {{ size.area.toFixed(2) }} m²
+        {{ decimal(size.width, 2) }} × {{ decimal(size.height, 2) }} m, soit
+        {{ decimal(size.area, 2) }} m²
       </p>
     }
     <p class="coords">
-      x de {{ draft.min.x.toFixed(2) }} à {{ draft.max.x.toFixed(2) }}, y de
-      {{ draft.min.y.toFixed(2) }} à {{ draft.max.y.toFixed(2) }}
+      x de {{ decimal(draft.min.x, 2) }} à {{ decimal(draft.max.x, 2) }}, y de
+      {{ decimal(draft.min.y, 2) }} à {{ decimal(draft.max.y, 2) }}
     </p>
     @if (!dragging() && problem(); as problem) {
       <p class="problem" role="alert">{{ problem }}</p>
@@ -31,8 +31,8 @@
   <div class="panel-subtitle">Zone en vigueur</div>
   @if (current(); as zone) {
     <p class="coords">
-      x de {{ zone.min.x.toFixed(2) }} à {{ zone.max.x.toFixed(2) }}, y de
-      {{ zone.min.y.toFixed(2) }} à {{ zone.max.y.toFixed(2) }} ({{ currentArea().toFixed(2) }} m²)
+      x de {{ decimal(zone.min.x, 2) }} à {{ decimal(zone.max.x, 2) }}, y de
+      {{ decimal(zone.min.y, 2) }} à {{ decimal(zone.max.y, 2) }} ({{ decimal(currentArea(), 2) }} m²)
     </p>
     <button type="button" class="remove" [disabled]="sending()" (click)="remove()">
       Supprimer la zone

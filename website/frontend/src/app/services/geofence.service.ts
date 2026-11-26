@@ -11,6 +11,7 @@ import {
 import { Geofence, GeofenceResult } from '@app/constants/interfaces/geofence.interface';
 import { Waypoint } from '@app/constants/interfaces/trajectory.interface';
 import { isInsideZone, zoneFromCorners, zoneSize } from '@app/utils/map-geometry';
+import { frenchDecimal } from '@app/utils/decimal';
 import { environment } from '@environments/environment';
 
 // The fleet's safety zone in force (from the socket) and the one being drawn (R.F.19).
@@ -44,7 +45,7 @@ export class GeofenceService {
       return null;
     }
     if (Math.min(size.width, size.height) < GEOFENCE_MIN_SIDE_M - GEOFENCE_SIZE_TOLERANCE_M) {
-      return `Chaque côté doit faire au moins ${GEOFENCE_MIN_SIDE_M} m`;
+      return `Chaque côté doit faire au moins ${frenchDecimal(GEOFENCE_MIN_SIDE_M, 1)} m`;
     }
     if (size.area < GEOFENCE_MIN_AREA_M2 - GEOFENCE_SIZE_TOLERANCE_M) {
       return `La zone doit couvrir au moins ${GEOFENCE_MIN_AREA_M2} m²`;
