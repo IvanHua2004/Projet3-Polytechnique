@@ -80,6 +80,8 @@ the frontend receives.
 | GET | `/api/missions` | List past missions, sortable by any saved attribute (R.F.12) |
 | GET | `/api/missions/:id` | Mission detail |
 | GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
+| DELETE | `/api/missions/:id` | Delete a mission that is over → 200 `{ id, message }`, 404 unknown, 409 still running |
+| DELETE | `/api/missions` | Delete every mission that is over; running ones stay → 200 `{ deleted, message }` |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
 | GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |
 
@@ -230,7 +232,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
-| `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
+| `missions_update` | none | A mission started, recorded an event or was deleted: the dashboard fetches the missions again |
 | `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
 | `geofence_update` | `{ zone }` | The fleet's safety zone, `null` for none, after every change and on connect |
 
