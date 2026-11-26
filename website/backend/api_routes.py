@@ -23,6 +23,7 @@ from constants.mission import (
     DESCENDING_ORDER,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
+    MissionKind,
 )
 from constants.mission_status import MissionStatus
 from constants.obstacle import (
@@ -86,6 +87,7 @@ def return_home_robot(robot_id):
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
 def follow_trajectory(robot_id):
+    requested_at = time.monotonic()
     try:
         waypoints = _waypoints_from(request.get_json(silent=True))
     except ValidationError as error:
@@ -93,6 +95,9 @@ def follow_trajectory(robot_id):
     try:
         accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+        if accepted:
+            mission_logger.start([robot_id], requested_at, MissionKind.TRAJECTORY)
+            emit_missions_update()
     except UnknownRobot as error:
         accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
     except RobotUnavailable as error:
@@ -299,7 +304,13 @@ def battery_threshold():
     body = request.get_json(silent=True) or {}
     raw_value = body.get("threshold")
     if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
-        return jsonify(status=MissionStatus.ERROR, message="threshold must be a number between 0 and 100"), BAD_REQUEST_CODE
+        return (
+            jsonify(
+                status=MissionStatus.ERROR,
+                message="threshold must be a number between 0 and 100",
+            ),
+            BAD_REQUEST_CODE,
+        )
 
     threshold = float(raw_value)
     if not (0.0 <= threshold <= 100.0):

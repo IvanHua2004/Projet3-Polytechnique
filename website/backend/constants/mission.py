@@ -1,3 +1,5 @@
+from enum import StrEnum
+
 from constants.robot_types import AlgorithmId
 
 MISSION_DB_PATH = "data/missions.json"
@@ -14,3 +16,8 @@ DEFAULT_BATTERY_THRESHOLD = 30.0
 TELEMETRY_PERIOD_SEC = 5.0
 # A robot standing still reports a pose that jitters: shorter moves are not counted as distance.
 MIN_STEP_M = 0.05
+
+
+class MissionKind(StrEnum):
+    EXPLORATION = "EXPLORATION"
+    TRAJECTORY = "TRAJECTORY"

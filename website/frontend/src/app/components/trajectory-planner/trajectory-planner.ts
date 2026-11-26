@@ -17,7 +17,9 @@ export class TrajectoryPlanner {
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
   protected readonly draft = this.trajectoryData.draft;
   protected readonly sending = this.trajectoryData.sending;
-  protected readonly result = this.trajectoryData.lastResult;
+  protected readonly results = this.trajectoryData.results;
+  protected readonly sendable = this.trajectoryData.sendable;
+  protected readonly missionInProgress = this.trajectoryData.missionInProgress;
   protected readonly maxWaypoints = this.trajectoryData.maxWaypoints;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly trajectoryStatus = TrajectoryStatus;
@@ -39,6 +41,10 @@ export class TrajectoryPlanner {
     return this.trajectoryData.canReceive(robot);
   }
 
+  protected draftSize(robotId: string): number {
+    return this.trajectoryData.draftOf(robotId).length;
+  }
+
   protected select(robot: RobotStat): void {
     this.trajectoryData.selectRobot(robot.id);
   }
@@ -57,6 +63,10 @@ export class TrajectoryPlanner {
 
   protected send(): void {
     this.trajectoryData.send();
+  }
+
+  protected sendAll(): void {
+    this.trajectoryData.sendAll();
   }
 
   protected stop(robotId: string): void {

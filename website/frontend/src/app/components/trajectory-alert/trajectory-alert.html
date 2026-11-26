@@ -3,10 +3,22 @@
     <span class="alert-text">
       <strong>{{ alert.id }} est bloqué :</strong>
       un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
-      {{ alert.waypointCount }}. Définissez une nouvelle trajectoire.
+      {{ alert.waypointCount }}.
+      @if (missionInProgress()) {
+        Une nouvelle trajectoire pourra être définie quand la mission en cours sera terminée.
+      } @else {
+        Définissez une nouvelle trajectoire.
+      }
     </span>
     <span class="alert-actions">
-      <button type="button" class="replan" (click)="replan(alert.id)">Nouvelle trajectoire</button>
+      <button
+        type="button"
+        class="replan"
+        [disabled]="missionInProgress()"
+        (click)="replan(alert.id)"
+      >
+        Nouvelle trajectoire
+      </button>
     </span>
   </div>
 }

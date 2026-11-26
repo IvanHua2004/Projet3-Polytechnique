@@ -13,8 +13,12 @@ export class TrajectoryAlert {
   private readonly router = inject(Router);
 
   protected readonly alerts = this.trajectoryData.alerts;
+  protected readonly missionInProgress = this.trajectoryData.missionInProgress;
 
   protected replan(robotId: string): void {
+    if (this.missionInProgress()) {
+      return;
+    }
     this.trajectoryData.replan(robotId);
     void this.router.navigate([`/${RoutePath.Cartes}`]);
   }

@@ -5,7 +5,7 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { PageShell } from '@app/components/page-shell/page-shell';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE, DISTANCE_FORMAT } from '@app/constants/const/mission.const';
-import { DEGREES_PER_RADIAN, POSITION_FORMAT, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { DEGREES_PER_RADIAN, POSITION_FORMAT, ROBOT_STATUS_LABEL, MAX_BATTERY, BASE_THRESHOLD } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -34,8 +34,8 @@ export class RobotStatsPage {
   private readonly missionRobotIds = signal<string[]>([]);
   protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
-  protected readonly batteryThreshold = signal(30);
-  protected readonly thresholdInput = signal(30);
+  protected readonly batteryThreshold = signal(BASE_THRESHOLD);
+  protected readonly thresholdInput = signal(BASE_THRESHOLD);
   protected readonly thresholdSaving = signal(false);
   protected readonly thresholdStatus = signal<'idle' | 'saved' | 'error'>('idle');
   protected readonly thresholdError = signal('');
@@ -91,7 +91,6 @@ export class RobotStatsPage {
       robot.distanceToHome !== null &&
       robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
       (robot.status === RobotStatus.Mission ||
-        robot.status === RobotStatus.Trajectory ||
         robot.status === RobotStatus.Starting ||
         robot.status === RobotStatus.Online)
     );
@@ -258,7 +257,7 @@ export class RobotStatsPage {
     if (Number.isNaN(parsed)) {
       return;
     }
-    const clamped = Math.max(0, Math.min(100, Math.round(parsed)));
+    const clamped = Math.max(0, Math.min(MAX_BATTERY, Math.round(parsed)));
     this.thresholdInput.set(clamped);
     this.thresholdStatus.set('idle');
   }
@@ -267,7 +266,7 @@ export class RobotStatsPage {
     if (this.thresholdSaving()) {
       return;
     }
-    const threshold = Math.max(0, Math.min(100, Math.round(this.thresholdInput())));
+    const threshold = Math.max(0, Math.min(MAX_BATTERY, Math.round(this.thresholdInput())));
     this.thresholdInput.set(threshold);
     this.thresholdSaving.set(true);
     this.thresholdStatus.set('idle');
