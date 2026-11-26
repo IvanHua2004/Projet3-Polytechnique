@@ -147,7 +147,7 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
   "force": false }         // skip the placement rules, never onto a robot
 // → 200 { "obstacle": { "name": "obstacle_1", "shape": "box", "color": "#e6661a",
 //                       "size": 0.5, "height": 1.0, "x": 2.0, "y": -1.5 },
-//         "message": "spawned obstacle_1 at (2.00, -1.50)" }
+//         "message": "ajouté obstacle_1 en (2.00, -1.50)" }
 ```
 
 ### Safety alerts
@@ -193,19 +193,23 @@ online, or that was online but missed a change.
 // 1.5 m and the area at least 4 m², or 400 with the reason, before any robot is asked.
 { "min": { "x": -1.0, "y": -2.0 }, "max": { "x": 3.0, "y": 1.0 } }
 // → 200 set on every robot that answered; an OFFLINE robot gets it once back online
-//   { "zone": { "min": ..., "max": ... }, "message": "Safety zone set",
-//     "results": { "go2_1": { "accepted": true, "message": "Safety zone set" } } }
+//   { "zone": { "min": ..., "max": ... }, "message": "Zone de sécurité appliquée",
+//     "results": { "go2_1": { "accepted": true, "message": "Zone de sécurité appliquée" } } }
 // → 409 a robot refused it, and no robot took it: zone is still the previous one
-//   { "zone": null, "message": "go2_2: The zone must contain this robot's base, at (2.50, 0.00)",
+//   { "zone": null, "message": "go2_2 : La zone doit tenir dans l'aire d'opération",
 //     "results": { ... } }
 // → 503 a robot that is online did not answer, or none could be reached: no robot took it
 ```
 
 A robot refuses a zone that leaves no point 0.7 m from every side (more than
-1.4 m between opposite sides), that does not contain its base with room for its
-body, or, on the physical robot, that crosses the lab's delimited floor (R.O.2).
-Just started, it refuses any zone until it knows where its base is; the backend
-retries a robot back online every 3 s, ten times.
+1.4 m between opposite sides) or, on the physical robot, that crosses the lab's
+delimited floor (R.O.2). The zone need not contain the robots or their bases: a
+robot outside walks in, and a return home stops at the zone's point nearest the
+base. The backend retries a robot back online every 3 s, ten times, while it
+refuses the zone.
+
+Every `message` the site shows, the backend's and the robots', is in French;
+the robots' logs stay in English.
 
 ### Config
 

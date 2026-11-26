@@ -427,8 +427,8 @@ dashboard --PUT /api/geofence--> backend --/{id}/set_geofence--> state_manager
 
 `state_manager` (`go2_state_manager`, `src/geofence.cpp`) owns the zone. It
 refuses a zone that is not a convex polygon, covers less than 4 m², leaves no
-point 0.7 m from every side, does not contain this robot's base with room for
-its body, or crosses `operating_area` (below). `validate_only` checks a zone
+point 0.7 m from every side, or crosses `operating_area` (below). The zone may
+be anywhere else, away from the robots and their bases. `validate_only` checks a zone
 without applying it: the backend asks every robot first, and if one refuses,
 none takes it, so no robot is left without a zone because another one could
 not take it. An accepted zone is published on `geofence`, latched, in the
@@ -438,14 +438,16 @@ shared `map` frame. It also:
   the zone, and ends a running trajectory `BLOCKED` if the new zone leaves one
   of its remaining waypoints outside;
 - sends a robot that is IDLE and not wholly inside the zone to its nearest
-  point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entering
-  the safety zone". It does so once per new zone: a robot stopped by the
+  point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entrée
+  dans la zone de sécurité". It does so once per new zone: a robot stopped by the
   operator on the way stays where it is, and a mission started outside the
   zone leaves the way in to the explorer. The same zone sent again (the backend
   does so to a robot back online) changes nothing, and a low battery does not
   turn the walk in into a return home.
 
-Since the zone always contains the base, a return home never leaves it.
+A return home goes to the base when the robot's body fits there inside the
+zone, and otherwise to the zone's point nearest the base, 0.7 m inside: it
+never leaves the zone. A new zone during the return aims it again.
 
 `go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
 the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
@@ -462,7 +464,9 @@ with cells inside the zone, reached without leaving it, aims at the part
 inside, and places each goal where the robot's body fits 0.1 m clear of the
 line. A robot outside the zone is sent in first, to the same point as the state
 manager would choose; that goal is not announced to the other robots, and after
-10 tries that leave the robot outside, the exploration fails. A new
+10 tries that leave the robot outside, the exploration fails. Any goal whose
+path has not shortened by 0.5 m in 90 s is given up as a failure: Nav2 once
+kept a robot 17 minutes on a goal it could not reach. A new
 zone that leaves the current goal outside cancels it, without banning it or
 counting it as a failure. With no frontier left inside the zone, the
 exploration ends as it does on a fully explored map.
