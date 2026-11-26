@@ -134,7 +134,7 @@
   gap: 0.7rem;
   padding: clamp(1rem, 2vw, 1.5rem);
   font-size: 1.05rem;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--status-color, var(--border)) 45%, transparent);
   border-radius: 12px;
   background: var(--surface);
   color: inherit;
@@ -149,16 +149,6 @@
     box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
   }
 }
-
-.robot-card.status-not-ready { border-color: rgba(250, 204, 21, 0.45); }
-.robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
-.robot-card.status-starting { border-color: rgba(167, 139, 250, 0.45); }
-.robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
-.robot-card.status-returning { border-color: rgb(136, 0, 255); }
-.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
-.robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
-.robot-card.status-identifying { border-color: rgba(244, 114, 182, 0.6); }
-.robot-card.status-error { border-color: rgba(249, 115, 22, 0.45); }
 
 .card-top {
   display: flex;
@@ -219,17 +209,8 @@
   height: 0.7em;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--status-color);
 }
-
-.status-not-ready .dot { background: var(--yellow); }
-.status-online .dot { background: var(--green); }
-.status-starting .dot { background: var(--violet); }
-.status-mission .dot { background: var(--blue); }
-.status-returning .dot { background: var(--blue); }
-.status-maintenance .dot { background: var(--amber); }
-.status-offline .dot { background: var(--red); }
-.status-identifying .dot { background: var(--pink); }
-.status-error .dot { background: var(--orange); }
 
 .robot-status {
   padding: 0.2rem 0.65rem;
@@ -267,11 +248,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.status-online .battery-value { color: var(--green); }
-.status-starting .battery-value { color: var(--violet); }
-.status-mission .battery-value { color: var(--blue); }
-.status-returning .battery-value { color: var(--blue); }
-.status-maintenance .battery-value { color: var(--amber); }
+.status-online .battery-value,
+.status-starting .battery-value,
+.status-mission .battery-value,
+.status-returning .battery-value,
+.status-trajectory .battery-value,
+.status-maintenance .battery-value {
+  color: var(--status-color);
+}
 
 .battery-bar {
   position: relative;
@@ -295,17 +279,14 @@
 .battery-fill {
   height: 100%;
   border-radius: inherit;
+  background: var(--status-color, var(--text-muted));
 }
 
-.status-not-ready .battery-fill { background: var(--text-muted); }
-.status-online .battery-fill { background: var(--green); }
-.status-starting .battery-fill { background: var(--violet); }
-.status-mission .battery-fill { background: var(--blue); }
-.status-returning .battery-fill { background: var(--blue); }
-.status-maintenance .battery-fill { background: var(--amber); }
-.status-offline .battery-fill { background: var(--text-muted); }
-.status-identifying .battery-fill { background: var(--pink); }
-.status-error .battery-fill { background: var(--text-muted); }
+.status-not-ready .battery-fill,
+.status-offline .battery-fill,
+.status-error .battery-fill {
+  background: var(--text-muted);
+}
 
 .robot-facts {
   display: grid;
