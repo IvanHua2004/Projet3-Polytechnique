@@ -141,15 +141,13 @@ starting the robots in its flat north-west room:
 
 ```bash
 docker compose down
-LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" \
-  docker compose up -d
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d
 ```
 
 If the website is already running, recreate only the robot container:
 
 ```bash
-LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" \
-  docker compose up -d --force-recreate robot
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d --force-recreate robot
 ```
 
 | Variable | Default | Meaning |
