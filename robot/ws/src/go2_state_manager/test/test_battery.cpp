@@ -59,6 +59,19 @@ TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenNotExploring)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
+TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenIdleAndAwayFromHome)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
+
+  manager->battery_percent_ = 25.0;
+  manager->publish_state();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+}
+
 TEST_F(StateManagerTest, VirtualDischargeCounterIncreases)
 {
   EXPECT_DOUBLE_EQ(manager->total_discharged_percent_, 0.0);

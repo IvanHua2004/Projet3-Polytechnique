@@ -53,9 +53,15 @@ void StateManager::stop_for_depleted_battery()
 
 void StateManager::return_home_on_low_battery()
 {
-  if ((state_ == RobotState::EXPLORING || state_ == RobotState::NAVIGATING) &&
-    battery_percent_ <= low_battery_threshold_)
-  {
+  if (battery_depleted_ || battery_percent_ > low_battery_threshold_) {
+    return;
+  }
+  const bool active_mission =
+    state_ == RobotState::EXPLORING || state_ == RobotState::NAVIGATING;
+  const bool away_from_home =
+    state_ == RobotState::IDLE && has_initial_pose_ && ready() &&
+    distance_to_home() > home_tolerance_;
+  if (active_mission || away_from_home) {
     RCLCPP_WARN(
       get_logger(),
       "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",

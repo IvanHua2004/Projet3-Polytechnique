@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/robots/go2_1/paths").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
