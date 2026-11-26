@@ -1,4 +1,5 @@
 // Copyright 2026 INF3995-102
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -29,6 +30,7 @@ void StateManager::cancel_rth_goal()
 
 void StateManager::reset_return_home()
 {
+  ++rth_send_sequence_;
   cancel_rth_retry();
   rth_retry_count_ = 0;
   cancel_rth_goal();
@@ -86,10 +88,29 @@ void StateManager::aim_return_home()
   if (!geofence_) {
     return;
   }
-  const std::optional<go2_nav::ZonePoint> base = base_in_map();
+  // Base unknown (no transform yet): stay in the zone, at its point nearest the robot.
+  std::optional<go2_nav::ZonePoint> base = base_in_map();
+  if (!base) {
+    RCLCPP_WARN(get_logger(), "Base position in map unknown, returning to the safety zone");
+    base = robot_position_in_map();
+  }
   if (base && !geofence_->contains(*base, robot_radius_)) {
     rth_entry_ = geofence_->entry_point(*base, go2_nav::GEOFENCE_ENTRY_DEPTH);
   }
+}
+
+bool StateManager::rth_arrived() const
+{
+  const double tolerance = rth_entry_ ?
+    std::min(home_tolerance_, go2_nav::GEOFENCE_ENTRY_DEPTH - robot_radius_) : home_tolerance_;
+  if (distance_to_rth_target() > tolerance) {
+    return false;
+  }
+  if (!geofence_) {
+    return true;
+  }
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  return position && geofence_->contains(*position, robot_radius_);
 }
 
 double StateManager::distance_to_rth_target() const
@@ -126,8 +147,10 @@ bool StateManager::return_home()
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions
+  rth_stop_pending_ = true;
   const bool waiting_for_stop = stop_active_behavior(
     [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture) {
+      rth_stop_pending_ = false;
       if (state_ != RobotState::RETURNING) {
         return;
       }
@@ -145,6 +168,7 @@ bool StateManager::return_home()
   if (waiting_for_stop) {
     return true;
   }
+  rth_stop_pending_ = false;
 
   send_return_home_goal();
   navigation_active_ = true;
@@ -172,10 +196,23 @@ void StateManager::send_return_home_goal()
   }
 
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  const uint64_t sequence = ++rth_send_sequence_;
   options.goal_response_callback =
-    std::bind(&StateManager::rth_goal_response_callback, this, std::placeholders::_1);
+    [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
+      if (sequence != rth_send_sequence_) {
+        if (goal_handle && nav_client_) {
+          nav_client_->async_cancel_goal(goal_handle);
+        }
+        return;
+      }
+      rth_goal_response_callback(goal_handle);
+    };
   options.result_callback =
-    std::bind(&StateManager::rth_result_callback, this, std::placeholders::_1);
+    [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+      if (sequence == rth_send_sequence_) {
+        rth_result_callback(result);
+      }
+    };
 
   nav_client_->async_send_goal(goal, options);
 }
@@ -224,7 +261,7 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
   const double dist = distance_to_rth_target();
   const bool retry =
     result.code == rclcpp_action::ResultCode::ABORTED && rth_abort_count_ < abort_limit_;
-  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || dist <= home_tolerance_) {
+  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
     RCLCPP_INFO(
       get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
       dist, home_tolerance_);
@@ -255,8 +292,9 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
       "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
       static_cast<int>(result.code), dist, home_tolerance_);
     abort_return_home(
-      "Retour à la base échoué à " + french_decimal(dist) + " m du but (tolérance " +
-      french_decimal(home_tolerance_) + " m)");
+      "Retour à la base échoué à " +
+      (std::isfinite(dist) ? french_decimal(dist) + " m" : std::string("une distance inconnue")) +
+      " du but (tolérance " + french_decimal(home_tolerance_) + " m)");
   }
 }
 

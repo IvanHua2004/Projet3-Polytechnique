@@ -67,7 +67,7 @@ void StateManager::self_identify_callback(
   }
   if (state_ != RobotState::IDLE) {
     response->success = false;
-    response->message = "A mission is running";
+    response->message = "Une mission est en cours";
     return;
   }
   response->success = self_identify();

@@ -16,6 +16,7 @@ namespace
 using go2_msgs::msg::RobotState;
 using go2_msgs::msg::TrajectoryStatus;
 using NavigateToPose = nav2_msgs::action::NavigateToPose;
+using GoalHandleResult = go2_state_manager::GoalHandleNavigateToPose::WrappedResult;
 
 constexpr double EPSILON = 1e-6;
 
@@ -374,4 +375,36 @@ TEST_F(GeofenceTest, TurnsABaseKeptInARotatedMap)
   ASSERT_TRUE(base.has_value());
   EXPECT_NEAR(base->x, 2.0, EPSILON);
   EXPECT_NEAR(base->y, 1.0, EPSILON);
+}
+
+TEST_F(GeofenceTest, ArrivesOnlyWithItsBodyInsideTheZone)
+{
+  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
+  ASSERT_TRUE(manager->return_home());
+  place_robot(2.0, 0.0);
+  EXPECT_FALSE(manager->rth_arrived());
+  place_robot(2.6, 0.0);
+  EXPECT_TRUE(manager->rth_arrived());
+}
+
+TEST_F(GeofenceTest, AnUnknownDistanceIsSaidSo)
+{
+  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
+  ASSERT_TRUE(manager->return_home());
+  GoalHandleResult result;
+  result.code = rclcpp_action::ResultCode::CANCELED;
+  manager->rth_result_callback(result);
+  EXPECT_EQ(manager->state_, RobotState::ERROR);
+  EXPECT_NE(manager->error_reason_.find("distance inconnue"), std::string::npos)
+    << manager->error_reason_;
+}
+
+TEST_F(GeofenceTest, AimsInsideTheZoneWithoutTheBasesPosition)
+{
+  manager->home_frame_id_ = "go2/map";
+  place_robot(5.0, 0.0);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  manager->aim_return_home();
+  ASSERT_TRUE(manager->rth_entry_.has_value());
+  EXPECT_NEAR(manager->rth_entry_->x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
 }

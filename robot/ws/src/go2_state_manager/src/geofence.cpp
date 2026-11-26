@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -96,7 +97,12 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
   if (state_ == RobotState::RETURNING) {
     reset_return_home();
     aim_return_home();
-    send_return_home_goal();
+    rth_abort_count_ = 0;
+    rth_abort_distance_ = std::numeric_limits<double>::infinity();
+    // A stop still pending sends the goal once Nav2 has settled.
+    if (!rth_stop_pending_) {
+      send_return_home_goal();
+    }
   } else if (state_ == RobotState::NAVIGATING) {
     if (entering_geofence_) {
       // Sent again towards the new zone at the next tick.

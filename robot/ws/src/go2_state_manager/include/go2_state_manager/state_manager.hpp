@@ -97,6 +97,8 @@ STATE_MANAGER_INTERNALS:
   // To the safety zone's point nearest the base when the base is outside the zone, else home.
   void aim_return_home();
   double distance_to_rth_target() const;
+  // Near enough the target, and with the body inside the safety zone if there is one.
+  bool rth_arrived() const;
   double current_home_frame_x() const;
   double current_home_frame_y() const;
   bool return_home();
@@ -222,6 +224,9 @@ STATE_MANAGER_INTERNALS:
   bool entering_geofence_{false};
   // Where a return home stops when the base is outside the safety zone (map frame).
   std::optional<go2_nav::ZonePoint> rth_entry_;
+  // Only the latest return-home goal's answers count; a stop still pending sends it itself.
+  uint64_t rth_send_sequence_{0};
+  bool rth_stop_pending_{false};
   std::string robot_frame_;
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
