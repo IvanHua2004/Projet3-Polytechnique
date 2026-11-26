@@ -352,6 +352,11 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
 | `lock_battery_percent` | `false` | Keep the battery fixed at `initial_battery_percent` |
 
+At or below the threshold, a robot exploring or following a trajectory returns
+home. So does an idle robot away from its base, such as one whose exploration
+ended where it was, once: if the operator stops that walk, it stays put until
+the battery is above the threshold again.
+
 To test the low-battery return-home threshold without waiting for the battery
 model to drain, start the simulation at or below the default 30% threshold:
 

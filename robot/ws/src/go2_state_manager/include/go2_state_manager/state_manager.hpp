@@ -75,6 +75,7 @@ STATE_MANAGER_INTERNALS:
   void update_battery(bool from_timer);
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
+  bool away_from_home();
 
   bool start_mission(const std::string & algorithm_id);
   bool stop_mission();
@@ -226,6 +227,8 @@ STATE_MANAGER_INTERNALS:
   // A new zone was set: an IDLE robot outside it walks in, once.
   bool reentry_pending_{false};
   bool entering_geofence_{false};
+  // The automatic return home under the battery threshold was sent; cleared above it.
+  bool low_battery_return_sent_{false};
   // Where a return home stops when the base is outside the safety zone (map frame).
   std::optional<go2_nav::ZonePoint> rth_entry_;
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
