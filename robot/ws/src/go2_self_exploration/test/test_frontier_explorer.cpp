@@ -426,3 +426,40 @@ TEST(FrontierExplorerTest, DoesNotReachThroughOutsideTheZone)
     map, robot_position, {}, {}, {}, {}, zoneOf(-0.5, -0.5, 3.5, 1.2));
   EXPECT_TRUE(!goal.has_value() || goal->pose.position.x < 1.5);
 }
+
+// The first scan in the open: a free disc round the robot, unknown all round
+// it, so one frontier whose centroid is the robot's own position. The lidar
+// sees nothing under the robot, and its gaps leave unknown specks across the
+// disc, each with frontier cells round it, right next to the robot too.
+TEST(FrontierExplorerTest, FindsAGoalOnAFrontierRoundTheRobot)
+{
+  constexpr int SIDE = 80;
+  constexpr double RESOLUTION = 0.05;
+  constexpr double DISC_RADIUS = 1.2;
+  constexpr double BLIND_RADIUS = 0.3;
+  constexpr int SPECK_SPACING = 7;
+  const Point2D robot_position{.x = SIDE * RESOLUTION / 2.0, .y = SIDE * RESOLUTION / 2.0};
+  nav_msgs::msg::OccupancyGrid map;
+  map.info.width = SIDE;
+  map.info.height = SIDE;
+  map.info.resolution = RESOLUTION;
+  map.data.assign(SIDE * SIDE, -1);
+  for (int row = 0; row < SIDE; ++row) {
+    for (int column = 0; column < SIDE; ++column) {
+      const double distance = std::hypot(
+        (column + 0.5) * RESOLUTION - robot_position.x, (row + 0.5) * RESOLUTION - robot_position.y);
+      const bool speck = column % SPECK_SPACING == 0 && row % SPECK_SPACING == 0;
+      if (distance >= BLIND_RADIUS && distance < DISC_RADIUS && !speck) {
+        map.data[row * SIDE + column] = 0;
+      }
+    }
+  }
+
+  FrontierExplorer explorer;
+  const auto goal = explorer.findNextGoal(map, robot_position);
+  ASSERT_TRUE(goal.has_value());
+  // Somewhere towards the frontier, not where the robot already stands.
+  EXPECT_GT(
+    std::hypot(goal->pose.position.x - robot_position.x, goal->pose.position.y - robot_position.y),
+    FrontierExplorer::ROBOT_RADIUS);
+}
