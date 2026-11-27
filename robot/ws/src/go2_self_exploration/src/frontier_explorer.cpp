@@ -524,8 +524,9 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
       target.cells.begin(), target.cells.end(), std::back_inserter(far_enough.cells),
       [&](const robot_utils::Point2D & cell) {
         const auto position = cellToWorld(map, cell);
-        return std::hypot(position.x - robot_position.x, position.y - robot_position.y) >=
-        MIN_FRONTIER_DISTANCE;
+        const double distance =
+        std::hypot(position.x - robot_position.x, position.y - robot_position.y);
+        return distance >= MIN_FRONTIER_DISTANCE;
       });
     if (far_enough.cells.empty()) {
       continue;

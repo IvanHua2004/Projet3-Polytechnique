@@ -447,7 +447,8 @@ TEST(FrontierExplorerTest, FindsAGoalOnAFrontierRoundTheRobot)
   for (int row = 0; row < SIDE; ++row) {
     for (int column = 0; column < SIDE; ++column) {
       const double distance = std::hypot(
-        (column + 0.5) * RESOLUTION - robot_position.x, (row + 0.5) * RESOLUTION - robot_position.y);
+        (column + 0.5) * RESOLUTION - robot_position.x,
+        (row + 0.5) * RESOLUTION - robot_position.y);
       const bool speck = column % SPECK_SPACING == 0 && row % SPECK_SPACING == 0;
       if (distance >= BLIND_RADIUS && distance < DISC_RADIUS && !speck) {
         map.data[row * SIDE + column] = 0;
