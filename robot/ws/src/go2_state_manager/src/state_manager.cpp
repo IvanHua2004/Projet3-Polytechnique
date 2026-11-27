@@ -73,6 +73,11 @@ void StateManager::declare_parameters()
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
   wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
+  // Also NOT_READY until this controller is active: Nav2 comes up before the
+  // legs do, and a mission started then has a robot that cannot walk.
+  // robot.launch.py names the simulation's leg controller.
+  wait_for_controller_ =
+    declare_parameter<std::string>("wait_for_controller", defaults::WAIT_FOR_CONTROLLER);
   robot_radius_ = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
   // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
   const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
@@ -160,11 +165,47 @@ void StateManager::create_interfaces()
     nav2_timer_ = create_wall_timer(
       timing::NAV2_CHECK_PERIOD, std::bind(&StateManager::check_nav2_active, this));
   }
+  if (!wait_for_controller_.empty()) {
+    list_controllers_client_ = create_client<controller_manager_msgs::srv::ListControllers>(
+      services::LIST_CONTROLLERS);
+    controller_timer_ = create_wall_timer(
+      timing::CONTROLLER_CHECK_PERIOD, std::bind(&StateManager::check_controller_active, this));
+  }
 }
 
 bool StateManager::ready() const
 {
-  return !wait_for_nav2_ || nav2_active_;
+  return (!wait_for_nav2_ || nav2_active_) && (wait_for_controller_.empty() || controller_active_);
+}
+
+void StateManager::check_controller_active()
+{
+  if (controller_check_pending_ &&
+    std::chrono::steady_clock::now() - controller_check_sent_ > timing::CONTROLLER_CHECK_TIMEOUT)
+  {
+    list_controllers_client_->prune_pending_requests();
+    controller_check_pending_ = false;
+  }
+  if (controller_active_ || controller_check_pending_ ||
+    !list_controllers_client_->service_is_ready())
+  {
+    return;
+  }
+  controller_check_pending_ = true;
+  controller_check_sent_ = std::chrono::steady_clock::now();
+  list_controllers_client_->async_send_request(
+    std::make_shared<controller_manager_msgs::srv::ListControllers::Request>(),
+    [this](rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedFuture future) {
+      controller_check_pending_ = false;
+      for (const auto & controller : future.get()->controller) {
+        if (controller.name == wait_for_controller_ && controller.state == "active") {
+          controller_active_ = true;
+          controller_timer_->cancel();
+          RCLCPP_INFO(get_logger(), "%s is active", wait_for_controller_.c_str());
+          return;
+        }
+      }
+    });
 }
 
 void StateManager::check_nav2_active()
@@ -261,7 +302,9 @@ void StateManager::publish_state(bool from_timer)
       home_pose_.position.x, home_pose_.position.y);
   }
 
-  if (!ready_logged_ && has_odom_ && nav_client_ && nav_client_->action_server_is_ready()) {
+  if (!ready_logged_ && has_odom_ && ready() && nav_client_ &&
+    nav_client_->action_server_is_ready())
+  {
     ready_logged_ = true;
     RCLCPP_INFO(get_logger(), "[%s] All set, ready to explore!", robot_id_.c_str());
   }

@@ -108,12 +108,15 @@ comma separated).
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
 
-When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
-`NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
-(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
-"Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
-refuse it. A robot stuck there had its Nav2 abort its own bringup, which
-leaves the servers up but inactive: relaunch, as in
+`robot_state` says `NOT_READY` instead of `IDLE` until the robot can walk:
+until its leg controller (`joint_group_effort_controller`) is active and, when
+the launch runs Nav2 (`slam`, `nav` and `exploration`), until its Nav2 reports
+itself active (`lifecycle_manager_navigation/is_active`). Nav2 is up some ten
+seconds before the legs, and a mission started in between had a robot that
+could not move. The dashboard shows it as "Pas prêt" and keeps it
+unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
+there had its Nav2 abort its own bringup, which leaves the servers up but
+inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
 
 ## Identify (R.F.1)

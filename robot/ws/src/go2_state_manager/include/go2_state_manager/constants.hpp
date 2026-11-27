@@ -51,6 +51,7 @@ inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 }  // namespace services
 
 namespace actions
@@ -79,6 +80,8 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+// No controller to wait for: the real robot has no ros2_control.
+inline constexpr const char * WAIT_FOR_CONTROLLER = "";
 inline constexpr double ROBOT_RADIUS = 0.35;
 }  // namespace defaults
 
@@ -90,6 +93,8 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
+inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "action_msgs/msg/goal_status_array.hpp"
+#include "controller_manager_msgs/srv/list_controllers.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
@@ -65,6 +66,7 @@ STATE_MANAGER_INTERNALS:
 
   bool ready() const;
   void check_nav2_active();
+  void check_controller_active();
   bool valid_robot(const std::string & requested_robot_id) const;
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
   void transition_to(uint8_t next_state, const std::string & reason = "");
@@ -204,6 +206,10 @@ STATE_MANAGER_INTERNALS:
   bool nav2_active_{false};
   bool nav2_check_pending_{false};
   std::chrono::steady_clock::time_point nav2_check_sent_;
+  std::string wait_for_controller_{defaults::WAIT_FOR_CONTROLLER};
+  bool controller_active_{false};
+  bool controller_check_pending_{false};
+  std::chrono::steady_clock::time_point controller_check_sent_;
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
@@ -263,9 +269,11 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
+  rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedPtr list_controllers_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr nav2_timer_;
+  rclcpp::TimerBase::SharedPtr controller_timer_;
   rclcpp::TimerBase::SharedPtr identify_timer_;
 };
 
