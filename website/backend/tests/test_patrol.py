@@ -83,7 +83,7 @@ def accepting_robots(monkeypatch):
     def start_patrol(robot_id, checkpoints):
         calls.append((robot_id, checkpoints))
         emit_state_update(robot_id, RobotState.NAVIGATING)
-        return True, f"Patrolling {len(checkpoints)} checkpoint(s)"
+        return True, f"Patrouille de {len(checkpoints)} point(s) de contrôle"
 
     monkeypatch.setattr(extensions.robot_client, "start_patrol", start_patrol)
     return calls
@@ -192,7 +192,7 @@ def test_a_checkpoint_in_an_unexplored_part_of_the_map_is_refused(client, accept
     response = client.post("/api/patrol/start", json={"robots": CHECKPOINTS})
 
     assert response.status_code == BAD_REQUEST_CODE
-    assert response.get_json()["message"] == "go2_2: checkpoint(s) 2, 3 are in an unexplored part of the map"
+    assert response.get_json()["message"] == "go2_2 : point(s) de contrôle 2, 3 dans une zone non explorée de la carte"
     assert accepting_robots == []
     assert client.get("/api/missions").get_json()["total"] == 0
 
@@ -203,7 +203,7 @@ def test_a_checkpoint_off_the_map_is_refused(client, accepting_robots):
     response = client.post("/api/patrol/start", json={"robots": off_the_map})
 
     assert response.status_code == BAD_REQUEST_CODE
-    assert "checkpoint(s) 2 " in response.get_json()["message"]
+    assert "point(s) de contrôle 2 " in response.get_json()["message"]
     assert accepting_robots == []
 
 
@@ -221,7 +221,7 @@ def test_a_patrol_before_any_map_is_refused(client, accepting_robots, monkeypatc
     response = client.post("/api/patrol/start", json={"robots": CHECKPOINTS})
 
     assert response.status_code == BAD_REQUEST_CODE
-    assert response.get_json()["message"].startswith("No map yet")
+    assert response.get_json()["message"].startswith("Pas encore de carte")
     assert accepting_robots == []
 
 

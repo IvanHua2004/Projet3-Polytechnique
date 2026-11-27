@@ -50,7 +50,7 @@ describe('ObstacleService', () => {
 
     expect(service.lastResult()).toEqual({
       ok: true,
-      message: 'obstacle_1 ajouté en (2.00, -1.50)',
+      message: 'obstacle_1 ajouté en (2,00 ; -1,50)',
     });
     expect(service.placing()).toBe(false);
   });

@@ -15,6 +15,7 @@ find_package(tf2_ros REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(go2_nav REQUIRED)
 
 # Frontier Explorer library
 add_library(frontier_explorer
@@ -29,6 +30,9 @@ target_include_directories(frontier_explorer PUBLIC
 
 ament_target_dependencies(frontier_explorer
         nav_msgs
+)
+target_link_libraries(frontier_explorer
+        go2_nav::go2_nav_geofence
 )
 
 

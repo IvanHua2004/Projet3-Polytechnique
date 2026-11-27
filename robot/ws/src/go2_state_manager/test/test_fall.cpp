@@ -37,7 +37,7 @@ TEST_F(StateManagerTest, FallingOverEntersLatchedErrorWithItsReason)
   manager->imu_callback(imu(1.2, 11.0));
   manager->imu_callback(imu(1.2, 11.6));
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
-  EXPECT_NE(manager->error_reason_.find("fell over"), std::string::npos) << manager->error_reason_;
+  EXPECT_NE(manager->error_reason_.find("tombé"), std::string::npos) << manager->error_reason_;
   EXPECT_TRUE(manager->fall_reported_);
 }
 

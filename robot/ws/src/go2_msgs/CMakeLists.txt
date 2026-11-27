@@ -23,6 +23,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SpawnObstacle.srv"
   "srv/RemoveObstacle.srv"
   "srv/FollowTrajectory.srv"
+  "srv/SetGeofence.srv"
   "srv/StartPatrol.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs sensor_msgs
 )

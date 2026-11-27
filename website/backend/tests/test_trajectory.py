@@ -129,7 +129,7 @@ def test_a_refused_trajectory_says_which_field_is_wrong(client):
 
     response = client.post("/api/robots/go2_1/trajectory", json=body)
 
-    assert response.get_json()["message"] == "waypoints.1.x: Input should be a valid number"
+    assert response.get_json()["message"] == "waypoints.1.x : un nombre est attendu"
 
 
 def test_integer_coordinates_reach_the_robot_as_floats(client, monkeypatch):

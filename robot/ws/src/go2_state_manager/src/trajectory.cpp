@@ -13,27 +13,30 @@ std::string StateManager::trajectory_refusal(
   const std::vector<geometry_msgs::msg::Point> & waypoints) const
 {
   if (waypoints.empty()) {
-    return "The trajectory has no waypoint";
+    return "La trajectoire n'a aucun point";
   }
   for (const auto & waypoint : waypoints) {
     if (!std::isfinite(waypoint.x) || !std::isfinite(waypoint.y)) {
-      return "Waypoints must have finite coordinates";
+      return "Les points doivent avoir des coordonnées finies";
     }
   }
+  if (const auto outside = first_waypoint_outside(waypoints)) {
+    return "Le point " + std::to_string(*outside + 1) + " est hors de la zone de sécurité";
+  }
   if (state_ == RobotState::ERROR) {
-    return "Robot is in error";
+    return "Le robot est en erreur";
   }
   if (!ready()) {
-    return "The robot is not ready: its Nav2 is not active yet";
+    return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
   if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
-    return "The robot is busy";
+    return "Le robot est occupé";
   }
   if (battery_percent_ <= low_battery_threshold_) {
-    return "Battery too low to follow a trajectory";
+    return "Batterie trop faible pour suivre une trajectoire";
   }
   if (!nav_client_ || !nav_client_->action_server_is_ready()) {
-    return "Nav2 is not available";
+    return "Nav2 n'est pas disponible";
   }
   return "";
 }
@@ -43,15 +46,16 @@ bool StateManager::follow_trajectory(const std::vector<geometry_msgs::msg::Point
   if (!trajectory_refusal(waypoints).empty()) {
     return false;
   }
-  begin_route(waypoints, false);
+  start_trajectory(
+    waypoints, "Manual trajectory of " + std::to_string(waypoints.size()) + " waypoint(s)");
   return true;
 }
 
-// A manual trajectory and a patrol are the same walk from waypoint to
-// waypoint: a patrol pauses at each one and starts over after the last.
-void StateManager::begin_route(
-  const std::vector<geometry_msgs::msg::Point> & waypoints, bool patrol)
+void StateManager::start_trajectory(
+  const std::vector<geometry_msgs::msg::Point> & waypoints, const std::string & reason,
+  bool entering_geofence, bool patrol)
 {
+  entering_geofence_ = entering_geofence;
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
@@ -59,12 +63,9 @@ void StateManager::begin_route(
   patrol_lap_ = patrol ? 1 : 0;
   patrol_skipped_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
-  trajectory_message_ = "Driving to " + checkpoint_label();
-  const std::string count = std::to_string(trajectory_.size());
-  transition_to(
-    RobotState::NAVIGATING,
-    patrol ? "Patrol of " + count + " checkpoint(s)" :
-    "Manual trajectory of " + count + " waypoint(s)");
+  trajectory_message_ = entering_geofence_ ?
+    "Entrée dans la zone de sécurité" : "En route vers le " + checkpoint_label();
+  transition_to(RobotState::NAVIGATING, reason);
   navigation_active_ = true;
   send_trajectory_goal();
   publish_trajectory_status();
@@ -90,7 +91,7 @@ void StateManager::send_trajectory_goal()
         return;
       }
       if (!goal_handle) {
-        waypoint_unreachable("Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
+        waypoint_unreachable("Nav2 a refusé le point " + std::to_string(trajectory_index_ + 1));
         return;
       }
       trajectory_goal_handle_ = goal_handle;
@@ -126,10 +127,11 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   } else if (code == rclcpp_action::ResultCode::CANCELED) {
     end_trajectory(
       TrajectoryStatus::CANCELED,
-      "Navigation to waypoint " + std::to_string(trajectory_index_ + 1) + " was cancelled");
+      "Trajet vers le point " + std::to_string(trajectory_index_ + 1) + " annulé");
   } else {
     waypoint_unreachable(
-      "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
+      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
   }
 }
 
@@ -144,7 +146,8 @@ void StateManager::waypoint_unreachable(const std::string & message)
     return;
   }
   end_trajectory(
-    TrajectoryStatus::BLOCKED, patrol_ ? "No checkpoint of the patrol can be reached" : message);
+    TrajectoryStatus::BLOCKED,
+    patrol_ ? "Aucun point de contrôle de la patrouille n'est accessible" : message);
 }
 
 void StateManager::advance_trajectory()
@@ -153,10 +156,12 @@ void StateManager::advance_trajectory()
   trajectory_abort_count_ = 0;
   if (trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = trajectory_.size() - 1;
-    end_trajectory(TrajectoryStatus::SUCCEEDED, "Trajectory completed");
+    end_trajectory(
+      TrajectoryStatus::SUCCEEDED,
+      entering_geofence_ ? "Dans la zone de sécurité" : "Trajectoire terminée");
     return;
   }
-  trajectory_message_ = "Driving to " + checkpoint_label();
+  trajectory_message_ = "En route vers le " + checkpoint_label();
   send_trajectory_goal();
   publish_trajectory_status();
 }
@@ -169,6 +174,7 @@ void StateManager::abandon_trajectory(uint8_t status, const std::string & messag
     nav_client_->async_cancel_goal(trajectory_goal_handle_);
   }
   trajectory_goal_handle_.reset();
+  entering_geofence_ = false;
   trajectory_status_ = status;
   trajectory_message_ = message;
   if (status == TrajectoryStatus::BLOCKED) {
@@ -224,7 +230,7 @@ void StateManager::follow_trajectory_callback(
   response->message = trajectory_refusal(request->waypoints);
   response->success = response->message.empty() && follow_trajectory(request->waypoints);
   if (response->success) {
-    response->message = "Following " + std::to_string(request->waypoints.size()) + " waypoint(s)";
+    response->message = "Suit " + std::to_string(request->waypoints.size()) + " point(s)";
   }
 }
 

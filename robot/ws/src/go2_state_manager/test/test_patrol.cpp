@@ -97,12 +97,12 @@ TEST_F(PatrolTest, StartPatrolCallbackRejectsInvalidRequests)
   request->checkpoints = {checkpoint(1.0, 0.0)};
   manager->start_patrol_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "A patrol needs at least 2 checkpoints");
+  EXPECT_EQ(response->message, "Une patrouille demande au moins 2 points de contrôle");
 
   request->checkpoints = TWO_CHECKPOINTS;
   manager->start_patrol_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "Nav2 is not available");
+  EXPECT_EQ(response->message, "Nav2 n'est pas disponible");
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_FALSE(manager->patrol_);
 }
@@ -134,7 +134,7 @@ TEST_F(PatrolTest, RobotPausesAtACheckpointAndListensToTheCamera)
   EXPECT_EQ(manager->trajectory_index_, 0u);
   EXPECT_NE(manager->dwell_timer_, nullptr);
   EXPECT_NE(manager->camera_subscription_, nullptr);
-  EXPECT_EQ(manager->trajectory_message_, "Pausing at checkpoint 1 of lap 1");
+  EXPECT_EQ(manager->trajectory_message_, "Pause au point de contrôle 1 du tour 1");
 }
 
 TEST_F(PatrolTest, SnapshotCarriesTheLastFrameAndItsCheckpoint)
@@ -157,7 +157,7 @@ TEST_F(PatrolTest, SnapshotCarriesTheLastFrameAndItsCheckpoint)
   EXPECT_EQ(manager->dwell_timer_, nullptr);
   EXPECT_EQ(manager->camera_subscription_, nullptr);
   EXPECT_EQ(manager->trajectory_index_, 1u);
-  EXPECT_EQ(manager->trajectory_message_, "Driving to checkpoint 2 of lap 1");
+  EXPECT_EQ(manager->trajectory_message_, "En route vers le point de contrôle 2 du tour 1");
 }
 
 TEST_F(PatrolTest, PatrolStartsOverAfterTheLastCheckpoint)
@@ -213,7 +213,8 @@ TEST_F(PatrolTest, PatrolIsBlockedWhenNoCheckpointCanBeReached)
 
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
-  EXPECT_EQ(manager->trajectory_message_, "No checkpoint of the patrol can be reached");
+  EXPECT_EQ(
+    manager->trajectory_message_, "Aucun point de contrôle de la patrouille n'est accessible");
 }
 
 TEST_F(PatrolTest, ReachingACheckpointForgetsTheSkippedOnes)
@@ -239,7 +240,7 @@ TEST_F(PatrolTest, StopMissionDuringThePauseEndsThePatrol)
 
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::CANCELED);
-  EXPECT_EQ(manager->trajectory_message_, "Patrol stopped");
+  EXPECT_EQ(manager->trajectory_message_, "Patrouille arrêtée");
   EXPECT_EQ(manager->dwell_timer_, nullptr);
   EXPECT_EQ(manager->camera_subscription_, nullptr);
 }

@@ -12,7 +12,8 @@ std::string StateManager::patrol_refusal(
   const std::vector<geometry_msgs::msg::Point> & checkpoints) const
 {
   if (checkpoints.size() < MIN_PATROL_CHECKPOINTS) {
-    return "A patrol needs at least " + std::to_string(MIN_PATROL_CHECKPOINTS) + " checkpoints";
+    return "Une patrouille demande au moins " + std::to_string(MIN_PATROL_CHECKPOINTS) +
+           " points de contrôle";
   }
   return trajectory_refusal(checkpoints);
 }
@@ -22,7 +23,8 @@ bool StateManager::start_patrol(const std::vector<geometry_msgs::msg::Point> & c
   if (!patrol_refusal(checkpoints).empty()) {
     return false;
   }
-  begin_route(checkpoints, true);
+  start_trajectory(
+    checkpoints, "Patrol of " + std::to_string(checkpoints.size()) + " checkpoint(s)", false, true);
   return true;
 }
 
@@ -30,8 +32,8 @@ std::string StateManager::checkpoint_label() const
 {
   const std::string index = std::to_string(trajectory_index_ + 1);
   return patrol_ ?
-         "checkpoint " + index + " of lap " + std::to_string(patrol_lap_) :
-         "waypoint " + index;
+         "point de contrôle " + index + " du tour " + std::to_string(patrol_lap_) :
+         "point " + index;
 }
 
 void StateManager::arrive_at_checkpoint()
@@ -39,7 +41,7 @@ void StateManager::arrive_at_checkpoint()
   patrol_skipped_ = 0;
   trajectory_abort_count_ = 0;
   stop_robot();
-  trajectory_message_ = "Pausing at " + checkpoint_label();
+  trajectory_message_ = "Pause au " + checkpoint_label();
   publish_trajectory_status();
 
   last_frame_.reset();
@@ -88,8 +90,9 @@ void StateManager::publish_snapshot()
     snapshot.image = *last_frame_;
   } else {
     RCLCPP_WARN(
-      get_logger(), "No camera image at %s; was the camera left out (disable_camera)?",
-      checkpoint_label().c_str());
+      get_logger(),
+      "No camera image at checkpoint %zu of lap %u; was the camera left out (disable_camera)?",
+      trajectory_index_ + 1, patrol_lap_);
   }
   patrol_snapshot_publisher_->publish(snapshot);
 }
@@ -101,7 +104,7 @@ void StateManager::next_checkpoint()
     trajectory_index_ = 0;
     ++patrol_lap_;
   }
-  trajectory_message_ = "Driving to " + checkpoint_label();
+  trajectory_message_ = "En route vers le " + checkpoint_label();
   send_trajectory_goal();
   publish_trajectory_status();
 }
@@ -129,7 +132,7 @@ void StateManager::start_patrol_callback(
   response->success = response->message.empty() && start_patrol(request->checkpoints);
   if (response->success) {
     response->message =
-      "Patrolling " + std::to_string(request->checkpoints.size()) + " checkpoint(s)";
+      "Patrouille de " + std::to_string(request->checkpoints.size()) + " point(s) de contrôle";
   }
 }
 

@@ -10,3 +10,4 @@ class SocketEvent(StrEnum):
     TRAJECTORY_UPDATE = "trajectory_update"
     SAFETY_ALERT = "safety_alert"
     PATROL_SNAPSHOT = "patrol_snapshot"
+    GEOFENCE_UPDATE = "geofence_update"

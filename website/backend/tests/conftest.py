@@ -12,6 +12,7 @@ from main import app as flask_app
 
 import extensions
 import socket_events
+from constants.geofence import GEOFENCE_TABLE
 from constants.mission import MISSIONS_TABLE
 from constants.safety_alert import ALERTS_TABLE
 from patrol_snapshots import SnapshotStore
@@ -37,6 +38,13 @@ def no_map(monkeypatch):
 def empty_alert_store(monkeypatch):
     """The same for the alerts: none of the tests writes to data/alerts.json."""
     monkeypatch.setattr(extensions.alert_logger, "_alerts", TinyDB(storage=MemoryStorage).table(ALERTS_TABLE))
+
+
+@pytest.fixture(autouse=True)
+def empty_geofence_store(monkeypatch):
+    """No zone at first, and none written to data/geofence.json."""
+    monkeypatch.setattr(extensions.geofence, "_table", TinyDB(storage=MemoryStorage).table(GEOFENCE_TABLE))
+    monkeypatch.setattr(extensions.geofence, "_zone", None)
 
 
 @pytest.fixture(autouse=True)

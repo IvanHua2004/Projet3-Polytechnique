@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "go2_state_manager/pose_math.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
@@ -75,6 +77,21 @@ void StateManager::declare_parameters()
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
   wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
+  robot_radius_ = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
+  // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
+  const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
+  if (!area.empty()) {
+    std::string why;
+    operating_area_ = area.size() == OPERATING_AREA_SIZE ?
+      go2_nav::Geofence::from(
+      {{area[0], area[1]}, {area[2], area[1]}, {area[2], area[3]}, {area[0], area[3]}}, &why) :
+      std::nullopt;
+    if (!operating_area_) {
+      throw std::invalid_argument(
+              "operating_area must be [min_x, min_y, max_x, max_y], as floats" +
+              (why.empty() ? std::string() : ": " + why));
+    }
+  }
 }
 
 void StateManager::create_interfaces()
@@ -115,14 +132,30 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
   trajectory_status_publisher_ = create_publisher<TrajectoryStatus>(
     robot_prefix + topics::TRAJECTORY_STATUS, QUEUE_DEPTH);
+  geofence_publisher_ = create_publisher<geometry_msgs::msg::PolygonStamped>(
+    topics::GEOFENCE, rclcpp::QoS(1).reliable().transient_local());
+  // None yet: a restarted state manager also clears what its subscribers kept.
+  publish_geofence();
+  set_geofence_service_ = create_service<go2_msgs::srv::SetGeofence>(
+    robot_prefix + services::SET_GEOFENCE,
+    std::bind(&StateManager::set_geofence_callback, this, _1, _2));
   start_patrol_service_ = create_service<go2_msgs::srv::StartPatrol>(
     robot_prefix + services::START_PATROL,
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
   patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
     robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
+  std::string frame_prefix = get_namespace();
+  frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
+  robot_frame_ = frame_prefix.empty() ? "base_footprint" : frame_prefix + "/base_footprint";
+  tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
+  tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, this, true);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
-  timer_ = create_wall_timer(timing::STATE_PUBLISH_PERIOD, [this]() {publish_state(true);});
+  timer_ = create_wall_timer(
+    timing::STATE_PUBLISH_PERIOD, [this]() {
+      publish_state(true);
+      enter_geofence_if_outside();
+    });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
     auto & clients = behavior_clients_[algorithm_id];
     clients.start = create_client<go2_msgs::srv::StartExploration>(definition.start_service);
@@ -184,7 +217,7 @@ bool StateManager::valid_robot(const std::string & requested_robot_id) const
 
 std::string StateManager::wrong_robot_message(const std::string & requested_robot_id) const
 {
-  return "This is robot '" + robot_id_ + "', not '" + requested_robot_id + "'";
+  return "Ce robot est " + robot_id_ + ", pas " + requested_robot_id;
 }
 
 void StateManager::transition_to(uint8_t next_state, const std::string & reason)

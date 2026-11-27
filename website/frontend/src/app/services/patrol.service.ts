@@ -119,6 +119,10 @@ export class PatrolService {
     this.outcome.set([]);
   }
 
+  refuse(message: string): void {
+    this.outcome.set([{ ok: false, message }]);
+  }
+
   removeCheckpoint(index: number): void {
     this.editDraft((current) => current.filter((_, position) => position !== index));
   }

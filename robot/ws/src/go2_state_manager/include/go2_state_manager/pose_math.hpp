@@ -27,4 +27,7 @@ bool is_unset(const geometry_msgs::msg::Quaternion & orientation);
 
 std::string goal_key(const std::array<uint8_t, GOAL_ID_SIZE> & uuid);
 
+// Two decimals with a decimal comma, for messages the operator reads.
+std::string french_decimal(double value);
+
 }  // namespace go2_state_manager

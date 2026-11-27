@@ -8,6 +8,7 @@ export enum SocketEvent {
   TrajectoryUpdate = 'trajectory_update',
   SafetyAlert = 'safety_alert',
   PatrolSnapshot = 'patrol_snapshot',
+  GeofenceUpdate = 'geofence_update',
 }
 
 export enum ApiEndpoint {
@@ -23,4 +24,5 @@ export enum ApiEndpoint {
   PatrolStart = '/patrol/start',
   PatrolStop = '/patrol/stop',
   PatrolCheckpoints = '/patrol/checkpoints',
+  Geofence = '/geofence',
 }

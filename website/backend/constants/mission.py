@@ -21,3 +21,9 @@ class MissionKind(StrEnum):
     EXPLORATION = "EXPLORATION"
     TRAJECTORY = "TRAJECTORY"
     PATROL = "PATROL"
+
+
+class MissionDeletion(StrEnum):
+    DELETED = "DELETED"
+    MISSING = "MISSING"
+    RUNNING = "RUNNING"
