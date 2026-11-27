@@ -5,6 +5,7 @@ import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
+import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
@@ -15,6 +16,7 @@ import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
+import { SafetyAlertService } from '@app/services/safety-alert.service';
 import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -25,6 +27,7 @@ export class RobotSocketService {
   private readonly missionHistory = inject(MissionHistoryService);
   private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
+  private readonly safetyAlerts = inject(SafetyAlertService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -33,8 +36,11 @@ export class RobotSocketService {
   constructor() {
     this.socket.on('connect', () => this.isConnected.set(true));
     this.socket.on('disconnect', () => this.isConnected.set(false));
-    // Updates sent while the link was down are lost: fetch the whole fleet again.
-    this.socket.io.on('reconnect', () => this.robotData.reload());
+    // Updates sent while the link was down are lost: fetch the whole fleet again, and the alerts missed.
+    this.socket.io.on('reconnect', () => {
+      this.robotData.reload();
+      this.safetyAlerts.catchUp();
+    });
 
     this.socket.on(SocketEvent.StateUpdate, (update: StateUpdate) => {
       const status = STATUS_FOR_STATE.get(update.state);
@@ -53,6 +59,7 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
       this.trajectoryData.update(trajectory),
     );
+    this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
     this.socket.on(SocketEvent.SemanticObjectsUpdate, (objects: SemanticObject[]) =>
       this.semanticObjectData.set(objects ?? []),
     );

@@ -245,6 +245,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mission-kind {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .mission-time {
   font-size: 0.82rem;
   color: var(--text-muted);
@@ -311,6 +316,7 @@
 }
 
 .mission-count {
+  white-space: nowrap;
   font-size: 0.82rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;

@@ -61,6 +61,14 @@
   font-weight: 700;
 }
 
+.draft-size {
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.18);
+  color: var(--cyan);
+  font-size: 0.68rem;
+}
+
 .robot-status {
   margin-left: auto;
   color: var(--text-muted);

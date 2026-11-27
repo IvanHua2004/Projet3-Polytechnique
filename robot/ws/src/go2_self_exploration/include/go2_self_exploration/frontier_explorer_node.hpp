@@ -20,6 +20,7 @@
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_goal.hpp"
+#include "go2_msgs/msg/safety_alert.hpp"
 
 class FrontierExplorerNodeTest;
 
@@ -62,6 +63,8 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
+  // Two drops closer than this are the same one (m).
+  static constexpr double SAME_DROP_RADIUS = 1.0;
   static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
   static constexpr std::chrono::seconds BAN_DURATION{30};
   static constexpr std::size_t TOPIC_QUEUE_DEPTH = 10;
@@ -70,6 +73,9 @@ private:
   static constexpr std::chrono::milliseconds ACTION_SERVER_WAIT{100};
   static constexpr std::chrono::milliseconds WARNING_THROTTLE_PERIOD{5000};
   static constexpr std::chrono::seconds ANNOUNCEMENT_TIMEOUT{5};
+  // A cliff stop this soon after a new goal belongs to the previous goal: the
+  // robot is still turning.
+  static constexpr std::chrono::seconds CLIFF_GRACE{2};
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -80,6 +86,10 @@ private:
   rclcpp::TimerBase::SharedPtr state_publish_timer_;
   rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
   rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
+  rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stops_;
+  // Drops shared between robots: position is the edge, yaw points over it.
+  rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr drop_announcer_;
+  rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -97,7 +107,12 @@ private:
   bool goal_active_{false};
   bool giving_way_{false};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
+  rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
+  // Goals reached in this exploration.
+  std::vector<robot_utils::Point2D> visited_goals_;
+  // Drops known this mission: nothing past them is a goal.
+  std::vector<FrontierExplorer::Drop> drops_;
   std::map<std::string, AnnouncedGoal> other_robot_goals_;
 
   void publishCurrentState();
@@ -114,6 +129,8 @@ private:
   bool isRecent(const AnnouncedGoal & goal);
   std::vector<robot_utils::Point2D> otherRobotGoals();
   void giveWayIfGoalTaken();
+  void onCliffStop(const go2_msgs::msg::SafetyAlert & stop);
+  void onDropAnnounced(const geometry_msgs::msg::Pose & drop);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose);

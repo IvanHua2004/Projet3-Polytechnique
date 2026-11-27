@@ -1,8 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// The "Ajout d'obstacles" node of the architecture (R.F.18): ROS services
-// that add and remove obstacles in the running Gazebo world, through Gazebo's
-// /world/<name>/create and /remove, without restarting anything.
+// The "Ajout d'obstacles" node of the architecture (R.F.18).
 
 #include <gz/msgs/pose_v.pb.h>
 

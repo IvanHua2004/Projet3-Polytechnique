@@ -31,19 +31,56 @@
             <span class="dot"></span>
             {{ robot.name }}
           </div>
+          <span [class]="'robot-status status-' + robot.status">{{ statusLabel[robot.status] }}</span>
           <span class="select-indicator" aria-hidden="true"></span>
         </div>
-        <p class="robot-status">Statut: {{ statusLabel[robot.status] }}</p>
 
         <div class="battery">
-          <p class="battery-label">Batterie</p>
-          <p class="battery-value">{{ robot.battery }}%</p>
+          <div class="battery-head">
+            <p class="battery-label">Batterie</p>
+            <p class="battery-value">{{ robot.battery }}%</p>
+          </div>
           <div class="battery-bar">
             <div class="battery-fill" [style.width.%]="robot.battery"></div>
           </div>
         </div>
 
-        <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
+        <dl class="robot-facts">
+          <div class="fact">
+            <dt>Position</dt>
+            <dd>
+              @if (robot.position; as position) {
+                x {{ position.x | number: positionFormat }} · y {{ position.y | number: positionFormat }} m
+              } @else {
+                <span class="unknown">—</span>
+              }
+            </dd>
+          </div>
+          <div class="fact">
+            <dt>Orientation</dt>
+            <dd>
+              @if (robot.position; as position) {
+                {{ headingDegrees(position.yaw) }}°
+              } @else {
+                <span class="unknown">—</span>
+              }
+            </dd>
+          </div>
+          <div class="fact">
+            <dt>Distance à la base</dt>
+            <dd>
+              @if (robot.distanceToHome !== null) {
+                {{ robot.distanceToHome | number: distanceFormat }} m
+              } @else {
+                <span class="unknown">—</span>
+              }
+            </dd>
+          </div>
+          <div class="fact">
+            <dt>Mission</dt>
+            <dd>{{ robot.mission ?? '—' }}</dd>
+          </div>
+        </dl>
         <div class="card-buttons">
           <button
             class="identify-button"

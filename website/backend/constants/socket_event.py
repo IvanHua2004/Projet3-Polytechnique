@@ -8,4 +8,5 @@ class SocketEvent(StrEnum):
     OBSTACLES_UPDATE = "obstacles_update"
     MISSIONS_UPDATE = "missions_update"
     TRAJECTORY_UPDATE = "trajectory_update"
+    SAFETY_ALERT = "safety_alert"
     SEMANTIC_OBJECTS_UPDATE = "semantic_objects_update"

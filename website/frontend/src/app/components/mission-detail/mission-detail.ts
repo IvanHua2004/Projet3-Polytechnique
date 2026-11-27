@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, KeyValuePipe } from '@angular/common';
+import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
 import { Component, Resource, computed, input } from '@angular/core';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
@@ -8,15 +8,22 @@ import {
   MISSION_STATUS_LABEL,
 } from '@app/constants/const/mission.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { TRAJECTORY_BLOCKED_EVENT, TRAJECTORY_BLOCKED_LABEL } from '@app/constants/const/trajectory.const';
+import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
+import { DEFAULT_SEMANTIC_META, SEMANTIC_CATEGORY_MAP } from '@app/constants/const/semantic.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
 import { RobotTimeline } from '@app/constants/interfaces/robot-timeline.interface';
+import { ContractState } from '@app/constants/types/contract-state.type';
+import { MissionEventName } from '@app/constants/types/mission-event-name.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
+import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { formatDuration } from '@app/utils/duration';
 
 @Component({
   selector: 'app-mission-detail',
-  imports: [DatePipe, DecimalPipe, KeyValuePipe],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe],
   templateUrl: './mission-detail.html',
   styleUrl: './mission-detail.scss',
 })
@@ -38,6 +45,13 @@ export class MissionDetail {
     return robots.map((robot) => ({ robot, events: entry.events.filter((event) => event.robot === robot) }));
   });
 
+  protected readonly semanticEntries = computed(() =>
+    (this.entry()?.semanticObjects ?? []).map((object) => ({
+      object,
+      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+    })),
+  );
+
   protected readonly savedMap = computed(() => {
     const map = this.map();
     return map.hasValue() ? map.value() : undefined;
@@ -47,8 +61,37 @@ export class MissionDetail {
   protected readonly unreachableMessage = BACKEND_UNREACHABLE_MESSAGE;
   protected readonly eventTimeFormat = EVENT_TIME_FORMAT;
   protected readonly distanceFormat = DISTANCE_FORMAT;
-  protected readonly statusForState = STATUS_FOR_STATE;
   protected readonly statusLabel = MISSION_STATUS_LABEL;
+
+  // An alert among the events is spelled out; a robot state is shown as the log file has it.
+  protected eventLabel(event: MissionEventName): string {
+    if (event === TRAJECTORY_BLOCKED_EVENT) {
+      return TRAJECTORY_BLOCKED_LABEL;
+    }
+    const cause = this.alertCause(event);
+    return cause === undefined ? event : SAFETY_CAUSE_LABEL[cause];
+  }
+
+  // Where an alert's hazard is, or why a robot went to ERROR; empty for the rest.
+  protected eventDetail(event: MissionEvent): string {
+    if (event.position) {
+      return `près de ${formatPosition(event.position)}`;
+    }
+    return event.reason ? `(${event.reason})` : '';
+  }
+
+  // A state is coloured like its status on the dashboard.
+  protected eventClass(event: MissionEventName): string {
+    return this.alertCause(event) === undefined && event !== TRAJECTORY_BLOCKED_EVENT
+      ? `status-${STATUS_FOR_STATE.get(event as ContractState)}`
+      : 'event-alert';
+  }
+
+  private alertCause(event: MissionEventName): SafetyCause | undefined {
+    return event.startsWith(ALERT_EVENT_PREFIX)
+      ? (event.slice(ALERT_EVENT_PREFIX.length) as SafetyCause)
+      : undefined;
+  }
 
   protected isRunning(status: MissionStatus): boolean {
     return status === MissionStatus.Starting || status === MissionStatus.InProgress;

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace go2_self_exploration
 {
@@ -33,6 +34,18 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   goal_announcements_ = this->create_subscription<ExplorationGoal>(
     "/exploration_goals", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onGoalAnnounced, this, std::placeholders::_1));
+
+  // cliff_guard holds the robot at a drop whatever Nav2 asks: drop the goal at
+  // once instead of letting Nav2 retry against the edge.
+  drop_announcer_ = this->create_publisher<geometry_msgs::msg::Pose>(
+    "/exploration_drops", TOPIC_QUEUE_DEPTH);
+  drop_announcements_ = this->create_subscription<geometry_msgs::msg::Pose>(
+    "/exploration_drops", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onDropAnnounced, this, std::placeholders::_1));
+
+  cliff_stops_ = this->create_subscription<go2_msgs::msg::SafetyAlert>(
+    "cliff_stop", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onCliffStop, this, std::placeholders::_1));
 
   state_publish_timer_ = this->create_wall_timer(
     STATE_PUBLISH_PERIOD,
@@ -112,6 +125,8 @@ void FrontierExplorerNode::startExploration(
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
+  drops_.clear();
+  visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
   response->success = true;
   response->message = "Exploration started";
@@ -152,7 +167,9 @@ void FrontierExplorerNode::handleNoGoal(
   const robot_utils::Point2D & robot_position,
   const std::vector<robot_utils::Point2D> & banned_positions)
 {
-  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions)) {
+  if (explorer_.findNextGoal(*latest_map_, robot_position, banned_positions, {}, drops_,
+      visited_goals_))
+  {
     consecutive_empty_goals_ = 0;
     RCLCPP_INFO_THROTTLE(
       this->get_logger(), *this->get_clock(), WARNING_THROTTLE_PERIOD.count(),
@@ -208,7 +225,7 @@ void FrontierExplorerNode::explorationLoop()
   }
 
   const auto goal = explorer_.findNextGoal(
-    *latest_map_, robot_position, banned_positions, otherRobotGoals());
+    *latest_map_, robot_position, banned_positions, otherRobotGoals(), drops_, visited_goals_);
 
   if (!goal) {
     handleNoGoal(robot_position, banned_positions);
@@ -286,6 +303,65 @@ void FrontierExplorerNode::giveWayIfGoalTaken()
   }
 }
 
+void FrontierExplorerNode::onDropAnnounced(const geometry_msgs::msg::Pose & drop)
+{
+  // A drop seen once is kept for the whole mission, without duplicates (our own
+  // announcement comes back too).
+  const robot_utils::Point2D edge{drop.position.x, drop.position.y};
+  const bool known = std::any_of(
+    drops_.begin(), drops_.end(), [&](const FrontierExplorer::Drop & other) {
+      return std::hypot(other.edge.x - edge.x, other.edge.y - edge.y) <= SAME_DROP_RADIUS;
+    });
+  if (!known) {
+    const double yaw = 2.0 * std::atan2(drop.orientation.z, drop.orientation.w);
+    drops_.push_back({edge, {std::cos(yaw), std::sin(yaw)}});
+  }
+  // Another robot found the drop while this one heads past it: cancel now
+  // rather than walk up to the edge.
+  if (goal_active_ && !giving_way_ && FrontierExplorer::isPastDrop(last_goal_position_, drops_)) {
+    RCLCPP_WARN(
+      this->get_logger(), "The goal (x=%.2f, y=%.2f) is past a drop just reported, leaving it.",
+      last_goal_position_.x, last_goal_position_.y);
+    giving_way_ = true;
+    nav_client_->async_cancel_all_goals();
+  }
+}
+
+void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
+{
+  if (!goal_active_ || giving_way_ || stop.cause != go2_msgs::msg::SafetyAlert::CLIFF ||
+    this->get_clock()->now() - last_goal_sent_at_ < CLIFF_GRACE)
+  {
+    return;
+  }
+  RCLCPP_WARN(
+    this->get_logger(),
+    "A drop stands between the robot and its goal (x=%.2f, y=%.2f), banning it for %lds.",
+    last_goal_position_.x, last_goal_position_.y, BAN_DURATION.count());
+  banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+  // The ban expires, the drop does not: remember the drop too, or the robot
+  // returns to it every BAN_DURATION.
+  robot_utils::Point2D robot;
+  if (stop.has_position && getRobotPosition(robot)) {
+    const double dx = stop.x - robot.x;
+    const double dy = stop.y - robot.y;
+    const double length = std::hypot(dx, dy);
+    if (length > 1e-3) {
+      const double yaw = std::atan2(dy, dx);
+      geometry_msgs::msg::Pose drop;
+      drop.position.x = stop.x;
+      drop.position.y = stop.y;
+      drop.orientation.z = std::sin(yaw / 2.0);
+      drop.orientation.w = std::cos(yaw / 2.0);
+      onDropAnnounced(drop);
+      drop_announcer_->publish(drop);
+    }
+  }
+  // Not a Nav2 failure: the cancelled result is not counted.
+  giving_way_ = true;
+  nav_client_->async_cancel_all_goals();
+}
+
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
 {
   try {
@@ -324,6 +400,7 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
   goal_active_ = true;
   giving_way_ = false;
   last_goal_position_ = {pose.pose.position.x, pose.pose.position.y};
+  last_goal_sent_at_ = this->get_clock()->now();
   announceGoal();
 
   RCLCPP_INFO(
@@ -374,11 +451,11 @@ void FrontierExplorerNode::resultCallback(
       RCLCPP_INFO(this->get_logger(), "Exploration goal reached.");
       consecutive_goal_failures_ = 0;
       // A frontier still there once its goal is reached cannot be seen from
-      // there. Nav2 can even report success without moving, when the planner's
-      // tolerance ends the path short of a blocked goal. Set the goal aside
-      // like a failed one, but without counting a failure, or it is sent
-      // again forever; a frontier that did get explored has gone anyway.
-      banned_goals_.push_back({last_goal_position_, this->get_clock()->now() + BAN_DURATION});
+      // there however often the robot returns (with an expiring ban, two
+      // robots circled such frontiers on a finished map). Nav2 can even
+      // report success without moving, when the planner's tolerance ends the
+      // path short of a blocked goal.
+      visited_goals_.push_back(last_goal_position_);
       break;
 
     case rclcpp_action::ResultCode::ABORTED:

@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include "go2_state_manager/identify_gesture.hpp"
 
 #include <cmath>

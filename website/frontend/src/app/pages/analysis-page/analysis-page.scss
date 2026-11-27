@@ -1,0 +1,266 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  // Chart chrome: one step off the surface, so the data stays the only loud thing.
+  --grid: #16283a;
+  --axis: #2b4257;
+}
+
+.analysis-panel {
+  flex: 1;
+  min-height: 0;
+  padding: clamp(0.9rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.analysis-panel > :last-child {
+  margin-bottom: 0;
+}
+
+.notice {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  color: var(--amber);
+  font-size: 0.92rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+}
+
+.tile,
+.card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.tile {
+  padding: 1rem 1.25rem;
+}
+
+.tile dt {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.tile dd {
+  margin: 0.35rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.card {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.card-subtitle {
+  margin: 0.4rem 0 1rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.chart {
+  position: relative;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+
+.axis {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+
+.tick,
+.axis-title {
+  fill: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.column {
+  fill: #3987e5;
+  transition: fill 0.15s ease;
+}
+
+.bar {
+  outline: none;
+}
+
+.bar:hover .column,
+.bar:focus-visible .column {
+  fill: #6da7ec;
+}
+
+.bar:focus-visible .hit {
+  stroke: var(--cyan);
+  stroke-width: 1;
+}
+
+.line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.end-dot {
+  // A ring in the surface colour keeps the dot legible where lines cross it.
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+
+.crosshair {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.legend-key,
+.tooltip-key {
+  display: inline-block;
+  width: 1em;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 1;
+  transform: translate(0.75rem, -50%);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip.flipped {
+  transform: translate(calc(-100% - 0.75rem), -50%);
+}
+
+.tooltip p {
+  margin: 0;
+}
+
+.tooltip-title {
+  margin-bottom: 0.25rem;
+  color: var(--text-muted);
+}
+
+.tooltip-row {
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.tooltip-row strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltip-key {
+  margin-right: 0.5em;
+  vertical-align: middle;
+}
+
+.table-scroll {
+  margin-top: 1rem;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  // The page turns selection off: these figures are meant to be copied.
+  user-select: text;
+}
+
+th,
+td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.message {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.message-error {
+  color: var(--red);
+}

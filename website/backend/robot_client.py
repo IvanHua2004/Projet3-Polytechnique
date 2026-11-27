@@ -28,6 +28,7 @@ from constants.trajectory import (
     TRAJECTORY_STATUS_TYPE,
     TrajectoryStatus,
 )
+from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
     OFFLINE_TIMEOUT_SEC,
@@ -55,6 +56,7 @@ class _RobotInterface(NamedTuple):
     follow_trajectory: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
+    alert: roslibpy.Topic
     semantic_objects: roslibpy.Topic
 
 
@@ -107,6 +109,11 @@ class RobotClient:
         with self._status_lock:
             return list(self._semantic_objects)
 
+    def clear_semantic_objects(self):
+        with self._status_lock:
+            self._semantic_by_robot = {}
+            self._semantic_objects = []
+
     def record_semantic_objects(self, robot_id, message):
         """Merge semantic detections across robots; return list if changed, else None."""
         incoming = [
@@ -157,6 +164,7 @@ class RobotClient:
                 "state": state,
                 "battery": raw_battery,
                 "distanceToHome": message.get("distance_to_home"),
+                "reason": message.get("reason") or "",
             }
             self._last_seen[robot_id] = time.monotonic()
             self._mission_distances[robot_id] = message.get("mission_distance")
@@ -220,9 +228,29 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None,
-                on_semantic_objects=None):
+    def _subscribe_robots(self, on_message, on_trajectory, on_alert, on_semantic_objects=None):
+        for robot_id, robot in self._robots.items():
+            robot.state.subscribe(
+                lambda message, robot_id=robot_id: on_message(robot_id, message))
+            if on_trajectory is not None:
+                robot.trajectory.subscribe(
+                    lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
+            if on_alert is not None:
+                robot.alert.subscribe(
+                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
+            if on_semantic_objects is not None:
+                robot.semantic_objects.subscribe(
+                    lambda message, robot_id=robot_id: self._on_semantic_objects(
+                        robot_id, message, on_semantic_objects))
+
+    def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
+                on_alert=None, on_semantic_objects=None):
         def on_message(robot_id, message):
+            # Before the state: the message that ends a mission still counts in it.
+            if on_telemetry is not None:
+                position = message["pose"]["position"] if message.get("has_pose") else None
+                on_telemetry(robot_id, message.get("battery_percent"),
+                             None if position is None else (position["x"], position["y"]))
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)
@@ -231,16 +259,7 @@ class RobotClient:
                 if battery is not None:
                     on_battery(robot_id, battery)
 
-        for robot_id, robot in self._robots.items():
-            robot.state.subscribe(
-                lambda message, robot_id=robot_id: on_message(robot_id, message))
-            if on_trajectory is not None:
-                robot.trajectory.subscribe(
-                    lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
-            if on_semantic_objects is not None:
-                robot.semantic_objects.subscribe(
-                    lambda message, robot_id=robot_id: self._on_semantic_objects(
-                        robot_id, message, on_semantic_objects))
+        self._subscribe_robots(on_message, on_trajectory, on_alert, on_semantic_objects)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -301,6 +320,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            alert=roslibpy.Topic(
+                self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
             semantic_objects=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE),
         )
@@ -382,6 +403,27 @@ class RobotClient:
             2.0 * (orientation["w"] * orientation["z"] + orientation["x"] * orientation["y"]),
             1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
+
+    def alert(self, robot_id, message):
+        """Return the cause, the distance to the hazard in metres, and where it is in the map.
+
+        The position is the robot's own last known one when the message gives none, as a fall's
+        does, or None when there is neither.
+        """
+        cause = CAUSE_NAMES.get(message.get("cause"), SafetyCause.UNKNOWN)
+        distance = round(float(message.get("distance") or 0.0), 2)
+        if message.get("has_position"):
+            position = {"x": round(float(message["x"]), 2), "y": round(float(message["y"]), 2)}
+        else:
+            with self._status_lock:
+                known = self._positions.get(robot_id)
+            position = {"x": round(known["x"], 2), "y": round(known["y"], 2)} if known else None
+        return cause, distance, position
+
+    def reason(self, robot_id):
+        """Why the robot is in its state, as it last said: empty unless it is in ERROR."""
+        with self._status_lock:
+            return self._status.get(robot_id, {}).get("reason", "")
 
     @staticmethod
     def _state_name(message):

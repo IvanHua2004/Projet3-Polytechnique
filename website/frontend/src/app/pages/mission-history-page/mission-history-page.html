@@ -1,6 +1,6 @@
 <app-dashboard-header />
 
-<app-page-shell title="Missions" [compact]="true">
+<app-page-shell title="Missions">
   <div class="toolbar">
     @if (missionList.hasValue() && missionList.value().total > 0) {
       <span class="mission-total">
@@ -56,6 +56,7 @@
               <span class="cell cell-date">
                 <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
                 <span class="mission-time">{{ mission.startedAt | date: timeFormat }}</span>
+                <span class="mission-kind">{{ kindLabel[mission.kind] }}</span>
               </span>
               <span class="cell cell-status">
                 <span [class]="'mission-status status-' + mission.status">{{ statusLabel[mission.status] }}</span>

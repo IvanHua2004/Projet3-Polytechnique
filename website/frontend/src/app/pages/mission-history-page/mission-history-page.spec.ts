@@ -8,10 +8,13 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/const/mission.const';
+import { SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
@@ -22,6 +25,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
+    kind: MissionKind.Trajectory,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -31,6 +35,7 @@ const MISSIONS = [
   {
     id: 1,
     startedAt: '2026-10-29T09:00:00+00:00',
+    kind: MissionKind.Exploration,
     eventCount: 1,
     distance: null,
     duration: null,
@@ -156,6 +161,10 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-total')).toBe('2 sur 37 missions');
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
+    expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
+      'Trajectoire manuelle',
+      'Exploration',
+    ]);
     expect(page().querySelector('.mission-log')).toBeNull();
   });
 
@@ -216,6 +225,35 @@ describe('MissionHistoryPage', () => {
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
     expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
+  });
+
+  it('should spell out an alert among the events, with where the hazard is', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_2', event: 'ALERT_CLIFF', at: EVENT_AT, position: { x: 68.77, y: -0.2 } }]);
+
+    expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase());
+    expect(text('.event-detail')).toBe('PRÈS DE (68.8, -0.2)');
+  });
+
+  it('should show a blocked trajectory among the events', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
+
+    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
+    expect(page().querySelector('.event-detail')).toBeNull();
+  });
+
+  it('should say why a robot went into maintenance', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT, reason: 'Robot fell over (roll 88 deg, pitch 2 deg)' }]);
+
+    expect(text('.event-detail')).toBe('(ROBOT FELL OVER (ROLL 88 DEG, PITCH 2 DEG))');
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
@@ -386,6 +424,38 @@ describe('MissionHistoryPage', () => {
 
     expect(page().querySelector('.mission-map-image')).toBeNull();
     expect(text('.mission-map .message')).toBe('Aucune carte enregistrée pour cette mission.');
+  });
+
+  it('should list the objects of interest found during an opened mission', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    http.expectOne(`${MISSIONS_URL}/2/logs`).flush({
+      id: 2,
+      startedAt: MISSIONS[0].startedAt,
+      events: [],
+      distances: {},
+      duration: MISSIONS[0].duration,
+      robots: MISSIONS[0].robots,
+      status: MISSIONS[0].status,
+      semanticObjects: [{ id: 'hazard-1', category: 'hazard', x: 1.25, y: -2, confidence: 0.9, detectedBy: 'go2_1' }],
+    });
+    http.expectOne(`${MISSIONS_URL}/2/map`).flush(null);
+    await fixture.whenStable();
+
+    expect(page().querySelectorAll('.semantic-list li').length).toBe(1);
+    expect(text('.semantic-name')).toBe('Zone de danger');
+    expect(text('.semantic-robots')).toBe('go2_1');
+  });
+
+  it('should say so when a mission found no object of interest', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('.semantic-list')).toBeNull();
+    expect(page().textContent).toContain("Aucun objet d'intérêt enregistré pour cette mission.");
   });
 
   it('should say so when the map of a mission cannot be fetched, and still show its events', async () => {

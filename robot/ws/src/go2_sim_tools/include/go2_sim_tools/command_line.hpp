@@ -1,10 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// The flags of go2_sim_tools' hand-run tools: go_to, map_world and obstacle_trial.
-//
-// They are run from a terminal, so they take --name value flags the way their
-// Python predecessors did, rather than ROS parameters. ROS's own arguments
-// (--ros-args ...) are stripped by rclcpp before these are parsed.
+// The flags of go2_sim_tools' hand-run tools.
 #pragma once
 
 #include <map>

@@ -22,6 +22,7 @@ from constants.mission import (
     DESCENDING_ORDER,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
+    MissionKind,
 )
 from constants.mission_status import MissionStatus
 from constants.obstacle import (
@@ -33,9 +34,10 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import mission_logger, obstacles, robot_client
+from extensions import alert_logger, mission_logger, obstacles, robot_client
+from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
-from socket_events import emit_missions_update, emit_obstacles_update
+from socket_events import emit_missions_update, emit_obstacles_update, emit_semantic_objects_update
 from schemas import TrajectorySchema, validation_message
 
 api = Blueprint("api", __name__)
@@ -84,6 +86,7 @@ def return_home_robot(robot_id):
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
 def follow_trajectory(robot_id):
+    requested_at = time.monotonic()
     try:
         waypoints = _waypoints_from(request.get_json(silent=True))
     except ValidationError as error:
@@ -91,6 +94,9 @@ def follow_trajectory(robot_id):
     try:
         accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+        if accepted:
+            mission_logger.start([robot_id], requested_at, MissionKind.TRAJECTORY)
+            emit_missions_update()
     except UnknownRobot as error:
         accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
     except RobotUnavailable as error:
@@ -178,7 +184,7 @@ def list_missions():
 
 @api.route("/api/missions/analysis", methods=["GET"])
 def missions_analysis():
-    return _not_implemented()
+    return jsonify(missions=analyse(mission_logger.documents()))
 
 
 @api.route("/api/missions/<mission_id>", methods=["GET"])
@@ -200,6 +206,17 @@ def get_mission_map(mission_id):
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+# --- Safety alerts ---
+
+
+@api.route("/api/alerts", methods=["GET"])
+def list_alerts():
+    limit = request.args.get("limit", type=int)
+    if "limit" in request.args and (limit is None or limit < 1):
+        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    return jsonify(alerts=alert_logger.alerts(limit), total=alert_logger.count())
 
 
 # --- Obstacles ---
@@ -316,6 +333,8 @@ def start_mission():
     logger.info("Mission start: %s", results)
     mission_id = None
     if status_code == OK_CODE:
+        robot_client.clear_semantic_objects()
+        emit_semantic_objects_update([])
         mission_id = mission_logger.start(
             [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
         emit_missions_update()
