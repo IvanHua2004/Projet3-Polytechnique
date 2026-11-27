@@ -199,7 +199,7 @@ class MissionLogger:
             return MissionRecordStatus.FAILED
         return MissionRecordStatus.FINISHED
 
-    def missions(self, limit=None, sort=DEFAULT_MISSION_SORT, descending=True):
+    def missions(self, limit=None, sort=DEFAULT_MISSION_SORT, descending=True, offset=0):
         """Return the missions sorted by one attribute, without their events. Missions without it come last."""
         with self._lock:
             documents = self._missions.all()
@@ -209,6 +209,7 @@ class MissionLogger:
         unknown = [document for document in documents if key(document) is None]
         ordered = sorted(known, key=lambda document: (key(document), document.doc_id), reverse=descending)
         ordered += sorted(unknown, key=lambda document: document.doc_id, reverse=True)
+        end = None if limit is None else offset + limit
         return [{"id": document.doc_id,
                  "startedAt": document["started_at"],
                  "kind": document.get("kind", MissionKind.EXPLORATION),
@@ -217,7 +218,7 @@ class MissionLogger:
                  "duration": document.get("duration"),
                  "robots": _robots(document),
                  "status": statuses[document.doc_id]}
-                for document in ordered[:limit]]
+                for document in ordered[offset:end]]
 
     def documents(self):
         """Return every mission as stored, oldest first, each with its id."""

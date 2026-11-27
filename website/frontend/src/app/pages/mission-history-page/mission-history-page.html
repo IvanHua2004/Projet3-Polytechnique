@@ -15,7 +15,7 @@
           class="limit-btn"
           [class.active]="limit() === option.limit"
           [attr.aria-pressed]="limit() === option.limit"
-          (click)="limit.set(option.limit)"
+          (click)="setLimit(option.limit)"
         >
           {{ option.label }}
         </button>
@@ -96,6 +96,13 @@
           <li class="message empty-state">Aucune mission enregistrée pour le moment.</li>
         }
       </ul>
+      @if (totalPages() > 1) {
+        <nav class="pagination" aria-label="Pagination des missions">
+          <button class="page-btn" [disabled]="page() <= 1" (click)="prevPage()">Précédent</button>
+          <span class="page-info">Page {{ page() }} sur {{ totalPages() }}</span>
+          <button class="page-btn" [disabled]="page() >= totalPages()" (click)="nextPage()">Suivant</button>
+        </nav>
+      }
     } @else if (missionList.error()) {
       <p class="message message-error">{{ unreachableMessage }}</p>
     } @else {

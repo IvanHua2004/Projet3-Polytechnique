@@ -4,7 +4,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
 
 from constants.http_status import (
@@ -36,6 +36,7 @@ from constants.obstacle import (
     SIZE_RANGE_M,
 )
 from extensions import alert_logger, mission_logger, obstacles, robot_client
+from map_image import saved_map_to_pgm, saved_map_to_yaml
 from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
@@ -171,6 +172,9 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+    page = request.args.get("page", type=int)
+    if "page" in request.args and (page is None or page < 1):
+        return jsonify(status=MissionStatus.ERROR, message="page must be a positive integer"), BAD_REQUEST_CODE
     sort = request.args.get("sort", DEFAULT_MISSION_SORT)
     if sort not in MISSION_SORT_ATTRIBUTES:
         return jsonify(status=MissionStatus.ERROR,
@@ -179,7 +183,8 @@ def list_missions():
     if order not in MISSION_SORT_ORDERS:
         return jsonify(status=MissionStatus.ERROR,
                        message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+    offset = ((page or 1) - 1) * limit if limit is not None else 0
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER, offset=offset),
                    total=mission_logger.count())
 
 
@@ -207,6 +212,30 @@ def get_mission_map(mission_id):
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+@api.route("/api/missions/<int:mission_id>/map/pgm", methods=["GET"])
+def get_mission_map_pgm(mission_id):
+    mission_map = mission_logger.mission_map(mission_id)
+    if mission_map is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+    return Response(
+        saved_map_to_pgm(mission_map),
+        mimetype="image/x-portable-graymap",
+        headers={"Content-Disposition": f'attachment; filename="mission_{mission_id}.pgm"'},
+    )
+
+
+@api.route("/api/missions/<int:mission_id>/map/yaml", methods=["GET"])
+def get_mission_map_yaml(mission_id):
+    mission_map = mission_logger.mission_map(mission_id)
+    if mission_map is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+    return Response(
+        saved_map_to_yaml(mission_map, f"mission_{mission_id}.pgm"),
+        mimetype="application/yaml",
+        headers={"Content-Disposition": f'attachment; filename="mission_{mission_id}.yaml"'},
+    )
 
 
 # --- Safety alerts ---

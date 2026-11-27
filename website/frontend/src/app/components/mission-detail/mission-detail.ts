@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
-import { Component, Resource, computed, input } from '@angular/core';
+import { Component, Resource, computed, inject, input } from '@angular/core';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
   BACKEND_UNREACHABLE_MESSAGE,
@@ -18,6 +18,7 @@ import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionEventName } from '@app/constants/types/mission-event-name.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
+import { MissionHistoryService } from '@app/services/mission-history.service';
 import { formatDuration } from '@app/utils/duration';
 
 @Component({
@@ -27,6 +28,8 @@ import { formatDuration } from '@app/utils/duration';
   styleUrl: './mission-detail.scss',
 })
 export class MissionDetail {
+  private readonly missionHistory = inject(MissionHistoryService);
+
   readonly log = input.required<Resource<MissionLog | undefined>>();
   readonly map = input.required<Resource<MapUpdate | null | undefined>>();
 
@@ -91,6 +94,14 @@ export class MissionDetail {
 
   protected hasDistances(distances: Record<string, number>): boolean {
     return Object.keys(distances).length > 0;
+  }
+
+  protected pgmUrl(id: number): string {
+    return this.missionHistory.mapPgmUrl(id);
+  }
+
+  protected yamlUrl(id: number): string {
+    return this.missionHistory.mapYamlUrl(id);
   }
 
   protected distanceShare(distances: Record<string, number>, distance: number): number {

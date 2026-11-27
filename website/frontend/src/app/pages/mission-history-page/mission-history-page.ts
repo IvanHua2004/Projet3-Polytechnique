@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { MissionDetail } from '@app/components/mission-detail/mission-detail';
@@ -42,11 +42,18 @@ export class MissionHistoryPage {
   protected readonly limit = signal(MISSION_LIMIT_OPTIONS[0].limit);
   protected readonly sort = signal(MissionSort.Date);
   protected readonly order = signal(SortOrder.Descending);
+  protected readonly page = signal(1);
   protected readonly openedId = signal<number | undefined>(undefined);
 
   protected readonly missionList = rxResource({
-    params: () => ({ limit: this.limit(), sort: this.sort(), order: this.order() }),
-    stream: ({ params }) => this.missionHistory.list(params.limit, params.sort, params.order),
+    params: () => ({ limit: this.limit(), sort: this.sort(), order: this.order(), page: this.page() }),
+    stream: ({ params }) => this.missionHistory.list(params.limit, params.sort, params.order, params.page),
+  });
+
+  protected readonly totalPages = computed(() => {
+    const limit = this.limit();
+    const total = this.missionList.hasValue() ? this.missionList.value().total : 0;
+    return limit === null || total === 0 ? 1 : Math.ceil(total / limit);
   });
 
   // Fetched each time a mission is opened, so a mission still running shows its latest events.
@@ -75,13 +82,27 @@ export class MissionHistoryPage {
     });
   }
 
+  protected setLimit(limit: number | null): void {
+    this.limit.set(limit);
+    this.page.set(1);
+  }
+
   protected sortBy(sort: MissionSort): void {
+    this.page.set(1);
     if (this.sort() === sort) {
       this.order.update((order) => (order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending));
       return;
     }
     this.sort.set(sort);
     this.order.set(SortOrder.Descending);
+  }
+
+  protected prevPage(): void {
+    this.page.update((current) => Math.max(1, current - 1));
+  }
+
+  protected nextPage(): void {
+    this.page.update((current) => Math.min(this.totalPages(), current + 1));
   }
 
   protected toggle(id: number): void {

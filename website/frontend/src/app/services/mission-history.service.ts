@@ -21,10 +21,18 @@ export class MissionHistoryService {
     this.changeCount.update((count) => count + 1);
   }
 
-  list(limit: number | null, sort: MissionSort, order: SortOrder): Observable<MissionList> {
+  list(limit: number | null, sort: MissionSort, order: SortOrder, page = 1): Observable<MissionList> {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
-      params: { ...(limit === null ? {} : { limit }), sort, order },
+      params: { ...(limit === null ? {} : { limit }), sort, order, ...(limit !== null && page > 1 ? { page } : {}) },
     });
+  }
+
+  mapPgmUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/pgm`;
+  }
+
+  mapYamlUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/yaml`;
   }
 
   // The completed missions only, oldest first.

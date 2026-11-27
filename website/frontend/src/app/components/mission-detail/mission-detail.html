@@ -74,10 +74,25 @@
   </div>
 
   <figure class="mission-map">
-    <figcaption class="panel-title">Carte finale</figcaption>
+    <div class="map-header">
+      <figcaption class="panel-title">Carte finale</figcaption>
+      @if (savedMap(); as savedMap) {
+        @if (entry(); as entry) {
+          <div class="map-actions">
+            <a class="export-btn" [href]="pgmUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.pgm'">
+              Exporter .pgm
+            </a>
+            <a class="export-btn" [href]="yamlUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.yaml'">
+              Exporter .yaml
+            </a>
+          </div>
+        }
+      }
+    </div>
     @if (map().hasValue()) {
       @if (savedMap(); as savedMap) {
         <img class="mission-map-image" [src]="savedMap.image" alt="Carte des zones explorées à la fin de la mission" />
+        <p class="map-meta">{{ savedMap.width }} × {{ savedMap.height }} px · {{ savedMap.resolution }} m/px</p>
       } @else {
         <p class="message map-empty">Aucune carte enregistrée pour cette mission.</p>
       }

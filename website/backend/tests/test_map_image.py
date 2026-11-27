@@ -3,8 +3,8 @@ import io
 
 from PIL import Image
 
-from constants.map import FREE_COLOR, OCCUPIED_COLOR, UNKNOWN_COLOR
-from map_image import grid_to_png, map_update
+from constants.map import FREE_COLOR, OCCUPIED_COLOR, PGM_FREE, PGM_OCCUPIED, PGM_UNKNOWN, UNKNOWN_COLOR
+from map_image import grid_to_png, map_update, saved_map_to_pgm, saved_map_to_yaml
 
 UNKNOWN = -1
 FREE = 0
@@ -49,3 +49,28 @@ def test_map_update_carries_the_image_and_where_to_place_it():
     assert pixels(png) == [[FREE_COLOR, OCCUPIED_COLOR]]
     assert (update["width"], update["height"], update["resolution"]) == (2, 1, 0.05)
     assert update["origin"] == {"x": -6.1, "y": -5.1}
+
+
+def test_saved_map_to_pgm_encodes_p5_grayscale_with_ros_trinary_values():
+    saved = map_update({
+        "info": {"width": 3, "height": 1, "resolution": 0.05, "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [UNKNOWN, FREE, OCCUPIED],
+    })
+
+    pgm = saved_map_to_pgm(saved)
+    header, body = pgm.split(b"\n255\n", 1)
+    assert header == b"P5\n3 1"
+    assert list(body) == [PGM_UNKNOWN, PGM_FREE, PGM_OCCUPIED]
+
+
+def test_saved_map_to_yaml_formats_nav2_map_metadata():
+    saved = map_update({
+        "info": {"width": 2, "height": 1, "resolution": 0.05, "origin": {"position": {"x": -6.1, "y": -5.1, "z": 0.0}}},
+        "data": [FREE, OCCUPIED],
+    })
+
+    yaml_text = saved_map_to_yaml(saved, "mission_1.pgm")
+    assert "image: mission_1.pgm\n" in yaml_text
+    assert "mode: trinary\n" in yaml_text
+    assert "resolution: 0.05\n" in yaml_text
+    assert "origin: [-6.1, -5.1, 0]\n" in yaml_text

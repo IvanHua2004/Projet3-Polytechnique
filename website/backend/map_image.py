@@ -3,7 +3,17 @@ import io
 
 from PIL import Image
 
-from constants.map import FREE_COLOR, OCCUPIED_COLOR, OCCUPIED_THRESHOLD, UNKNOWN_COLOR
+from constants.map import (
+    FREE_COLOR,
+    OCCUPIED_COLOR,
+    OCCUPIED_THRESHOLD,
+    PGM_FREE,
+    PGM_OCCUPIED,
+    PGM_UNKNOWN,
+    UNKNOWN_COLOR,
+    YAML_FREE_THRESH,
+    YAML_OCCUPIED_THRESH,
+)
 
 UNKNOWN_INDEX = 0
 FREE_INDEX = 1
@@ -52,3 +62,35 @@ def explored_area_m2(saved_map):
     alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
     known_cells = alpha.width * alpha.height - alpha.histogram()[0]
     return known_cells * saved_map["resolution"] ** 2
+
+
+def _pgm_pixel(pixel):
+    red, green, blue, alpha = pixel
+    if alpha == 0:
+        return PGM_UNKNOWN
+    if (red, green, blue) == OCCUPIED_COLOR[:3]:
+        return PGM_OCCUPIED
+    return PGM_FREE
+
+
+def saved_map_to_pgm(saved_map):
+    """Convert a saved map_update dict into binary PGM (P5) bytes."""
+    png = base64.b64decode(saved_map["image"].split(",", 1)[1])
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    header = f"P5\n{image.width} {image.height}\n255\n".encode("ascii")
+    body = bytes(_pgm_pixel(pixel) for pixel in image.getdata())
+    return header + body
+
+
+def saved_map_to_yaml(saved_map, pgm_filename):
+    """Return the ROS2 nav2_map_server YAML metadata matching a saved map."""
+    origin = saved_map["origin"]
+    return (
+        f"image: {pgm_filename}\n"
+        f"mode: trinary\n"
+        f"resolution: {saved_map['resolution']}\n"
+        f"origin: [{origin['x']}, {origin['y']}, 0]\n"
+        f"negate: 0\n"
+        f"occupied_thresh: {YAML_OCCUPIED_THRESH}\n"
+        f"free_thresh: {YAML_FREE_THRESH}\n"
+    )
