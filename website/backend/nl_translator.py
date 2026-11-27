@@ -78,7 +78,7 @@ PLAN_SCHEMA = {
 
 
 
-def _example_step(action, robots=(), seconds=0, page=DashboardPage.NONE):
+def _step(action, robots=(), seconds=0, page=DashboardPage.NONE):
     return {"action": action, "robots": list(robots), "seconds": seconds, "page": page}
 
 
@@ -86,13 +86,15 @@ def _example_step(action, robots=(), seconds=0, page=DashboardPage.NONE):
 # examples far better than rules: with these, it keeps every step of a sequence and stops adding
 # pages nobody asked for (22 of 23 test instructions right, against 17 with rules alone).
 EXAMPLES = [
-    ("Explorez 45 secondes, puis ramène-les",
-     [_example_step(CommandAction.START_MISSION), _example_step(CommandAction.WAIT, seconds=45),
-      _example_step(CommandAction.RETURN_TO_BASE)],
-     "Démarre la mission, attend 45 s puis ramène les robots à la base."),
-    ("Send robot 1 back to its start", [_example_step(CommandAction.RETURN_TO_BASE, [ROBOT_IDS[0]])],
+    # With a robot named: shown the same sequence for every robot, the model put an identify
+    # step before "Explore 30 secondes avec le robot 2" and sent every robot exploring.
+    ("Explorez 45 secondes avec le robot 1, puis ramène-le",
+     [_step(CommandAction.START_MISSION, [ROBOT_IDS[0]]), _step(CommandAction.WAIT, seconds=45),
+      _step(CommandAction.RETURN_TO_BASE, [ROBOT_IDS[0]])],
+     "Le robot 1 explore 45 s puis revient à la base."),
+    ("Send robot 1 back to its start", [_step(CommandAction.RETURN_TO_BASE, [ROBOT_IDS[0]])],
      "Robot 1 returns to its start position."),
-    ("Ouvre les statistiques des robots", [_example_step(CommandAction.OPEN_PAGE, page=DashboardPage.ROBOT_STATS)],
+    ("Ouvre les statistiques des robots", [_step(CommandAction.OPEN_PAGE, page=DashboardPage.ROBOT_STATS)],
      "Affiche la page Robot Stats."),
     ("Monte l'escalier", [], "Les robots ne peuvent pas monter un escalier : aucune action ne le permet."),
 ]
@@ -120,7 +122,7 @@ def interpret(text, robots):
         answer = json.loads(response["message"]["content"])
         if not answer["steps"]:
             return {"understood": False, "summary": answer["summary"], "steps": []}
-        plan = CommandPlanSchema.model_validate({"steps": answer["steps"]})
+        plan = CommandPlanSchema.model_validate({"steps": _durations_as_waits(answer["steps"])})
     except (ValueError, KeyError, TypeError) as error:  # ValidationError is a ValueError
         logger.warning("Plan for %r refused: %s", text, error)
         return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
@@ -139,6 +141,27 @@ def _named_robots(text):
     numbers = [int(number) for group in ROBOT_NUMBERS.findall(text) for number in re.findall(r"\d+", group)]
     named = {ROBOT_IDS[number - 1] if 1 <= number <= len(ROBOT_IDS) else None for number in numbers}
     return named | {robot_id for robot_id in ROBOT_IDS if re.search(rf"\b{re.escape(robot_id)}\b", text)}
+
+
+def _durations_as_waits(steps):
+    """Move a duration the model wrote on another action onto the wait step after it.
+
+    For "explore 30 secondes puis arrête", the model often writes start_mission with seconds 30
+    and no wait (or a wait of 0 s), which would stop the robots at once.
+    """
+    fixed, carried = [], 0
+    for step in steps:
+        if not isinstance(step, dict) or not isinstance(step.get("seconds"), int):
+            fixed.append(step)  # CommandPlanSchema refuses it
+        elif step.get("action") == CommandAction.WAIT:
+            fixed.append({**step, "seconds": step["seconds"] or carried})
+            carried = 0
+        else:
+            if carried:
+                fixed.append(_step(CommandAction.WAIT, seconds=carried))
+            fixed.append({**step, "seconds": 0})
+            carried = max(step["seconds"], 0)
+    return fixed + ([_step(CommandAction.WAIT, seconds=carried)] if carried else [])
 
 
 def _targets_only(steps, named):

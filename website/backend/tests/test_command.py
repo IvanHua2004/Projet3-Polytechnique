@@ -132,6 +132,29 @@ def test_a_plan_on_the_robots_the_instruction_names_is_kept(client, monkeypatch,
     assert client.post("/api/command/interpret", json={"text": text}).get_json()["steps"] == steps
 
 
+@pytest.mark.parametrize("answer", [
+    [step("start_mission", ["go2_2"], 30), step("stop_mission", ["go2_2"])],
+    [step("start_mission", ["go2_2"], 30), step("wait"), step("stop_mission", ["go2_2"])],
+    [step("start_mission", ["go2_2"], 30), step("wait", seconds=30), step("stop_mission", ["go2_2"])],
+])
+def test_a_duration_the_model_writes_on_the_mission_becomes_the_wait_after_it(client, monkeypatch, answer):
+    model_answers(monkeypatch, {"summary": "ok", "steps": answer})
+
+    body = client.post("/api/command/interpret",
+                       json={"text": "Explore 30 secondes avec le robot 2 puis arrête-le"}).get_json()
+
+    assert body["steps"] == [step("start_mission", ["go2_2"]), step("wait", seconds=30),
+                             step("stop_mission", ["go2_2"])]
+
+
+def test_a_duration_on_the_last_step_becomes_a_final_wait(client, monkeypatch):
+    model_answers(monkeypatch, {"summary": "ok", "steps": [step("start_mission", seconds=120)]})
+
+    body = client.post("/api/command/interpret", json={"text": "Explore 2 minutes"}).get_json()
+
+    assert body["steps"] == [step("start_mission"), step("wait", seconds=120)]
+
+
 @pytest.mark.parametrize("text, steps", [
     ("Continue la mission avec le robot 1", [step("start_mission")]),
     ("Arrête le robot 1", [step("stop_mission", ["go2_2"])]),
