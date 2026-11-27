@@ -85,6 +85,8 @@ the frontend receives.
 | GET | `/api/missions/:id` | Mission detail |
 | GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
+| GET | `/api/missions/:id/map/pgm` | Export saved map as ROS2 PGM (P5) |
+| GET | `/api/missions/:id/map/yaml` | Export saved map metadata as ROS2 YAML |
 | GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |
 
 ```jsonc

@@ -57,6 +57,27 @@ def test_list_missions_refuses_a_limit_that_is_not_a_positive_integer(client):
         assert response.status_code == BAD_REQUEST_CODE, limit
 
 
+def test_list_missions_paginates_results_with_page_and_limit(client):
+    for _ in range(5):
+        extensions.mission_logger.start(["go2_1"])
+
+    page1 = client.get("/api/missions?limit=2&page=1").get_json()
+    page2 = client.get("/api/missions?limit=2&page=2").get_json()
+    page3 = client.get("/api/missions?limit=2&page=3").get_json()
+
+    assert [mission["id"] for mission in page1["missions"]] == [5, 4]
+    assert [mission["id"] for mission in page2["missions"]] == [3, 2]
+    assert [mission["id"] for mission in page3["missions"]] == [1]
+    assert page2["total"] == 5
+
+
+def test_list_missions_refuses_a_page_that_is_not_a_positive_integer(client):
+    for page in ("0", "-1", "abc", ""):
+        response = client.get(f"/api/missions?limit=2&page={page}")
+
+        assert response.status_code == BAD_REQUEST_CODE, page
+
+
 def test_list_missions_sorts_by_the_attribute_and_order_asked(client):
     for distance in (5.0, 1.0, 3.0):
         extensions.mission_logger.start(["go2_1"])
@@ -425,6 +446,27 @@ def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
 
     assert client.get("/api/missions/1/map").status_code == NOT_FOUND_CODE
     assert client.get("/api/missions/999/map").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/pgm").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/yaml").status_code == NOT_FOUND_CODE
+
+
+def test_a_mission_map_can_be_exported_as_pgm_and_yaml(client, monkeypatch):
+    monkeypatch.setattr(socket_events, "latest_map", None)
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_map_update(GRID)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    pgm_response = client.get("/api/missions/1/map/pgm")
+    assert pgm_response.status_code == 200
+    assert pgm_response.data.startswith(b"P5\n")
+    assert "mission_1.pgm" in pgm_response.headers["Content-Disposition"]
+
+    yaml_response = client.get("/api/missions/1/map/yaml")
+    assert yaml_response.status_code == 200
+    assert "image: mission_1.pgm\n" in yaml_response.get_data(as_text=True)
+    assert "mission_1.yaml" in yaml_response.headers["Content-Disposition"]
 def test_return_to_base_accepted(client, monkeypatch):
     returned = []
 

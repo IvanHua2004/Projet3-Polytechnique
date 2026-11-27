@@ -482,4 +482,34 @@ describe('MissionHistoryPage', () => {
 
     expect(text('.mission-events')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
+
+  it('should paginate missions when total exceeds the selected limit', async () => {
+    await answer(listUrl(), { missions: MISSIONS, total: 25 });
+
+    expect(text('.page-info')).toBe('Page 1 sur 3');
+    const [prevBtn, nextBtn] = [...page().querySelectorAll<HTMLButtonElement>('.page-btn')];
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    await click(nextBtn);
+    await answer(`${listUrl()}&page=2`, { missions: MISSIONS, total: 25 });
+    expect(text('.page-info')).toBe('Page 2 sur 3');
+
+    await click(sortButton('Distance'));
+    await answer(listUrl(DEFAULT_LIMIT, MissionSort.Distance, SortOrder.Descending), { missions: MISSIONS, total: 25 });
+    expect(text('.page-info')).toBe('Page 1 sur 3');
+  });
+
+  it('should expose pgm and yaml export links when a saved map is displayed', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [], MAP);
+
+    const links = [...page().querySelectorAll<HTMLAnchorElement>('.export-btn')];
+    expect(links.map((link) => link.textContent?.trim())).toEqual(['Exporter .pgm', 'Exporter .yaml']);
+    expect(links[0].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/pgm`);
+    expect(links[1].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/yaml`);
+    expect(text('.map-meta')).toContain('2 × 1 px');
+  });
 });
