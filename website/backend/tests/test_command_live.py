@@ -40,6 +40,13 @@ CASES = [
     ("Start the mission and open the map", [(START, [], 0, ""), ("open_page", [], 0, "maps")]),
 ]
 NOT_DOABLE = ["Va dans la cuisine", "Fais-moi un café"]
+# While a mission runs, the model still translates; only starting a second one is refused.
+IN_MISSION = [{**robot, "in_mission": True} for robot in ROBOTS]
+DURING_MISSION = [
+    ("Va à la page missions", [("open_page", [], 0, "missions")]),
+    ("Montre-moi la carte", [("open_page", [], 0, "maps")]),
+    ("Arrête la mission", [(STOP, [], 0, "")]),
+]
 
 
 def shape(step):
@@ -64,5 +71,21 @@ def test_a_valid_instruction_gives_the_expected_plan(instruction, expected):
 def test_an_instruction_the_robots_cannot_do_is_not_understood(instruction):
     plan = nl_translator.interpret(instruction, ROBOTS)
     print(f"\n{instruction!r} -> {plan['summary']}")
+
+    assert plan["understood"] is False
+
+
+@pytest.mark.parametrize("instruction, expected", DURING_MISSION)
+def test_a_mission_running_does_not_stop_other_instructions(instruction, expected):
+    plan = nl_translator.interpret(instruction, IN_MISSION)
+    print(f"\n{instruction!r} -> {plan['summary']}")
+
+    assert plan["understood"] is True
+    assert [shape(step) for step in plan["steps"]] == expected
+
+
+def test_a_second_mission_is_not_understood_while_one_runs():
+    plan = nl_translator.interpret("Démarre la mission", IN_MISSION)
+    print(f"\n'Démarre la mission' -> {plan['summary']}")
 
     assert plan["understood"] is False

@@ -21,6 +21,7 @@ from constants.http_status import (
 )
 from constants.socket_event import SocketEvent
 from main import app
+from schemas import CommandPlanSchema
 
 EXPLORE_THEN_RETURN = [
     {"action": "start_mission", "robots": [], "seconds": 0, "page": ""},
@@ -68,18 +69,15 @@ def test_an_instruction_is_translated_into_a_checked_plan(client, monkeypatch):
     assert [text for text, _ in instructions] == [INSTRUCTION]
 
 
-def test_the_model_gets_each_robot_number(client, monkeypatch):
-    instructions = model_answers(monkeypatch, {"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN})
-    monkeypatch.setattr(extensions.robot_client, "robots",
-                        lambda: [{"id": "go2_1", "state": "IDLE"}, {"id": "go2_2", "state": "IDLE"}])
-
-    client.post("/api/command/interpret", json={"text": INSTRUCTION})
-
-    assert instructions[0][1] == [{"number": 1, "id": "go2_1", "state": "IDLE", "in_mission": False},
-                                  {"number": 2, "id": "go2_2", "state": "IDLE", "in_mission": False}]
+@pytest.mark.parametrize("instruction, steps, summary", nl_translator.EXAMPLES)
+def test_each_example_shown_to_the_model_is_a_plan_the_backend_accepts(instruction, steps, summary):
+    # The model copies the examples, so one the backend would refuse teaches it to fail.
+    if steps:
+        assert CommandPlanSchema.model_validate({"steps": steps})
+    assert summary
 
 
-def test_the_model_knows_which_robots_are_in_the_mission_running(client, monkeypatch):
+def test_the_model_gets_only_each_robot_number_and_id(client, monkeypatch):
     instructions = model_answers(monkeypatch, {"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN})
     monkeypatch.setattr(extensions.robot_client, "robots",
                         lambda: [{"id": "go2_1", "state": "IDLE"}, {"id": "go2_2", "state": "EXPLORING"}])
@@ -87,7 +85,36 @@ def test_the_model_knows_which_robots_are_in_the_mission_running(client, monkeyp
 
     client.post("/api/command/interpret", json={"text": INSTRUCTION})
 
-    assert [robot["in_mission"] for robot in instructions[0][1]] == [False, True]
+    assert instructions[0][1] == [{"number": 1, "id": "go2_1"}, {"number": 2, "id": "go2_2"}]
+
+
+def test_a_plan_starting_a_mission_while_one_runs_is_not_understood(client, monkeypatch):
+    model_answers(monkeypatch, {"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN})
+    monkeypatch.setattr(extensions.robot_client, "robots",
+                        lambda: [{"id": "go2_1", "state": "IDLE"}, {"id": "go2_2", "state": "EXPLORING"}])
+    extensions.mission_logger.start(["go2_2"])
+
+    response = client.post("/api/command/interpret", json={"text": INSTRUCTION})
+
+    assert response.get_json() == {"understood": False, "steps": [],
+                                   "summary": "Une mission est déjà en cours (go2_2) : "
+                                              "arrêtez-la avant d'en démarrer une autre."}
+
+
+@pytest.mark.parametrize("steps", [
+    [{"action": "open_page", "robots": [], "seconds": 0, "page": "missions"}],
+    [step("stop_mission"), step("start_mission")],
+])
+def test_a_plan_that_starts_no_mission_over_the_running_one_is_kept(client, monkeypatch, steps):
+    model_answers(monkeypatch, {"understood": True, "summary": "Affiche la page Missions.", "steps": steps})
+    monkeypatch.setattr(extensions.robot_client, "robots",
+                        lambda: [{"id": "go2_1", "state": "EXPLORING"}, {"id": "go2_2", "state": "EXPLORING"}])
+    extensions.mission_logger.start(["go2_1", "go2_2"])
+
+    response = client.post("/api/command/interpret", json={"text": "Va à la page missions"})
+
+    assert response.get_json()["understood"] is True
+    assert response.get_json()["steps"] == steps
 
 
 @pytest.mark.parametrize("text, steps", [
