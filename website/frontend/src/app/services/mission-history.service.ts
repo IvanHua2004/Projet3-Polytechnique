@@ -1,8 +1,10 @@
 import { HttpClient, HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, catchError, of, throwError } from 'rxjs';
+import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { SNAPSHOTS_PATH } from '@app/constants/const/patrol.const';
+import { PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { MissionAnalysisList } from '@app/constants/interfaces/mission-analysis-list.interface';
 import { MissionList } from '@app/constants/interfaces/mission-list.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
@@ -34,6 +36,13 @@ export class MissionHistoryService {
 
   logs(id: number): Observable<MissionLog> {
     return this.http.get<MissionLog>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/logs`);
+  }
+
+  // The photos a patrol's robots took at their checkpoints (R.F.29).
+  snapshots(id: number): Observable<PatrolSnapshot[]> {
+    return this.http
+      .get<{ snapshots: PatrolSnapshot[] }>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/${SNAPSHOTS_PATH}`)
+      .pipe(map(({ snapshots }) => snapshots));
   }
 
   // null: no map saved, because the mission is still running or ended before the robots sent one.

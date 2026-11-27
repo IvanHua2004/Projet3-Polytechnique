@@ -9,6 +9,13 @@ from typing import NamedTuple
 import roslibpy
 
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
+from constants.patrol import (
+    PATROL_SNAPSHOT_TOPIC,
+    PATROL_SNAPSHOT_TYPE,
+    SNAPSHOT_QOS,
+    SNAPSHOT_QUEUE_LENGTH,
+    START_PATROL_TYPE,
+)
 from constants.obstacle import (
     OBSTACLE_SERVICE_TIMEOUT_SEC,
     REMOVE_OBSTACLE_SERVICE,
@@ -43,15 +50,31 @@ class UnknownRobot(Exception):
     """The robot id is not in ROBOT_IDS."""
 
 
+class _ReliableTopic(roslibpy.Topic):
+    """A topic rosbridge subscribes to with the QoS given, which roslibpy has no argument for."""
+
+    def __init__(self, ros, name, message_type, qos, **options):
+        super().__init__(ros, name, message_type, **options)
+        self._qos = qos
+
+    # Every subscribe request, the first and those sent again after a reconnection, goes through here.
+    def _connect_topic(self, message):
+        if message["op"] == "subscribe":
+            message["qos"] = self._qos
+        super()._connect_topic(message)
+
+
 class _RobotInterface(NamedTuple):
     start: roslibpy.Service
     stop: roslibpy.Service
     identify: roslibpy.Service
     return_home: roslibpy.Service
     follow_trajectory: roslibpy.Service
+    start_patrol: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
     alert: roslibpy.Topic
+    snapshot: roslibpy.Topic
 
 
 class RobotClient:
@@ -106,6 +129,8 @@ class RobotClient:
             "waypointCount": message.get("waypoint_count", 0),
             "waypoints": [{"x": point["x"], "y": point["y"]} for point in message.get("waypoints") or []],
             "message": message.get("message", ""),
+            "patrol": bool(message.get("patrol", False)),
+            "lap": message.get("lap", 0),
         }
         with self._status_lock:
             if self._trajectories.get(robot_id) == trajectory:
@@ -190,8 +215,10 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def _subscribe_robots(self, on_message, on_trajectory, on_alert):
+    def _subscribe_robots(self, on_message, on_trajectory, on_alert, on_snapshot=None):
         for robot_id, robot in self._robots.items():
+            if on_snapshot is not None:
+                robot.snapshot.subscribe(lambda message, robot_id=robot_id: on_snapshot(robot_id, message))
             robot.state.subscribe(
                 lambda message, robot_id=robot_id: on_message(robot_id, message))
             if on_trajectory is not None:
@@ -202,7 +229,7 @@ class RobotClient:
                     lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
 
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None):
+                on_alert=None, on_snapshot=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
@@ -217,7 +244,7 @@ class RobotClient:
                 if battery is not None:
                     on_battery(robot_id, battery)
 
-        self._subscribe_robots(on_message, on_trajectory, on_alert)
+        self._subscribe_robots(on_message, on_trajectory, on_alert, on_snapshot)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -250,6 +277,12 @@ class RobotClient:
                            "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
                           SERVICE_TIMEOUT_SEC)
 
+    def start_patrol(self, robot_id, checkpoints):
+        return self._call(self._robot(robot_id).start_patrol,
+                          {"robot_id": robot_id,
+                           "checkpoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in checkpoints]},
+                          SERVICE_TIMEOUT_SEC)
+
     def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
         return self._request(
@@ -274,12 +307,17 @@ class RobotClient:
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
             follow_trajectory=roslibpy.Service(
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
+            start_patrol=roslibpy.Service(
+                self._ros, f"/{robot_id}/start_patrol", START_PATROL_TYPE),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
             alert=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
+            snapshot=_ReliableTopic(
+                self._ros, f"/{robot_id}/{PATROL_SNAPSHOT_TOPIC}", PATROL_SNAPSHOT_TYPE, SNAPSHOT_QOS,
+                queue_length=SNAPSHOT_QUEUE_LENGTH),
         )
 
     def _on_trajectory(self, robot_id, message, on_trajectory):

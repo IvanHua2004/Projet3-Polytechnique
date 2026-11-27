@@ -162,8 +162,9 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
-                             "/*/follow_trajectory]'",
-            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, /map]'",
+                             "/*/follow_trajectory, /*/start_patrol]'",
+            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
+                               "/*/patrol_snapshot, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

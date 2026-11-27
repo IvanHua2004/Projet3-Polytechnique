@@ -321,6 +321,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
 | `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
 | `nav_stagger_sec` | `15` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
+| `disable_camera` | `false` | Leave out the mono camera, which only a patrol (R.F.29) uses, to spare Gazebo |
 
 `sim.launch.py` also takes:
 

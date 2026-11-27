@@ -4,7 +4,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 from pydantic import ValidationError
 
 from constants.http_status import (
@@ -15,6 +15,7 @@ from constants.http_status import (
     NOT_IMPLEMENTED_MESSAGE,
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
+    SERVER_ERROR_CODE,
 )
 from constants.mission import (
     DEFAULT_ALGORITHM_ID,
@@ -25,6 +26,7 @@ from constants.mission import (
     MissionKind,
 )
 from constants.mission_status import MissionStatus
+from constants.patrol import PATROL_CONFIG_PATH, SNAPSHOT_MIMETYPE
 from constants.obstacle import (
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
@@ -34,11 +36,12 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import alert_logger, mission_logger, obstacles, robot_client
+from extensions import alert_logger, mission_logger, obstacles, robot_client, snapshot_store
 from mission_analysis import analyse
+from patrol_snapshots import snapshot_view
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
-from schemas import TrajectorySchema, validation_message
+from schemas import PatrolSchema, TrajectorySchema, validation_message
 
 api = Blueprint("api", __name__)
 
@@ -200,6 +203,23 @@ def get_mission_logs(mission_id):
     return jsonify(mission)
 
 
+@api.route("/api/missions/<int:mission_id>/snapshots", methods=["GET"])
+def get_mission_snapshots(mission_id):
+    snapshots = mission_logger.snapshots(mission_id)
+    if snapshots is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
+    return jsonify(snapshots=[snapshot_view(mission_id, snapshot) for snapshot in snapshots])
+
+
+@api.route("/api/missions/<int:mission_id>/snapshots/<int:snapshot_id>/image", methods=["GET"])
+def get_snapshot_image(mission_id, snapshot_id):
+    path = snapshot_store.path(mission_id, snapshot_id)
+    if path is None:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"No picture for snapshot {snapshot_id} of mission {mission_id}"), NOT_FOUND_CODE
+    return send_file(path, mimetype=SNAPSHOT_MIMETYPE)
+
+
 @api.route("/api/missions/<int:mission_id>/map", methods=["GET"])
 def get_mission_map(mission_id):
     mission_map = mission_logger.mission_map(mission_id)
@@ -289,6 +309,71 @@ def _obstacle_from(body):
             "x": float(x), "y": float(y)}, None
 
 
+# --- Patrol (R.F.29) ---
+
+
+@api.route("/api/patrol", methods=["GET"])
+def current_patrol():
+    patrol = mission_logger.latest_patrol()
+    if patrol is not None:
+        patrol["snapshots"] = [snapshot_view(patrol["id"], snapshot) for snapshot in patrol["snapshots"]]
+    return jsonify(patrol=patrol)
+
+
+@api.route("/api/patrol/checkpoints", methods=["GET"])
+def patrol_checkpoints():
+    """The checkpoints of the configuration file, for the robots this backend knows."""
+    try:
+        with open(PATROL_CONFIG_PATH, encoding="utf-8") as file:
+            config = PatrolSchema.model_validate_json(file.read()).model_dump()
+    except FileNotFoundError:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"No patrol configuration at {PATROL_CONFIG_PATH}"), NOT_FOUND_CODE
+    except ValidationError as error:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"{PATROL_CONFIG_PATH}: {validation_message(error)}"), SERVER_ERROR_CODE
+    unknown = sorted(set(config["robots"]) - set(robot_client.robot_ids))
+    if unknown:
+        logger.warning("Patrol configuration names robots that are not in ROBOT_IDS: %s", unknown)
+    return jsonify(robots={robot_id: checkpoints for robot_id, checkpoints in config["robots"].items()
+                           if robot_id not in unknown})
+
+
+@api.route("/api/patrol/start", methods=["POST"])
+def start_patrol():
+    requested_at = time.monotonic()
+    try:
+        robots = PatrolSchema.model_validate(request.get_json(silent=True)).model_dump()["robots"]
+    except ValidationError as error:
+        return jsonify(status=MissionStatus.ERROR, message=validation_message(error)), BAD_REQUEST_CODE
+    robot_ids, results, status_code = _send_to_robots(
+        lambda robot_id: robot_client.start_patrol(robot_id, robots[robot_id]), list(robots))
+    logger.info("Patrol start: %s", results)
+    mission_id = None
+    if status_code == OK_CODE:
+        accepted = [robot_id for robot_id, result in results.items() if result["accepted"]]
+        mission_id = mission_logger.start(accepted, requested_at, MissionKind.PATROL,
+                                          {robot_id: robots[robot_id] for robot_id in accepted})
+        emit_missions_update()
+    status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results, missionId=mission_id), status_code
+
+
+@api.route("/api/patrol/stop", methods=["POST"])
+def stop_patrol():
+    """Stop the robots given, or else every robot of the running patrol."""
+    robot_ids = (request.get_json(silent=True) or {}).get("robots")
+    if not robot_ids:
+        patrol = mission_logger.latest_patrol()
+        if patrol is None or not patrol["running"]:
+            return jsonify(status=MissionStatus.ERROR, message="No patrol is running"), MISSION_REFUSED_CODE
+        robot_ids = patrol["robots"]
+    robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission, robot_ids)
+    logger.info("Patrol stop: %s", results)
+    status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results), status_code
+
+
 # --- Config ---
 
 
@@ -297,8 +382,8 @@ def battery_threshold():
     return _not_implemented()
 
 
-def _send_to_robots(command):
-    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+def _send_to_robots(command, robot_ids=None):
+    robot_ids = robot_ids or (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
 
     def send(robot_id):
         try:

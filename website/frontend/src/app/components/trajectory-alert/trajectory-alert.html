@@ -2,8 +2,13 @@
   <div class="trajectory-alert" role="alert">
     <span class="alert-text">
       <strong>{{ alert.id }} est bloqué :</strong>
-      un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
-      {{ alert.waypointCount }}.
+      @if (alert.patrol) {
+        aucun de ses {{ alert.waypointCount }} points de contrôle n'est accessible, sa patrouille
+        est arrêtée.
+      } @else {
+        un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
+        {{ alert.waypointCount }}.
+      }
       @if (missionInProgress()) {
         Une nouvelle trajectoire pourra être définie quand la mission en cours sera terminée.
       } @else {

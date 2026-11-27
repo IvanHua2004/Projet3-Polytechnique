@@ -81,7 +81,7 @@ bool StateManager::stop_mission()
   }
 
   if (state_ == RobotState::NAVIGATING) {
-    end_trajectory(TrajectoryStatus::CANCELED, "Trajectory cancelled");
+    end_trajectory(TrajectoryStatus::CANCELED, patrol_ ? "Patrol stopped" : "Trajectory cancelled");
     return true;
   }
 

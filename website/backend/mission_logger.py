@@ -37,6 +37,17 @@ def _robots(document):
     return document.get("robots") or sorted({event["robot"] for event in document["events"]})
 
 
+def _append(field, value):
+    """A TinyDB update adding value to a list field, which the document may not have yet."""
+    def transform(document):
+        document[field] = [*document.get(field, []), value]
+    return transform
+
+
+# Mission kinds whose robots walk through waypoints, and can find one blocked.
+_ROUTE_KINDS = (MissionKind.TRAJECTORY, MissionKind.PATROL)
+
+
 def _last_events(document):
     last = {}
     for event in document["events"]:
@@ -68,11 +79,17 @@ class MissionLogger:
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
-    def start(self, robot_ids, since=None, kind=MissionKind.EXPLORATION):
-        """Open a mission, with the states those robots reported since `since` (time.monotonic()); return its id."""
+    def start(self, robot_ids, since=None, kind=MissionKind.EXPLORATION, checkpoints=None):
+        """Open a mission, with the states those robots reported since `since` (time.monotonic()); return its id.
+
+        A patrol keeps each robot's `checkpoints`, a list of {x, y} by robot id, and collects its snapshots.
+        """
+        document = {"started_at": _now(), "kind": kind, "robots": sorted(robot_ids), "events": [], "telemetry": []}
+        if checkpoints is not None:
+            document["checkpoints"] = checkpoints
+            document["snapshots"] = []
         with self._lock:
-            mission_id = self._missions.insert(
-                {"started_at": _now(), "kind": kind, "robots": sorted(robot_ids), "events": [], "telemetry": []})
+            mission_id = self._missions.insert(document)
             for open_mission in self._open_missions.values():
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
@@ -172,7 +189,7 @@ class MissionLogger:
             if mission_id is None:
                 return False
             document = self._missions.get(doc_id=mission_id)
-            if document.get("kind") != MissionKind.TRAJECTORY or any(
+            if document.get("kind") not in _ROUTE_KINDS or any(
                     event["event"] == TRAJECTORY_BLOCKED_EVENT and event["robot"] == robot_id
                     for event in document["events"]):
                 return False
@@ -182,8 +199,45 @@ class MissionLogger:
 
     def _latest_trajectory(self, robot_id):
         missions = [document.doc_id for document in self._missions.all()
-                    if document.get("kind") == MissionKind.TRAJECTORY and robot_id in _robots(document)]
+                    if document.get("kind") in _ROUTE_KINDS and robot_id in _robots(document)]
         return max(missions, default=None)
+
+    def add_snapshot(self, robot_id, checkpoint, checkpoint_count, lap, position, has_image):
+        """Record a photo a robot took at a checkpoint of the patrol it is in (R.F.29).
+
+        Return the mission's id and the snapshot as stored, with its id in the mission; None when the robot is
+        in no patrol, as when the photo arrives after the patrol was stopped.
+        """
+        with self._lock:
+            mission_id = self._mission_of(robot_id)
+            if mission_id is None:
+                return None
+            document = self._missions.get(doc_id=mission_id)
+            if document.get("kind") != MissionKind.PATROL:
+                return None
+            snapshot = {"id": len(document.get("snapshots", [])) + 1, "robot": robot_id,
+                        "checkpoint": checkpoint, "checkpointCount": checkpoint_count, "lap": lap,
+                        "at": _now(), "position": position, "hasImage": has_image}
+            self._missions.update(_append("snapshots", snapshot), doc_ids=[mission_id])
+            return mission_id, snapshot
+
+    def snapshots(self, mission_id):
+        """Return a mission's snapshots in the order they were taken, or None if there is no such mission."""
+        with self._lock:
+            document = self._missions.get(doc_id=mission_id)
+        return None if document is None else document.get("snapshots", [])
+
+    def latest_patrol(self):
+        """Return the running patrol, or the last one, with its checkpoints and snapshots; None if there was none."""
+        with self._lock:
+            patrols = [document for document in self._missions.all() if document.get("kind") == MissionKind.PATROL]
+            if not patrols:
+                return None
+            document = max(patrols, key=lambda patrol: patrol.doc_id)
+            running = document.doc_id in self._open_missions
+        return {"id": document.doc_id, "startedAt": document["started_at"], "running": running,
+                "robots": _robots(document), "checkpoints": document.get("checkpoints", {}),
+                "snapshots": document.get("snapshots", [])}
 
     def _status(self, document):
         last = _last_events(document)
@@ -237,6 +291,7 @@ class MissionLogger:
         if document is None:
             return None
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
+                "kind": document.get("kind", MissionKind.EXPLORATION),
                 "distances": document.get("distances", {}), "duration": document.get("duration"),
                 "robots": _robots(document), "status": status}
 

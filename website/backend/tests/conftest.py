@@ -13,6 +13,7 @@ from main import app as flask_app
 import extensions
 from constants.mission import MISSIONS_TABLE
 from constants.safety_alert import ALERTS_TABLE
+from patrol_snapshots import SnapshotStore
 
 
 @pytest.fixture(autouse=True)
@@ -29,6 +30,16 @@ def empty_mission_store(monkeypatch):
 def empty_alert_store(monkeypatch):
     """The same for the alerts: none of the tests writes to data/alerts.json."""
     monkeypatch.setattr(extensions.alert_logger, "_alerts", TinyDB(storage=MemoryStorage).table(ALERTS_TABLE))
+
+
+@pytest.fixture(autouse=True)
+def empty_snapshot_store(monkeypatch, tmp_path):
+    """Patrol photos go to a folder of the test's own, never to data/snapshots."""
+    store = SnapshotStore(str(tmp_path / "snapshots"))
+    monkeypatch.setattr(extensions, "snapshot_store", store)
+    monkeypatch.setattr("api_routes.snapshot_store", store)
+    monkeypatch.setattr("socket_events.snapshot_store", store)
+    return store
 
 
 @pytest.fixture

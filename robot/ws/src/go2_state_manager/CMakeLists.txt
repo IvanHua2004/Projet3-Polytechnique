@@ -35,6 +35,7 @@ set(STATE_MANAGER_SOURCES
   src/identify.cpp
   src/mission.cpp
   src/odometry.cpp
+  src/patrol.cpp
   src/return_home.cpp
   src/state_manager.cpp
   src/trajectory.cpp
@@ -90,6 +91,7 @@ if(BUILD_TESTING)
     test/test_identify.cpp
     test/test_mission.cpp
     test/test_odometry.cpp
+    test/test_patrol.cpp
     test/test_return_home.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp

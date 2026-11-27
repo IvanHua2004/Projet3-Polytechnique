@@ -14,6 +14,7 @@ import {
   MISSION_STATUS_LABEL,
   MISSION_TIME_FORMAT,
 } from '@app/constants/const/mission.const';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
@@ -58,6 +59,15 @@ export class MissionHistoryPage {
   protected readonly openedMap = rxResource({
     params: () => this.openedId(),
     stream: ({ params }) => this.missionHistory.map(params),
+  });
+
+  // Only a patrol has photos: asked for once its log says it is one.
+  protected readonly openedSnapshots = rxResource({
+    params: () => {
+      const log = this.openedLog;
+      return log.hasValue() && log.value().kind === MissionKind.Patrol ? log.value().id : undefined;
+    },
+    stream: ({ params }) => this.missionHistory.snapshots(params),
   });
 
   constructor() {

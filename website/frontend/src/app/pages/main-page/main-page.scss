@@ -68,7 +68,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-template-columns: repeat(3, minmax(min(100%, 16rem), 1fr));
   align-items: stretch;
   gap: clamp(1rem, 3vw, 2rem);
   width: 100%;

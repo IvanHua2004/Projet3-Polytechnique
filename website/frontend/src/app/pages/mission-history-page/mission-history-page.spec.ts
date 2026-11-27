@@ -472,6 +472,49 @@ describe('MissionHistoryPage', () => {
     expect(text('.message-error')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
 
+  it('should show the photos of a patrol under its log', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    const { startedAt, duration, robots, status } = MISSIONS[0];
+    http
+      .expectOne(`${MISSIONS_URL}/2/logs`)
+      .flush({ id: 2, startedAt, kind: MissionKind.Patrol, events: [], distances: {}, duration, robots, status });
+    flushMap(2, null);
+    // Not stable yet: the photos are asked for once the log, delivered on a later task, says the mission is a patrol.
+    await new Promise((resolve) => setTimeout(resolve));
+    TestBed.tick();
+    http.expectOne(`${MISSIONS_URL}/2/snapshots`).flush({
+      snapshots: [
+        {
+          id: 1,
+          missionId: 2,
+          robot: FIRST_ROBOT,
+          checkpoint: 1,
+          checkpointCount: 3,
+          lap: 2,
+          at: EVENT_AT,
+          position: { x: 1, y: 2 },
+          hasImage: true,
+          image: '/api/missions/2/snapshots/1/image',
+        },
+      ],
+    });
+    await fixture.whenStable();
+
+    expect(page().querySelector('.snapshot-image')?.getAttribute('src')).toBe('/api/missions/2/snapshots/1/image');
+    expect(text('.snapshot-checkpoint')).toBe('Point 2/3');
+  });
+
+  it('should not ask for photos when the mission is not a patrol', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('app-patrol-gallery')).toBeNull();
+  });
+
   it('should say so when the events of a mission cannot be fetched', async () => {
     await answerList();
 

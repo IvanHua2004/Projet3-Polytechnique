@@ -5,6 +5,7 @@ find_package(ament_cmake REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExplorationGoal.msg"
@@ -12,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SafetyAlert.msg"
   "msg/ExplorationStatus.msg"
   "msg/TrajectoryStatus.msg"
+  "msg/PatrolSnapshot.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"
@@ -21,7 +23,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SpawnObstacle.srv"
   "srv/RemoveObstacle.srv"
   "srv/FollowTrajectory.srv"
-  DEPENDENCIES builtin_interfaces geometry_msgs
+  "srv/StartPatrol.srv"
+  DEPENDENCIES builtin_interfaces geometry_msgs sensor_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

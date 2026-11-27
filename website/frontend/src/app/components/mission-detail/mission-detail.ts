@@ -1,5 +1,6 @@
 import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
 import { Component, Resource, computed, input } from '@angular/core';
+import { PatrolGallery } from '@app/components/patrol-gallery/patrol-gallery';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
   BACKEND_UNREACHABLE_MESSAGE,
@@ -13,22 +14,32 @@ import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/con
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
+import { PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { RobotTimeline } from '@app/constants/interfaces/robot-timeline.interface';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionEventName } from '@app/constants/types/mission-event-name.type';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { formatDuration } from '@app/utils/duration';
 
 @Component({
   selector: 'app-mission-detail',
-  imports: [DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, PatrolGallery, UpperCasePipe],
   templateUrl: './mission-detail.html',
   styleUrl: './mission-detail.scss',
 })
 export class MissionDetail {
   readonly log = input.required<Resource<MissionLog | undefined>>();
   readonly map = input.required<Resource<MapUpdate | null | undefined>>();
+  readonly snapshots = input<Resource<PatrolSnapshot[] | undefined>>();
+
+  protected readonly patrolKind = MissionKind.Patrol;
+
+  protected readonly patrolSnapshots = computed(() => {
+    const snapshots = this.snapshots();
+    return snapshots?.hasValue() ? snapshots.value() : undefined;
+  });
 
   protected readonly entry = computed(() => {
     const log = this.log();

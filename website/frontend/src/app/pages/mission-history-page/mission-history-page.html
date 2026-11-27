@@ -89,7 +89,7 @@
             </button>
 
             @if (openedId() === mission.id) {
-              <app-mission-detail [log]="openedLog" [map]="openedMap" />
+              <app-mission-detail [log]="openedLog" [map]="openedMap" [snapshots]="openedSnapshots" />
             }
           </li>
         } @empty {

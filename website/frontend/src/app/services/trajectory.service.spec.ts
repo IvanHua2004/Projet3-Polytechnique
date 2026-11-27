@@ -23,6 +23,8 @@ function update(status: TrajectoryStatus, waypointIndex = 0): TrajectoryUpdate {
       { x: 3, y: 4 },
     ],
     message: '',
+    patrol: false,
+    lap: 0,
   };
 }
 

@@ -16,12 +16,14 @@
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
+#include "go2_msgs/msg/patrol_snapshot.hpp"
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
 #include "go2_msgs/msg/trajectory_status.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/start_patrol.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
@@ -34,6 +36,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -48,6 +51,7 @@ using NavigateToPose = nav2_msgs::action::NavigateToPose;
 using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
 using RobotState = go2_msgs::msg::RobotState;
 using TrajectoryStatus = go2_msgs::msg::TrajectoryStatus;
+using PatrolSnapshot = go2_msgs::msg::PatrolSnapshot;
 
 class StateManager final : public rclcpp::Node
 {
@@ -101,9 +105,11 @@ STATE_MANAGER_INTERNALS:
 
   std::string trajectory_refusal(const std::vector<geometry_msgs::msg::Point> & waypoints) const;
   bool follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints);
+  void begin_route(const std::vector<geometry_msgs::msg::Point> & waypoints, bool patrol);
   void send_trajectory_goal();
   void trajectory_result(rclcpp_action::ResultCode code);
   void advance_trajectory();
+  void waypoint_unreachable(const std::string & message);
   void abandon_trajectory(uint8_t status, const std::string & message);
   void end_trajectory(uint8_t status, const std::string & message);
   void clear_trajectory();
@@ -111,6 +117,19 @@ STATE_MANAGER_INTERNALS:
   void follow_trajectory_callback(
     const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
     std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
+
+  std::string patrol_refusal(const std::vector<geometry_msgs::msg::Point> & checkpoints) const;
+  bool start_patrol(const std::vector<geometry_msgs::msg::Point> & checkpoints);
+  void arrive_at_checkpoint();
+  void camera_callback(const sensor_msgs::msg::Image::SharedPtr message);
+  void finish_dwell();
+  void publish_snapshot();
+  void next_checkpoint();
+  void stop_dwell();
+  std::string checkpoint_label() const;
+  void start_patrol_callback(
+    const std::shared_ptr<go2_msgs::srv::StartPatrol::Request> request,
+    std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response);
 
   bool self_identify();
   void play_identify();
@@ -186,6 +205,13 @@ STATE_MANAGER_INTERNALS:
   int trajectory_abort_count_{0};
   uint64_t trajectory_goal_sequence_{0};
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
+  bool patrol_{false};
+  uint32_t patrol_lap_{0};
+  // Checkpoints given up on in a row: once it is all of them, nothing is reachable.
+  std::size_t patrol_skipped_{0};
+  double patrol_dwell_{defaults::PATROL_DWELL_SECONDS};
+  // The last camera frame received during the pause at a checkpoint.
+  sensor_msgs::msg::Image::SharedPtr last_frame_;
   uint8_t previous_state_{RobotState::IDLE};
   std::optional<rclcpp::Time> tilted_since_;
   bool fall_reported_{false};
@@ -197,9 +223,13 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr body_pose_publisher_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
+  rclcpp::Publisher<PatrolSnapshot>::SharedPtr patrol_snapshot_publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
+  // Only while the robot pauses at a checkpoint: a raw frame ten times a
+  // second is too much to take in for nothing the rest of the time.
+  rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr camera_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
     exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
@@ -210,11 +240,13 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
+  rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr nav2_timer_;
   rclcpp::TimerBase::SharedPtr identify_timer_;
+  rclcpp::TimerBase::SharedPtr dwell_timer_;
 };
 
 }  // namespace go2_state_manager

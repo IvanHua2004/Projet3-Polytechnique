@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include "go2_state_manager/state_manager.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -67,6 +68,9 @@ void StateManager::declare_parameters()
   max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
   trajectory_abort_limit_ =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
+  patrol_dwell_ = std::max(
+    MIN_PATROL_DWELL_SECONDS,
+    declare_parameter<double>("patrol_dwell_seconds", defaults::PATROL_DWELL_SECONDS));
   // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
@@ -111,6 +115,11 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
   trajectory_status_publisher_ = create_publisher<TrajectoryStatus>(
     robot_prefix + topics::TRAJECTORY_STATUS, QUEUE_DEPTH);
+  start_patrol_service_ = create_service<go2_msgs::srv::StartPatrol>(
+    robot_prefix + services::START_PATROL,
+    std::bind(&StateManager::start_patrol_callback, this, _1, _2));
+  patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
+    robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(timing::STATE_PUBLISH_PERIOD, [this]() {publish_state(true);});

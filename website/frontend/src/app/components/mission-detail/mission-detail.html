@@ -73,6 +73,18 @@
     }
   </div>
 
+  @if (entry()?.kind === patrolKind) {
+    <div class="mission-snapshots">
+      @if (patrolSnapshots(); as snapshots) {
+        <app-patrol-gallery [snapshots]="snapshots" />
+      } @else if (snapshots()?.error()) {
+        <p class="message message-error">{{ unreachableMessage }}</p>
+      } @else {
+        <p class="message loading">Chargement des photos…</p>
+      }
+    </div>
+  }
+
   <figure class="mission-map">
     <figcaption class="panel-title">Carte finale</figcaption>
     @if (map().hasValue()) {

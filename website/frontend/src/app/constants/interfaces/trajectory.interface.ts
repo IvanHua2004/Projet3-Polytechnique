@@ -18,6 +18,9 @@ export interface TrajectoryUpdate {
   waypointCount: number;
   waypoints: Waypoint[];
   message: string;
+  // A patrol (R.F.29) loops over its waypoints until stopped; lap counts from 1, and is 0 otherwise.
+  patrol: boolean;
+  lap: number;
 }
 
 export interface TrajectoryResult {

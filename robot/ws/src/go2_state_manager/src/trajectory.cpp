@@ -43,18 +43,31 @@ bool StateManager::follow_trajectory(const std::vector<geometry_msgs::msg::Point
   if (!trajectory_refusal(waypoints).empty()) {
     return false;
   }
+  begin_route(waypoints, false);
+  return true;
+}
+
+// A manual trajectory and a patrol are the same walk from waypoint to
+// waypoint: a patrol pauses at each one and starts over after the last.
+void StateManager::begin_route(
+  const std::vector<geometry_msgs::msg::Point> & waypoints, bool patrol)
+{
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
+  patrol_ = patrol;
+  patrol_lap_ = patrol ? 1 : 0;
+  patrol_skipped_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
-  trajectory_message_ = "Driving to waypoint 1";
+  trajectory_message_ = "Driving to " + checkpoint_label();
+  const std::string count = std::to_string(trajectory_.size());
   transition_to(
     RobotState::NAVIGATING,
-    "Manual trajectory of " + std::to_string(trajectory_.size()) + " waypoint(s)");
+    patrol ? "Patrol of " + count + " checkpoint(s)" :
+    "Manual trajectory of " + count + " waypoint(s)");
   navigation_active_ = true;
   send_trajectory_goal();
   publish_trajectory_status();
-  return true;
 }
 
 void StateManager::send_trajectory_goal()
@@ -77,9 +90,7 @@ void StateManager::send_trajectory_goal()
         return;
       }
       if (!goal_handle) {
-        end_trajectory(
-          TrajectoryStatus::BLOCKED,
-          "Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
+        waypoint_unreachable("Nav2 rejected waypoint " + std::to_string(trajectory_index_ + 1));
         return;
       }
       trajectory_goal_handle_ = goal_handle;
@@ -102,7 +113,9 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   }
   const bool retry =
     code == rclcpp_action::ResultCode::ABORTED && trajectory_abort_count_ < trajectory_abort_limit_;
-  if (code == rclcpp_action::ResultCode::SUCCEEDED) {
+  if (code == rclcpp_action::ResultCode::SUCCEEDED && patrol_) {
+    arrive_at_checkpoint();
+  } else if (code == rclcpp_action::ResultCode::SUCCEEDED) {
     advance_trajectory();
   } else if (retry) {
     ++trajectory_abort_count_;
@@ -115,10 +128,23 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
       TrajectoryStatus::CANCELED,
       "Navigation to waypoint " + std::to_string(trajectory_index_ + 1) + " was cancelled");
   } else {
-    end_trajectory(
-      TrajectoryStatus::BLOCKED,
+    waypoint_unreachable(
       "Waypoint " + std::to_string(trajectory_index_ + 1) + " cannot be reached");
   }
+}
+
+void StateManager::waypoint_unreachable(const std::string & message)
+{
+  // A patrol runs until the operator stops it, so one checkpoint the robot
+  // cannot reach, behind an obstacle dropped since, must not end it. It ends
+  // only when the robot has given up on every checkpoint in a row.
+  if (patrol_ && ++patrol_skipped_ < trajectory_.size()) {
+    RCLCPP_WARN(get_logger(), "%s, skipping it", message.c_str());
+    next_checkpoint();
+    return;
+  }
+  end_trajectory(
+    TrajectoryStatus::BLOCKED, patrol_ ? "No checkpoint of the patrol can be reached" : message);
 }
 
 void StateManager::advance_trajectory()
@@ -130,13 +156,14 @@ void StateManager::advance_trajectory()
     end_trajectory(TrajectoryStatus::SUCCEEDED, "Trajectory completed");
     return;
   }
-  trajectory_message_ = "Driving to waypoint " + std::to_string(trajectory_index_ + 1);
+  trajectory_message_ = "Driving to " + checkpoint_label();
   send_trajectory_goal();
   publish_trajectory_status();
 }
 
 void StateManager::abandon_trajectory(uint8_t status, const std::string & message)
 {
+  stop_dwell();
   ++trajectory_goal_sequence_;
   if (trajectory_goal_handle_ && nav_client_) {
     nav_client_->async_cancel_goal(trajectory_goal_handle_);
@@ -163,6 +190,8 @@ void StateManager::clear_trajectory()
   trajectory_.clear();
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
+  patrol_ = false;
+  patrol_lap_ = 0;
   trajectory_status_ = TrajectoryStatus::IDLE;
   trajectory_message_.clear();
   stop_robot();
@@ -178,6 +207,8 @@ void StateManager::publish_trajectory_status()
   message.waypoint_count = static_cast<uint32_t>(trajectory_.size());
   message.waypoints = trajectory_;
   message.message = trajectory_message_;
+  message.patrol = patrol_;
+  message.lap = patrol_lap_;
   trajectory_status_publisher_->publish(message);
 }
 

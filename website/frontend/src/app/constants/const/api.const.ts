@@ -7,6 +7,7 @@ export enum SocketEvent {
   MissionsUpdate = 'missions_update',
   TrajectoryUpdate = 'trajectory_update',
   SafetyAlert = 'safety_alert',
+  PatrolSnapshot = 'patrol_snapshot',
 }
 
 export enum ApiEndpoint {
@@ -18,4 +19,8 @@ export enum ApiEndpoint {
   MissionReturnHome = '/mission/return-to-base',
   Obstacles = '/obstacles',
   Alerts = '/alerts',
+  Patrol = '/patrol',
+  PatrolStart = '/patrol/start',
+  PatrolStop = '/patrol/stop',
+  PatrolCheckpoints = '/patrol/checkpoints',
 }

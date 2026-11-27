@@ -101,7 +101,7 @@ def test_record_trajectory_reports_only_changes():
 
     assert first == {"id": "go2_1", "status": TrajectoryStatus.BLOCKED, "waypointIndex": 0, "waypointCount": 2,
                      "waypoints": [{"x": 1.0, "y": 2.0}, {"x": 3.0, "y": 4.0}],
-                     "message": "Waypoint 1 cannot be reached"}
+                     "message": "Waypoint 1 cannot be reached", "patrol": False, "lap": 0}
     assert robots.record_trajectory("go2_1", status_message(3)) is None
     assert robots.trajectories() == [first]
 
