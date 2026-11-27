@@ -20,3 +20,9 @@ MIN_STEP_M = 0.05
 class MissionKind(StrEnum):
     EXPLORATION = "EXPLORATION"
     TRAJECTORY = "TRAJECTORY"
+
+
+class MissionDeletion(StrEnum):
+    DELETED = "DELETED"
+    MISSING = "MISSING"
+    RUNNING = "RUNNING"

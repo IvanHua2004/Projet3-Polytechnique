@@ -39,7 +39,7 @@ void StateManager::report_fall(const Tilt & tilt)
   fall_reported_ = true;
   char reason[FALL_REASON_SIZE];
   std::snprintf(
-    reason, sizeof(reason), "Robot fell over (roll %.0f deg, pitch %.0f deg)",
+    reason, sizeof(reason), "Le robot est tombé (roulis %.0f°, tangage %.0f°)",
     tilt.roll * RAD_TO_DEG, tilt.pitch * RAD_TO_DEG);
   // Whatever was driving the robot (exploration, return home) must stop too,
   // or it keeps sending velocity commands to a robot lying on its side.

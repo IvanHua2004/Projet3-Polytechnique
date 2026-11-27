@@ -138,14 +138,47 @@ target_link_libraries(go2_nav_cliff_layer
   tf2_ros::tf2_ros
   ${sensor_msgs_TARGETS}
 )
+
+# The operator's safety zone as plane geometry (R.F.19). Free of ROS, so it is
+# unit tested; exported, as the state manager and the explorer use it too.
+add_library(go2_nav_geofence STATIC src/geofence.cpp)
+target_include_directories(go2_nav_geofence PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+set_target_properties(go2_nav_geofence PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Outside the safety zone made lethal in both costmaps, loaded by Nav2's costmaps.
+add_library(go2_nav_geofence_layer SHARED src/geofence_layer.cpp)
+target_include_directories(go2_nav_geofence_layer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_geofence_layer
+  go2_nav_geofence
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+)
 pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
 
 install(TARGETS cliff_guard ground_filter map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
-install(TARGETS go2_nav_escape go2_nav_cliff_layer
+install(TARGETS go2_nav_escape go2_nav_cliff_layer go2_nav_geofence_layer
   LIBRARY DESTINATION lib
 )
+install(TARGETS go2_nav_geofence
+  EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+)
+install(FILES include/go2_nav/geofence.hpp
+  DESTINATION include/${PROJECT_NAME}/go2_nav
+)
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
 install(DIRECTORY behavior_trees config launch maps
   DESTINATION share/${PROJECT_NAME}
@@ -174,6 +207,12 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_cliff_layer test/test_cliff_layer.cpp)
   target_link_libraries(test_cliff_layer go2_nav_cliff_layer)
+
+  ament_add_gtest(test_geofence test/test_geofence.cpp)
+  target_link_libraries(test_geofence go2_nav_geofence)
+
+  ament_add_gtest(test_geofence_layer test/test_geofence_layer.cpp)
+  target_link_libraries(test_geofence_layer go2_nav_geofence_layer)
 
   ament_add_gtest(test_ground_filter test/test_ground_filter.cpp)
   target_link_libraries(test_ground_filter go2_nav_ground_filter)
