@@ -1,3 +1,4 @@
+import { frenchDecimal } from '@app/utils/decimal';
 import { Component, computed, inject } from '@angular/core';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
@@ -22,6 +23,7 @@ export class TrajectoryPlanner {
   protected readonly missionInProgress = this.trajectoryData.missionInProgress;
   protected readonly maxWaypoints = this.trajectoryData.maxWaypoints;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
+  protected readonly decimal = frenchDecimal;
   protected readonly trajectoryStatus = TrajectoryStatus;
 
   protected readonly plannedRobot = computed(() =>

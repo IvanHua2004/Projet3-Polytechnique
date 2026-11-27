@@ -8,6 +8,7 @@ find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(go2_nav REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -15,6 +16,8 @@ find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
 
 set(STATE_MANAGER_DEPENDENCIES
   action_msgs
@@ -27,11 +30,14 @@ set(STATE_MANAGER_DEPENDENCIES
   rclcpp_components
   sensor_msgs
   std_srvs
+  tf2
+  tf2_ros
 )
 
 set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
+  src/geofence.cpp
   src/identify.cpp
   src/mission.cpp
   src/odometry.cpp
@@ -51,7 +57,7 @@ ament_target_dependencies(state_manager_math geometry_msgs)
 
 add_library(state_manager_component SHARED ${STATE_MANAGER_SOURCES})
 target_include_directories(state_manager_component PUBLIC include)
-target_link_libraries(state_manager_component state_manager_math)
+target_link_libraries(state_manager_component state_manager_math go2_nav::go2_nav_geofence)
 ament_target_dependencies(state_manager_component ${STATE_MANAGER_DEPENDENCIES})
 rclcpp_components_register_node(state_manager_component
   PLUGIN "go2_state_manager::StateManager"
@@ -81,12 +87,13 @@ if(BUILD_TESTING)
   add_library(state_manager_testable STATIC ${STATE_MANAGER_SOURCES})
   target_include_directories(state_manager_testable PUBLIC include)
   target_compile_definitions(state_manager_testable PUBLIC STATE_MANAGER_INTERNALS=public)
-  target_link_libraries(state_manager_testable state_manager_math)
+  target_link_libraries(state_manager_testable state_manager_math go2_nav::go2_nav_geofence)
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
   ament_add_gtest(test_state_manager
     test/test_battery.cpp
     test/test_fall.cpp
+    test/test_geofence.cpp
     test/test_identify.cpp
     test/test_mission.cpp
     test/test_odometry.cpp

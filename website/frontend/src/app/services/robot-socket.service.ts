@@ -7,8 +7,10 @@ import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
+import { GeofenceUpdate } from '@app/constants/interfaces/geofence.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
 import { TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
+import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { ObstacleService } from '@app/services/obstacle.service';
@@ -25,6 +27,7 @@ export class RobotSocketService {
   private readonly missionHistory = inject(MissionHistoryService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly safetyAlerts = inject(SafetyAlertService);
+  private readonly geofence = inject(GeofenceService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -57,5 +60,6 @@ export class RobotSocketService {
       this.trajectoryData.update(trajectory),
     );
     this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
+    this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) => this.geofence.set(update.zone));
   }
 }
