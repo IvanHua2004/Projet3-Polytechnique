@@ -1,4 +1,4 @@
-export type SemanticCategory = 'hazard' | 'pillar' | 'medkit' | 'crate';
+export type SemanticCategory = 'hazard' | 'pillar' | 'crate';
 
 export interface SemanticCategoryMeta {
   category: SemanticCategory;
@@ -8,10 +8,9 @@ export interface SemanticCategoryMeta {
 }
 
 export const SEMANTIC_CATEGORIES: readonly SemanticCategoryMeta[] = [
-  { category: 'hazard', label: 'Zone de danger', badge: '!', color: '#ef4444' },
-  { category: 'pillar', label: 'Pilier / Balise', badge: 'P', color: '#f59e0b' },
-  { category: 'medkit', label: 'Trousse médicale', badge: '+', color: '#22c55e' },
-  { category: 'crate', label: 'Caisse', badge: 'C', color: '#3b82f6' },
+  { category: 'hazard', label: 'Extincteur', badge: 'E', color: '#ef4444' },
+  { category: 'pillar', label: 'Cône de signalisation', badge: '▲', color: '#f97316' },
+  { category: 'crate', label: 'Caisse en carton', badge: 'C', color: '#a16207' },
 ];
 
 export const SEMANTIC_CATEGORY_MAP = new Map<string, SemanticCategoryMeta>(
@@ -24,3 +23,7 @@ export const DEFAULT_SEMANTIC_META: SemanticCategoryMeta = {
   badge: '?',
   color: '#a855f7',
 };
+
+export const SEMANTIC_POSITION_FORMAT = '1.2-2';
+export const SEMANTIC_TOOLTIP_FLIP_PERCENT = 22;
+export const SEMANTIC_TOOLTIP_EDGE_PERCENT = 18;

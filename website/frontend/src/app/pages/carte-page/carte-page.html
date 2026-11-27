@@ -82,28 +82,12 @@
             }
 
             @for (marker of semanticMarkers(); track marker.object.id) {
-              <div
-                class="marker semantic-marker"
-                [class.selected]="selectedObjectId() === marker.object.id"
-                (click)="selectObject(marker.object.id); $event.stopPropagation()"
-                [style.left.%]="marker.point.left"
-                [style.top.%]="marker.point.top"
-                [style.--semantic-color]="marker.meta.color"
-                [title]="
-                  marker.meta.label +
-                  ' (' +
-                  marker.object.x.toFixed(2) +
-                  ' m, ' +
-                  marker.object.y.toFixed(2) +
-                  ' m) — ' +
-                  marker.object.detectedBy
-                "
-              >
-                <span class="semantic-badge">{{ marker.meta.badge }}</span>
-                @if (selectedObjectId() === marker.object.id) {
-                  <span class="semantic-label">{{ marker.meta.label }}</span>
-                }
-              </div>
+              <app-semantic-marker
+                [object]="marker.object"
+                [meta]="marker.meta"
+                [left]="marker.point.left"
+                [top]="marker.point.top"
+              />
             }
 
             <svg
@@ -230,35 +214,13 @@
           </div>
         </section>
         <section class="legend-section" aria-label="Carte sémantique">
-          <span class="legend-title">Objets ({{ semanticObjects().length }})</span>
+          <span class="legend-title">Objets</span>
           <div class="legend-items">
             @for (entry of semanticCategories; track entry.category) {
-              <button
-                type="button"
-                class="legend-item semantic-filter"
-                [class.off]="hiddenCategories().has(entry.category)"
-                [attr.aria-pressed]="!hiddenCategories().has(entry.category)"
-                (click)="toggleCategory(entry.category)"
-              >
+              <div class="legend-item">
                 <span class="semantic-legend-badge" [style.background]="entry.color">{{ entry.badge }}</span>
                 <span>{{ entry.label }}</span>
-              </button>
-            }
-            @for (item of semanticCatalog(); track item.object.id) {
-              <button
-                type="button"
-                class="legend-item semantic-list-item"
-                [class.selected]="selectedObjectId() === item.object.id"
-                [attr.aria-pressed]="selectedObjectId() === item.object.id"
-                (click)="selectObject(item.object.id)"
-              >
-                <span class="semantic-legend-badge" [style.background]="item.meta.color">{{ item.meta.badge }}</span>
-                <span class="semantic-item-coords">
-                  ({{ item.object.x.toFixed(2) }}, {{ item.object.y.toFixed(2) }}) m · {{ item.object.detectedBy }}
-                </span>
-              </button>
-            } @empty {
-              <span class="semantic-empty">Aucun objet détecté pour l'instant.</span>
+              </div>
             }
           </div>
         </section>

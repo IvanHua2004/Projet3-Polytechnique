@@ -5,28 +5,30 @@
 
 #include <opencv2/imgproc.hpp>
 
+#include "go2_semantic_mapping/shape_analysis.hpp"
+
 namespace go2_semantic_mapping
 {
 
 namespace
 {
 
-cv::Mat hue_mask(const cv::Mat & hsv, const HueRange & hue, int min_saturation)
+cv::Mat hue_mask(const cv::Mat & hsv, const HueRange & hue, const CategoryDefinition & definition)
 {
   cv::Mat mask;
   cv::inRange(
     hsv,
-    cv::Scalar(hue.low, min_saturation, MIN_VALUE),
-    cv::Scalar(hue.high, MAX_CHANNEL, MAX_CHANNEL),
+    cv::Scalar(hue.low, definition.min_saturation, MIN_VALUE),
+    cv::Scalar(hue.high, definition.max_saturation, MAX_CHANNEL),
     mask);
   return mask;
 }
 
 cv::Mat category_mask(const cv::Mat & hsv, const CategoryDefinition & definition)
 {
-  cv::Mat mask = hue_mask(hsv, definition.primary_hue, definition.min_saturation);
+  cv::Mat mask = hue_mask(hsv, definition.primary_hue, definition);
   if (definition.secondary_hue.low >= 0) {
-    mask |= hue_mask(hsv, definition.secondary_hue, definition.min_saturation);
+    mask |= hue_mask(hsv, definition.secondary_hue, definition);
   }
   return mask;
 }
@@ -63,16 +65,46 @@ std::vector<Blob> segment(const cv::Mat & bgr, const SegmenterConfig & config)
     cv::Mat stats;
     cv::Mat centroids;
     const int count = cv::connectedComponentsWithStats(mask, labels, stats, centroids);
+
+    std::vector<int> piece_labels;
+    std::vector<cv::Rect> piece_boxes;
     for (int label = 1; label < count; ++label) {
-      const int area = stats.at<int>(label, cv::CC_STAT_AREA);
-      if (area < config.min_blob_area) {
+      if (stats.at<int>(label, cv::CC_STAT_AREA) < MIN_PIECE_AREA) {
         continue;
       }
+      piece_labels.push_back(label);
+      piece_boxes.emplace_back(
+        stats.at<int>(label, cv::CC_STAT_LEFT), stats.at<int>(label, cv::CC_STAT_TOP),
+        stats.at<int>(label, cv::CC_STAT_WIDTH), stats.at<int>(label, cv::CC_STAT_HEIGHT));
+    }
+
+    for (const auto & group : group_pieces(piece_boxes)) {
+      cv::Rect box = piece_boxes[group.front()];
+      int area = 0;
+      for (const int piece : group) {
+        box |= piece_boxes[piece];
+        area += stats.at<int>(piece_labels[piece], cv::CC_STAT_AREA);
+      }
+      if (area < config.min_blob_area || box.height < MIN_GROUP_HEIGHT ||
+        touches_border(box, mask.size()))
+      {
+        continue;
+      }
+
+      cv::Mat group_mask = cv::Mat::zeros(box.size(), CV_8UC1);
+      const cv::Mat group_labels = labels(box);
+      for (const int piece : group) {
+        group_mask.setTo(MAX_CHANNEL, group_labels == piece_labels[piece]);
+      }
+      if (!matches_shape(measure_shape(group_mask), definition.shape)) {
+        continue;
+      }
+
       blobs.push_back(
         {
           definition.category,
-          centroids.at<double>(label, 0) * scale,
-          stats.at<int>(label, cv::CC_STAT_WIDTH) * scale,
+          (box.x + box.width / 2.0) * scale,
+          box.width * scale,
           area,
           std::min(1.0, area / full_confidence_area),
         });

@@ -3,6 +3,7 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { ObstaclePalette } from '@app/components/obstacle-palette/obstacle-palette';
 import { TrajectoryPlanner } from '@app/components/trajectory-planner/trajectory-planner';
 import { PageShell } from '@app/components/page-shell/page-shell';
+import { SemanticMarker } from '@app/components/semantic-marker/semantic-marker';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
 import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
 import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
@@ -32,7 +33,7 @@ import {
 
 @Component({
   selector: 'app-carte-page',
-  imports: [DashboardHeader, ObstaclePalette, PageShell, TrajectoryPlanner],
+  imports: [DashboardHeader, ObstaclePalette, PageShell, SemanticMarker, TrajectoryPlanner],
   templateUrl: './carte-page.html',
   styleUrl: './carte-page.scss',
 })
@@ -58,11 +59,6 @@ export class CartePage {
   protected readonly placedObstacles = this.obstacleData.all;
   protected readonly semanticObjects = this.semanticObjectData.all;
   protected readonly semanticCategories = SEMANTIC_CATEGORIES;
-  protected readonly hiddenCategories = signal<ReadonlySet<string>>(new Set());
-  protected readonly selectedObjectId = signal<string | null>(null);
-  protected readonly visibleSemanticObjects = computed(() =>
-    this.semanticObjects().filter((object) => !this.hiddenCategories().has(object.category)),
-  );
   protected readonly planning = this.trajectoryData.planning;
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
 
@@ -138,7 +134,7 @@ export class CartePage {
     if (!map) {
       return [];
     }
-    return this.visibleSemanticObjects()
+    return this.semanticObjects()
       .map((object) => ({
         object,
         meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
@@ -146,29 +142,6 @@ export class CartePage {
       }))
       .filter((marker) => isInsideMap(marker.point));
   });
-
-  protected readonly semanticCatalog = computed(() =>
-    this.visibleSemanticObjects().map((object) => ({
-      object,
-      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
-    })),
-  );
-
-  protected toggleCategory(category: string): void {
-    this.hiddenCategories.update((hidden) => {
-      const next = new Set(hidden);
-      if (next.has(category)) {
-        next.delete(category);
-      } else {
-        next.add(category);
-      }
-      return next;
-    });
-  }
-
-  protected selectObject(id: string): void {
-    this.selectedObjectId.update((current) => (current === id ? null : id));
-  }
 
   protected readonly obstacleMarkers = computed(() => {
     const map = this.map();

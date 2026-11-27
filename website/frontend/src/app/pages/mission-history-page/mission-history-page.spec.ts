@@ -444,7 +444,7 @@ describe('MissionHistoryPage', () => {
     await fixture.whenStable();
 
     expect(page().querySelectorAll('.semantic-list li').length).toBe(1);
-    expect(text('.semantic-name')).toBe('Zone de danger');
+    expect(text('.semantic-name')).toBe('Extincteur');
     expect(text('.semantic-robots')).toBe('go2_1');
   });
 

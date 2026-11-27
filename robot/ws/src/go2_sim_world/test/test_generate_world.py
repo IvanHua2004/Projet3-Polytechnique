@@ -255,3 +255,28 @@ def test_evaluate_rejects_a_sealed_pocket():
     assert not ok
     assert fraction < 1.0
     assert "walled off" in reason
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_world_holds_each_object_of_interest(seed):
+    """The semantic map needs one of each real Gazebo object to find."""
+    sdf, _, _ = gw.generate(seed)
+    includes = ElementTree.fromstring(sdf).find("world").findall("include")
+    models = sorted(include.findtext("uri") for include in includes)
+    assert models == sorted(f"model://{model}" for model, _ in gw.ARTIFACTS)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_objects_of_interest_are_static(seed):
+    """A trotting robot must not push the objects it is meant to map."""
+    sdf, _, _ = gw.generate(seed)
+    for include in ElementTree.fromstring(sdf).find("world").findall("include"):
+        assert include.findtext("static") == "true", include.findtext("name")
+
+
+def test_obstacles_are_grey_so_they_are_not_objects_of_interest():
+    """A saturated obstacle would be reported as an object of interest."""
+    for colour in gw.OBSTACLE_COLOURS:
+        red, green, blue = (float(value) for value in colour.split())
+        saturation = (max(red, green, blue) - min(red, green, blue)) / max(red, green, blue)
+        assert saturation < 0.2, colour

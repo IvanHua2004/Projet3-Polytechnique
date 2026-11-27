@@ -18,11 +18,20 @@ namespace
 constexpr int WIDTH = 640;
 constexpr int HEIGHT = 480;
 const cv::Scalar WALL_GREY(158, 148, 140);
-const cv::Scalar HAZARD_RED(30, 30, 230);
-const cv::Scalar HAZARD_MAGENTA_RED(60, 20, 230);
-const cv::Scalar PILLAR_ORANGE(38, 140, 230);
-const cv::Scalar MEDKIT_GREEN(76, 190, 38);
-const cv::Scalar CRATE_BLUE(217, 102, 38);
+const cv::Scalar CONE_STRIPE_WHITE(235, 235, 235);
+
+cv::Scalar hsv_colour(int hue, int saturation, int value)
+{
+  cv::Mat pixel(1, 1, CV_8UC3, cv::Scalar(hue, saturation, value));
+  cv::cvtColor(pixel, pixel, cv::COLOR_HSV2BGR);
+  const auto bgr = pixel.at<cv::Vec3b>(0, 0);
+  return cv::Scalar(bgr[0], bgr[1], bgr[2]);
+}
+
+const cv::Scalar EXTINGUISHER_RED = hsv_colour(1, 234, 40);
+const cv::Scalar EXTINGUISHER_MAGENTA_RED = hsv_colour(172, 230, 60);
+const cv::Scalar CONE_ORANGE = hsv_colour(6, 245, 90);
+const cv::Scalar CARDBOARD_BROWN = hsv_colour(19, 157, 64);
 
 cv::Mat wall_image()
 {
@@ -32,6 +41,19 @@ cv::Mat wall_image()
 void paint(cv::Mat & image, const cv::Rect & area, const cv::Scalar & colour)
 {
   cv::rectangle(image, area, colour, cv::FILLED);
+}
+
+void paint_cone(cv::Mat & image, int center_x, int top, int width, int height, bool striped)
+{
+  const std::vector<cv::Point> corners{
+    {center_x, top}, {center_x + width / 2, top + height}, {center_x - width / 2, top + height}};
+  cv::fillConvexPoly(image, corners, CONE_ORANGE);
+  if (striped) {
+    paint(image, cv::Rect(center_x - width / 2, top + height / 4, width, height / 8),
+        CONE_STRIPE_WHITE);
+    paint(image, cv::Rect(center_x - width / 2, top + height / 2, width, height / 8),
+        CONE_STRIPE_WHITE);
+  }
 }
 
 std::set<Category> categories_of(const std::vector<Blob> & blobs)
@@ -50,26 +72,37 @@ TEST(ColorSegmenter, IgnoresGreyWallsAndFloor)
   EXPECT_TRUE(segment(wall_image()).empty());
 }
 
-TEST(ColorSegmenter, RecognisesEachCategory)
+TEST(ColorSegmenter, RecognisesEachObjectByColourAndShape)
 {
   cv::Mat image = wall_image();
-  paint(image, cv::Rect(20, 100, 100, 150), HAZARD_RED);
-  paint(image, cv::Rect(160, 100, 100, 150), PILLAR_ORANGE);
-  paint(image, cv::Rect(300, 100, 100, 150), MEDKIT_GREEN);
-  paint(image, cv::Rect(440, 100, 100, 150), CRATE_BLUE);
+  paint(image, cv::Rect(60, 200, 40, 110), EXTINGUISHER_RED);
+  paint_cone(image, 280, 80, 110, 240, false);
+  paint(image, cv::Rect(420, 240, 180, 70), CARDBOARD_BROWN);
 
   const auto blobs = segment(image);
 
-  EXPECT_EQ(blobs.size(), 4U);
+  EXPECT_EQ(blobs.size(), 3U);
   EXPECT_EQ(
     categories_of(blobs),
-    (std::set<Category>{Category::Hazard, Category::Pillar, Category::Medkit, Category::Crate}));
+    (std::set<Category>{Category::Hazard, Category::Pillar, Category::Crate}));
+}
+
+TEST(ColorSegmenter, JoinsAStripedConeIntoOneObject)
+{
+  cv::Mat image = wall_image();
+  paint_cone(image, 320, 60, 120, 300, true);
+
+  const auto blobs = segment(image);
+
+  ASSERT_EQ(blobs.size(), 1U);
+  EXPECT_EQ(blobs.front().category, Category::Pillar);
+  EXPECT_NEAR(blobs.front().center_x, 320.0, 4.0);
 }
 
 TEST(ColorSegmenter, RecognisesRedOnBothSidesOfTheHueWheel)
 {
   cv::Mat image = wall_image();
-  paint(image, cv::Rect(300, 100, 100, 150), HAZARD_MAGENTA_RED);
+  paint(image, cv::Rect(300, 150, 40, 120), EXTINGUISHER_MAGENTA_RED);
 
   const auto blobs = segment(image);
 
@@ -77,10 +110,29 @@ TEST(ColorSegmenter, RecognisesRedOnBothSidesOfTheHueWheel)
   EXPECT_EQ(blobs.front().category, Category::Hazard);
 }
 
+TEST(ColorSegmenter, RejectsTheRightColourWithTheWrongShape)
+{
+  cv::Mat image = wall_image();
+  paint(image, cv::Rect(40, 200, 160, 60), EXTINGUISHER_RED);
+  paint(image, cv::Rect(240, 150, 100, 100), CONE_ORANGE);
+  const std::vector<cv::Point> brown_triangle{{500, 150}, {560, 300}, {440, 300}};
+  cv::fillConvexPoly(image, brown_triangle, CARDBOARD_BROWN);
+
+  EXPECT_TRUE(segment(image).empty());
+}
+
+TEST(ColorSegmenter, IgnoresObjectsCutByTheImageBorder)
+{
+  cv::Mat image = wall_image();
+  paint(image, cv::Rect(500, 240, 140, 70), CARDBOARD_BROWN);
+
+  EXPECT_TRUE(segment(image).empty());
+}
+
 TEST(ColorSegmenter, DropsSpecksSmallerThanTheMinimumArea)
 {
   cv::Mat image = wall_image();
-  paint(image, cv::Rect(100, 100, 4, 4), MEDKIT_GREEN);
+  paint(image, cv::Rect(100, 100, 4, 4), CONE_ORANGE);
 
   EXPECT_TRUE(segment(image).empty());
 }
@@ -88,13 +140,13 @@ TEST(ColorSegmenter, DropsSpecksSmallerThanTheMinimumArea)
 TEST(ColorSegmenter, ReportsPositionsInTheOriginalImageScale)
 {
   cv::Mat image = wall_image();
-  paint(image, cv::Rect(400, 100, 80, 150), CRATE_BLUE);
+  paint(image, cv::Rect(360, 240, 160, 60), CARDBOARD_BROWN);
 
   const auto blobs = segment(image);
 
   ASSERT_EQ(blobs.size(), 1U);
-  EXPECT_NEAR(blobs.front().center_x, 440.0, 2.0);
-  EXPECT_NEAR(blobs.front().width, 80.0, 4.0);
+  EXPECT_NEAR(blobs.front().center_x, 440.0, 4.0);
+  EXPECT_NEAR(blobs.front().width, 160.0, 6.0);
   EXPECT_GT(blobs.front().confidence, 0.0);
   EXPECT_LE(blobs.front().confidence, 1.0);
 }
@@ -102,8 +154,8 @@ TEST(ColorSegmenter, ReportsPositionsInTheOriginalImageScale)
 TEST(ColorSegmenter, SeparatesTwoObjectsOfTheSameCategory)
 {
   cv::Mat image = wall_image();
-  paint(image, cv::Rect(40, 100, 80, 150), PILLAR_ORANGE);
-  paint(image, cv::Rect(500, 100, 80, 150), PILLAR_ORANGE);
+  paint(image, cv::Rect(60, 200, 40, 110), EXTINGUISHER_RED);
+  paint(image, cv::Rect(520, 200, 40, 110), EXTINGUISHER_RED);
 
   const auto blobs = segment(image);
 
@@ -111,7 +163,7 @@ TEST(ColorSegmenter, SeparatesTwoObjectsOfTheSameCategory)
   EXPECT_TRUE(
     std::all_of(
       blobs.begin(), blobs.end(),
-      [](const Blob & blob) {return blob.category == Category::Pillar;}));
+      [](const Blob & blob) {return blob.category == Category::Hazard;}));
 }
 
 TEST(ColorSegmenter, RejectsImagesThatAreNotBgr)

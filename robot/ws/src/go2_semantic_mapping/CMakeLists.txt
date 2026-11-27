@@ -20,6 +20,7 @@ add_library(semantic_mapping_core STATIC
   src/color_segmenter.cpp
   src/localization.cpp
   src/object_tracker.cpp
+  src/shape_analysis.cpp
 )
 set_target_properties(semantic_mapping_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(semantic_mapping_core PUBLIC
@@ -66,8 +67,13 @@ if(BUILD_TESTING)
     test/test_color_segmenter.cpp
     test/test_localization.cpp
     test/test_object_tracker.cpp
+    test/test_gazebo_images.cpp
+    test/test_shape_analysis.cpp
   )
-  target_link_libraries(test_semantic_mapping semantic_mapping_core)
+  find_package(OpenCV REQUIRED COMPONENTS imgcodecs)
+  target_link_libraries(test_semantic_mapping semantic_mapping_core ${OpenCV_LIBS})
+  target_compile_definitions(test_semantic_mapping PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
 endif()
 
 ament_package()

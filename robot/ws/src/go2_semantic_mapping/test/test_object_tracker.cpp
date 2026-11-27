@@ -26,10 +26,10 @@ TEST(ObjectTracker, ConfirmsAnObjectOnlyAfterEnoughObservations)
 {
   ObjectTracker tracker = make_tracker();
 
-  tracker.update(Category::Medkit, Point2D{3.0, 0.0}, 0.5);
+  tracker.update(Category::Crate, Point2D{3.0, 0.0}, 0.5);
   EXPECT_TRUE(tracker.confirmed().empty());
 
-  tracker.update(Category::Medkit, Point2D{3.2, 0.0}, 0.8);
+  tracker.update(Category::Crate, Point2D{3.2, 0.0}, 0.8);
   const auto confirmed = tracker.confirmed();
 
   ASSERT_EQ(confirmed.size(), 1U);

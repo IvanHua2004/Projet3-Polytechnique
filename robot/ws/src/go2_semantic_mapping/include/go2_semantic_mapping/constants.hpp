@@ -11,7 +11,6 @@ enum class Category
 {
   Hazard,
   Pillar,
-  Medkit,
   Crate,
 };
 
@@ -21,6 +20,15 @@ struct HueRange
   int high;
 };
 
+struct ShapeRule
+{
+  double min_aspect;
+  double max_aspect;
+  double min_taper;
+  double max_taper;
+  double min_fill;
+};
+
 struct CategoryDefinition
 {
   Category category;
@@ -28,19 +36,31 @@ struct CategoryDefinition
   HueRange primary_hue;
   HueRange secondary_hue;
   int min_saturation;
+  int max_saturation;
+  ShapeRule shape;
 };
 
+inline constexpr int MIN_VALUE = 15;
+inline constexpr int MAX_CHANNEL = 255;
 inline constexpr HueRange NO_HUE{-1, -1};
 
-inline constexpr std::array<CategoryDefinition, 4> CATEGORIES{{
-  {Category::Hazard, "hazard", {0, 8}, {168, 179}, 115},
-  {Category::Pillar, "pillar", {9, 25}, NO_HUE, 115},
-  {Category::Medkit, "medkit", {45, 82}, NO_HUE, 90},
-  {Category::Crate, "crate", {97, 127}, NO_HUE, 90},
+inline constexpr ShapeRule EXTINGUISHER_SHAPE{1.5, 4.5, 0.4, 1.7, 0.5};
+inline constexpr ShapeRule CONE_SHAPE{1.2, 4.5, 0.0, 0.65, 0.0};
+inline constexpr ShapeRule CARDBOARD_SHAPE{0.1, 0.9, 0.6, 1.7, 0.7};
+
+inline constexpr std::array<CategoryDefinition, 3> CATEGORIES{{
+  {Category::Hazard, "hazard", {0, 3}, {165, 179}, 100, MAX_CHANNEL, EXTINGUISHER_SHAPE},
+  {Category::Pillar, "pillar", {4, 10}, NO_HUE, 150, MAX_CHANNEL, CONE_SHAPE},
+  {Category::Crate, "crate", {15, 28}, NO_HUE, 80, 200, CARDBOARD_SHAPE},
 }};
 
-inline constexpr int MIN_VALUE = 45;
-inline constexpr int MAX_CHANNEL = 255;
+inline constexpr int MIN_PIECE_AREA = 8;
+inline constexpr int MIN_GROUP_HEIGHT = 12;
+inline constexpr double MERGE_SIDE_GAP_RATIO = 0.5;
+inline constexpr double MERGE_STACK_GAP_RATIO = 1.5;
+inline constexpr double MERGE_MIN_OVERLAP_RATIO = 0.5;
+inline constexpr int TAPER_BAND_DIVISOR = 4;
+
 inline constexpr int OPENING_KERNEL_SIZE = 3;
 inline constexpr int FULL_CONFIDENCE_AREA_FACTOR = 6;
 
