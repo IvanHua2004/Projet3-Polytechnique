@@ -158,7 +158,7 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
 
 The operator types an instruction in French or English. The backend asks a local
 model served by Ollama (`nl_translator.py`; the `ollama` service in
-`website/docker-compose.yml`, model `qwen2.5:7b`) to translate it into a plan of
+`website/docker-compose.yml`, model `qwen2.5:3b`) to translate it into a plan of
 known actions, the dashboard shows the plan, and nothing runs until the operator
 confirms it. No internet is needed once the model is downloaded.
 

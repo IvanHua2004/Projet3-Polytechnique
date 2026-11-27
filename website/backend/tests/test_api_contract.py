@@ -207,6 +207,8 @@ def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeyp
     monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
 
     first = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
     second = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
 
     assert (first, second) == (1, 2)
@@ -363,6 +365,35 @@ def test_a_refused_start_does_not_disturb_the_mission_already_running(client, mo
     assert client.get("/api/missions").get_json()["total"] == 1
     events = client.get("/api/missions/1/logs").get_json()["events"]
     assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
+
+
+def test_no_mission_starts_while_another_one_is_running(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: started.append(robot_id) or (True, "ok"))
+    client.post("/api/mission/start", json={"robots": ["go2_1", "go2_2"]})
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_2", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    response = client.post("/api/mission/start", json={"robots": ["go2_1"]})
+    emit_state_update("go2_2", RobotState.IDLE)
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert "go2_2" in response.get_json()["results"]["go2_1"]["message"]
+    assert sorted(started) == ["go2_1", "go2_2"]
+    missions = client.get("/api/missions").get_json()["missions"]
+    assert [(mission["id"], mission["status"]) for mission in missions] == [(1, "finished")]
+
+
+def test_a_mission_can_start_once_the_last_one_is_over(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    assert client.post("/api/mission/start", json=ROBOTS).status_code == 200
+    assert client.get("/api/missions").get_json()["total"] == 2
 
 
 def test_a_mission_over_before_the_answer_arrives_does_not_stay_open(client, monkeypatch):

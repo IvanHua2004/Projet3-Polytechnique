@@ -75,8 +75,19 @@ def test_the_model_gets_each_robot_number(client, monkeypatch):
 
     client.post("/api/command/interpret", json={"text": INSTRUCTION})
 
-    assert instructions[0][1] == [{"number": 1, "id": "go2_1", "state": "IDLE"},
-                                  {"number": 2, "id": "go2_2", "state": "IDLE"}]
+    assert instructions[0][1] == [{"number": 1, "id": "go2_1", "state": "IDLE", "in_mission": False},
+                                  {"number": 2, "id": "go2_2", "state": "IDLE", "in_mission": False}]
+
+
+def test_the_model_knows_which_robots_are_in_the_mission_running(client, monkeypatch):
+    instructions = model_answers(monkeypatch, {"understood": True, "summary": "", "steps": EXPLORE_THEN_RETURN})
+    monkeypatch.setattr(extensions.robot_client, "robots",
+                        lambda: [{"id": "go2_1", "state": "IDLE"}, {"id": "go2_2", "state": "EXPLORING"}])
+    extensions.mission_logger.start(["go2_2"])
+
+    client.post("/api/command/interpret", json={"text": INSTRUCTION})
+
+    assert [robot["in_mission"] for robot in instructions[0][1]] == [False, True]
 
 
 @pytest.mark.parametrize("text, steps", [

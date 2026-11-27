@@ -4,7 +4,7 @@ from enum import StrEnum
 # Natural-language commands (R.F.21): a local model served by Ollama turns the
 # operator's sentence into a plan. docker-compose.yml points OLLAMA_URL at its ollama service.
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
 # On a CPU, the first request also loads the model into memory.
 OLLAMA_TIMEOUT_SEC = 120.0
 # Keeps the model loaded between instructions, so only the first one waits for the load.

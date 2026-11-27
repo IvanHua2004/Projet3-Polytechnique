@@ -85,6 +85,11 @@ class MissionLogger:
                         self._record(entry, distance)
             return mission_id
 
+    def running_robots(self):
+        """The robots still in the mission running; empty when no mission is."""
+        with self._lock:
+            return set(self._running_robots) if self._current_id is not None else set()
+
     def log(self, robot_id, event, distance=None, **details):
         """Record an event and its details (a reason, a position); return whether it went into the mission running."""
         with self._lock:

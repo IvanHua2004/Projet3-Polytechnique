@@ -22,14 +22,14 @@ services:
     environment:
       ROBOT_IDS: ${ROBOT_IDS:-go2_1,go2_2}
       OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes:
       - ./backend:/app
     depends_on:
       - ollama
 
   # The local model behind the natural-language commands (R.F.21). The first start
-  # downloads the model (about 4.7 GB) into the ollama volume; later starts reuse it.
+  # downloads the model (about 1.9 GB) into the ollama volume; later starts reuse it.
   # Docker on a Mac has no GPU access, so the model runs on the CPU there.
   ollama:
     image: ollama/ollama:0.40.16
@@ -44,7 +44,7 @@ services:
       - >-
         ollama serve &
         until ollama list > /dev/null 2>&1; do sleep 1; done;
-        ollama pull ${OLLAMA_MODEL:-qwen2.5:7b} && wait
+        ollama pull ${OLLAMA_MODEL:-qwen2.5:3b} && wait
 
 volumes:
   ollama:

@@ -25,6 +25,7 @@ from constants.mission import (
     DEFAULT_ALGORITHM_ID,
     DEFAULT_MISSION_SORT,
     DESCENDING_ORDER,
+    MISSION_ALREADY_RUNNING,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
 )
@@ -332,6 +333,12 @@ def _send_to_robots(command, robot_ids=None):
 
 def _start_robots(robot_ids):
     """Start a mission on the robots and record it, whether the dashboard or a plan asked."""
+    running = mission_logger.running_robots()
+    if running:
+        message = MISSION_ALREADY_RUNNING.format(robots=", ".join(sorted(running)))
+        robot_ids = robot_ids or robot_client.robot_ids
+        return robot_ids, {robot_id: {"accepted": False, "message": message} for robot_id in robot_ids}, \
+            MISSION_REFUSED_CODE, None
     requested_at = time.monotonic()
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID), robot_ids)
@@ -382,8 +389,10 @@ def interpret_command():
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_INSTRUCTION_LENGTH:
         return jsonify(status=MissionStatus.ERROR,
                        message=f"text must be 1 to {MAX_INSTRUCTION_LENGTH} characters"), BAD_REQUEST_CODE
+    in_mission = mission_logger.running_robots()
+    robots = [{**robot, "in_mission": robot["id"] in in_mission} for robot in robot_client.robots()]
     try:
-        plan = nl_translator.interpret(text.strip(), robot_client.robots())
+        plan = nl_translator.interpret(text.strip(), robots)
     except nl_translator.TranslationUnavailable as error:
         logger.warning("Instruction %r not translated: %s", text, error)
         return jsonify(status=MissionStatus.ERROR, message=str(error)), COMMAND_UNAVAILABLE_CODE

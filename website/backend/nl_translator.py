@@ -33,13 +33,19 @@ ROBOT_NUMBERS = re.compile(r"\brobots?\s*(?:n[°o]\s*)?(\d+(?:\s*(?:,|et|and|&)\
 
 SYSTEM_PROMPT = """You translate an operator's instruction for a fleet of Unitree Go2 robots into a plan.
 The instruction is in French or English. Use only these actions:
-- start_mission: the robots start exploring
-- stop_mission: the robots stop at once
-- return_to_base: the robots go back to their start position
-- identify: the robots make a visible gesture to show which one they are
-- wait: wait `seconds` before the next step
-- open_page: show a dashboard page: home (accueil), robot_stats (Robot Stats), missions (Missions),
-  history (Historique), maps (Cartes)
+- start_mission: the robots start exploring (démarre, explore, commence la mission)
+- stop_mission: the robots stop at once (arrête, stoppe)
+- return_to_base: the robots go back to their start position (reviens, retourne à la base)
+- identify: the robots make a visible gesture to show which one they are (identifie, montre-toi)
+- wait: wait `seconds` before the next step (attends, pendant)
+- open_page: show a dashboard page (affiche, montre, ouvre): home (accueil), robot_stats (Robot Stats),
+  missions (Missions), history (Historique), maps (Cartes, carte)
+  The dashboard opens the page itself, so open_page is always possible, with or without a mission.
+  Example: "montre-moi la carte" gives one step {"action": "open_page", "robots": [], "seconds": 0, "page": "maps"}.
+Never refuse because of a robot's state or battery: the robots check that themselves.
+Only one mission at a time: a robot with in_mission true is in the mission running. While any
+robot is in it, start_mission is impossible: set understood to false and say in summary that a
+mission is already running and must be stopped first. The other actions stay possible.
 `robots` lists robot ids; an empty list means every robot. Each robot has a number: "robot 1"
 (or "le robot 1") means the robot whose number is 1, and only that robot. Convert durations
 to seconds. Use 0 or "" for fields an action does not use. If the instruction asks for
