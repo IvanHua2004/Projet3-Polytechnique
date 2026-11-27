@@ -26,13 +26,20 @@ services:
     volumes:
       - ./backend:/app
     depends_on:
-      - ollama
+      # The backend, and so the website, only starts once the model is downloaded:
+      # until then every natural-language command would fail with a 503.
+      ollama:
+        condition: service_healthy
 
   # The local model behind the natural-language commands (R.F.21). The first start
   # downloads the model (about 1.9 GB) into the ollama volume; later starts reuse it.
-  # Docker on a Mac has no GPU access, so the model runs on the CPU there.
+  # A download cut short by stopping the stack resumes at the next start.
   ollama:
     image: ollama/ollama:0.40.16
+    # On the CPU, next to Gazebo, a plan takes about a minute; on an NVIDIA GPU, a few
+    # seconds. This needs the NVIDIA Container Toolkit: without it (a Mac, an AMD or
+    # Intel GPU) the container does not start, so use docker-compose.cpu.yml there.
+    gpus: all
     volumes:
       - ollama:/root/.ollama
     ports:
@@ -45,6 +52,15 @@ services:
         ollama serve &
         until ollama list > /dev/null 2>&1; do sleep 1; done;
         ollama pull ${OLLAMA_MODEL:-qwen2.5:3b} && wait
+    # Healthy once the model is fully downloaded. The long start period leaves room for
+    # a slow connection; checks failing during it do not count against the retries.
+    healthcheck:
+      test: ["CMD", "ollama", "show", "${OLLAMA_MODEL:-qwen2.5:3b}"]
+      start_period: 1h
+      start_interval: 5s
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
 volumes:
   ollama:

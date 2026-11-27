@@ -1,0 +1,8 @@
+# Runs the model on the CPU, for machines without an NVIDIA GPU and the NVIDIA
+# Container Toolkit (a Mac, an AMD or Intel GPU). Expect about a minute per plan.
+# Selected by COMPOSE_FILE in a gitignored .env, so no -f flags are needed:
+# - website only, in website/.env: COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml
+# - whole system, in the root .env: append :website/docker-compose.cpu.yml to COMPOSE_FILE
+services:
+  ollama:
+    gpus: !reset []
