@@ -7,6 +7,7 @@ export enum SocketEvent {
   MissionsUpdate = 'missions_update',
   TrajectoryUpdate = 'trajectory_update',
   SafetyAlert = 'safety_alert',
+  GeofenceUpdate = 'geofence_update',
 }
 
 export enum ApiEndpoint {
@@ -19,4 +20,5 @@ export enum ApiEndpoint {
   BatteryThreshold = '/config/battery-threshold',
   Obstacles = '/obstacles',
   Alerts = '/alerts',
+  Geofence = '/geofence',
 }

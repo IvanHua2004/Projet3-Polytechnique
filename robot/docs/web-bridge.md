@@ -71,7 +71,11 @@ which is the quickest way to tell a robot problem from a backend one:
 ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
 ros2 service call /go2_1/stop_mission  go2_msgs/srv/StopMission  "{}"
 ros2 service call /go2_1/identify      go2_msgs/srv/SelfIdentify "{}"
+ros2 service call /go2_1/set_geofence  go2_msgs/srv/SetGeofence "{vertices: []}"
 ```
+
+`set_geofence` is the state manager's, not `node_controller`'s: the safety
+zone (R.F.19), described in [navigation.md](navigation.md#staying-inside-the-safety-zone-rf19).
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
@@ -232,13 +236,16 @@ allocation, can deadlock on a lock one of those threads held.
 ## What rosbridge lets through
 
 Only what the backend uses: calls to `/*/start_mission`, `/*/stop_mission`,
-`/*/identify`, `/*/return_home` and `/*/follow_trajectory`, and subscriptions to `/*/robot_state` and `/*/trajectory_status`. Publishing on any topic, calling any
+`/*/identify`, `/*/return_home`, `/*/follow_trajectory`, `/*/set_geofence`, `/spawn_obstacle` and
+`/remove_obstacle`, and subscriptions to `/*/robot_state`, `/*/trajectory_status`, `/*/safety_alert` and
+`/map`. Publishing on any topic, calling any
 other service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
 
 The lists are the `services_glob`, `topics_sub_glob`, `topics_pub_glob` and
-`params_glob` arguments of the rosbridge include in `sim.launch.py`. When a
+`params_glob` arguments of the rosbridge include in `sim.launch.py` and
+`exploration.launch.py`. When a
 backend feature needs a new topic or service, add it there, or rosbridge
 refuses it and the backend reports the robot as not answering. An empty list
 `""` means "allow everything", not nothing; `"[]"` is what refuses all.

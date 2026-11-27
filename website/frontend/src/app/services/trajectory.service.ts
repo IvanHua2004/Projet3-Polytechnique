@@ -96,6 +96,10 @@ export class TrajectoryService {
     this.outcome.set([]);
   }
 
+  refuse(message: string): void {
+    this.outcome.set([{ ok: false, message }]);
+  }
+
   removeWaypoint(index: number): void {
     this.editDraft((current) => current.filter((_, position) => position !== index));
   }

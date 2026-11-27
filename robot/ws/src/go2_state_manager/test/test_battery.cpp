@@ -49,7 +49,7 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExpl
   EXPECT_TRUE(manager->active_algorithm_.empty());
 }
 
-TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenNotExploring)
+TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleAtHome)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   manager->odom_callback(odom);
@@ -59,17 +59,24 @@ TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenNotExploring)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
-TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenIdleAndAwayFromHome)
+TEST_F(StateManagerTest, AutomaticRTHTriggeredOnceWhenIdleAwayFromHome)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
-  odom->pose.pose.position.x = 0.0;
   manager->odom_callback(odom);
-  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.position.x = 3.0;
   manager->odom_callback(odom);
 
   manager->battery_percent_ = 25.0;
   manager->publish_state();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // The operator stops that walk: the robot stays where it is.
+  auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StopMission::Response>();
+  manager->stop_mission_callback(request, response);
+  spin_nodes();
+  manager->publish_state();
+  EXPECT_NE(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, VirtualDischargeCounterIncreases)

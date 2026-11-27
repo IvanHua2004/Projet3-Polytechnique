@@ -16,6 +16,7 @@ from constants.mission import (
     MISSIONS_TABLE,
     RECENT_EVENTS_KEPT,
     TELEMETRY_PERIOD_SEC,
+    MissionDeletion,
     MissionKind,
 )
 from constants.mission_record_status import MissionRecordStatus
@@ -65,6 +66,8 @@ class MissionLogger:
         self._latest_map = None
         # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
         self._odometers = {}
+        # Each robot's latest trajectory mission: once deleted, no older one takes its place.
+        self._last_trajectory = {}
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
@@ -77,6 +80,8 @@ class MissionLogger:
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
+            if kind == MissionKind.TRAJECTORY:
+                self._last_trajectory.update(dict.fromkeys(robot_ids, mission_id))
             self._open_missions[mission_id] = {
                 "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
             for robot_id in robot_ids:
@@ -181,6 +186,9 @@ class MissionLogger:
             return True
 
     def _latest_trajectory(self, robot_id):
+        if robot_id in self._last_trajectory:
+            mission_id = self._last_trajectory[robot_id]
+            return mission_id if self._missions.contains(doc_id=mission_id) else None
         missions = [document.doc_id for document in self._missions.all()
                     if document.get("kind") == MissionKind.TRAJECTORY and robot_id in _robots(document)]
         return max(missions, default=None)
@@ -239,6 +247,29 @@ class MissionLogger:
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
                 "distances": document.get("distances", {}), "duration": document.get("duration"),
                 "robots": _robots(document), "status": status}
+
+    def delete(self, mission_id):
+        """Delete a mission that is over: a running one is kept."""
+        with self._lock:
+            if mission_id in self._open_missions:
+                return MissionDeletion.RUNNING
+            if not self._missions.contains(doc_id=mission_id):
+                return MissionDeletion.MISSING
+            self._missions.remove(doc_ids=[mission_id])
+            return MissionDeletion.DELETED
+
+    def delete_finished(self, mission_ids=None):
+        """Delete every mission that is over, or those of mission_ids; return how many."""
+        with self._lock:
+            if mission_ids is None:
+                chosen = self._missions.all()
+            else:
+                chosen = [self._missions.get(doc_id=mission_id) for mission_id in set(mission_ids)]
+            over = [document.doc_id for document in chosen
+                    if document is not None and document.doc_id not in self._open_missions]
+            if over:
+                self._missions.remove(doc_ids=over)
+            return len(over)
 
     def mission_map(self, mission_id):
         """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""

@@ -44,7 +44,7 @@ def _rewrite_robot_parameters(source_path, destination_path, robot_id, scan):
             elif key == "scan_topic" or (key == "topic" and value in ("/scan", "scan")):
                 mapping[key] = f"/{robot_id}/{scan}"
             elif key == "topic" and value.lstrip("/") in (
-                "velodyne_points/points", "velodyne_points/obstacles", "cliff_edges"
+                "velodyne_points/points", "velodyne_points/obstacles", "cliff_edges", "geofence"
             ):
                 mapping[key] = f"/{robot_id}/{value.lstrip('/')}"
             elif key == "footprint_topic" and value.startswith("/"):

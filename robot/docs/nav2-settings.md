@@ -166,6 +166,30 @@ and would clear the marks at every scan, and with clearing off a false
 edge stayed lethal for the whole mission. The layer marks what
 cliff_guard remembers at its latest look, and nothing else.
 
+## local_costmap.local_costmap.geofence_layer
+
+The operator's safety zone (R.F.19), read from the state manager's
+latched `geofence` topic: `go2_nav::GeofenceLayer`. While the robot's
+whole body is inside the zone, a two-cell band along its edge is lethal
+and the rest of the outside inscribed (253), which the planner and MPPI
+refuse as they do lethal cells, so neither can take the robot out. Not
+lethal everywhere: the inflation layer spreads from every lethal cell,
+and a whole outside of them cost about 100 ms more per update of a
+1700 x 900 map, against about 30 ms with the band. While its centre is
+outside, the outside costs `cost_while_outside` instead: passable, so
+the robot is never boxed in lethal cells and walks in by the shortest
+way. In between (centre in, body across the line) the layer keeps what
+it had, and the escape recovery drives a robot caught on the line
+inwards. Before the inflation layer, so the line is inflated like a
+wall. This rolling window is repainted whole at every update: it moves,
+and SLAM moves the zone a little in `odom`. See docs/navigation.md,
+"Safety zone".
+
+`cost_while_outside: 200`: below the 253 that MPPI and the planner
+treat as a collision, and high enough that the planner takes the
+shortest way into the zone: with `cost_travel_multiplier` 2.0 a cell
+outside costs 2.6 cells inside.
+
 ## global_costmap.global_costmap.obstacle_layer.velodyne
 
 The cloud here as well as in the local costmap. With it only there,
@@ -199,6 +223,14 @@ odometry drifts, not because the ground came back. Kept here past
 2.5 m, the planner does not route back across a ledge as soon as the
 robot walks away from it. Nearer, cliff_guard would still have it: an
 edge it no longer reports there is cleared.
+
+## global_costmap.global_costmap.geofence_layer
+
+The same layer and the same zone as in the local costmap: the planner
+finds no path out of the zone. The zone is drawn in the shared `map`
+frame and placed in the robot's own through TF. A new zone is told from
+the message, not from where TF puts it, so a SLAM correction that moves
+the zone under the robot does not reset the layer's mode.
 
 ## global_costmap.global_costmap.inflation_layer.inflation_radius
 

@@ -33,6 +33,19 @@
             </svg>
             Trajectoire
           </button>
+          <button
+            type="button"
+            class="tool-btn"
+            [class.active]="drawingZone()"
+            [attr.aria-pressed]="drawingZone()"
+            (click)="toggleZone()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="5" width="16" height="14" rx="1.5" stroke-dasharray="3 2.2" />
+              <path d="M12 9.5v3.5M12 15.6v0.1" />
+            </svg>
+            Zone de sécurité
+          </button>
         </div>
 
         @if (editing()) {
@@ -41,16 +54,23 @@
           <p class="map-hint">
             Choisissez un robot, puis cliquez sur la carte pour placer ses points.
           </p>
+        } @else if (drawingZone()) {
+          <p class="map-hint">Glissez sur la carte d'un coin à l'autre de la zone de sécurité.</p>
         }
 
         @if (map(); as map) {
           <div
             #frame
             class="map-frame"
-            [class.editing]="editing() || canPlaceWaypoints()"
+            [class.editing]="editing() || canPlaceWaypoints() || drawingZone()"
+            [class.drawing]="drawingZone()"
             [style.aspect-ratio]="map.width + ' / ' + map.height"
             [style.width]="'min(100cqw, 100cqh * ' + map.width + ' / ' + map.height + ')'"
             (click)="clickMap($event, frame)"
+            (pointerdown)="startZone($event, frame)"
+            (pointermove)="dragZone($event, frame)"
+            (pointerup)="endZone($event, frame)"
+            (pointercancel)="stopZone()"
             (dragover)="allowDrop($event)"
             (drop)="dropObstacle($event, frame)"
           >
@@ -87,6 +107,27 @@
               preserveAspectRatio="none"
               aria-hidden="true"
             >
+              @if (outsideZone(); as outside) {
+                <path class="zone-outside" fill-rule="evenodd" [attr.d]="outside" />
+              }
+              @if (zoneRect(); as zone) {
+                <rect
+                  class="zone-rect"
+                  [attr.x]="zone.left"
+                  [attr.y]="zone.top"
+                  [attr.width]="zone.width"
+                  [attr.height]="zone.height"
+                />
+              }
+              @if (draftZoneRect(); as draft) {
+                <rect
+                  class="zone-rect draft"
+                  [attr.x]="draft.left"
+                  [attr.y]="draft.top"
+                  [attr.width]="draft.width"
+                  [attr.height]="draft.height"
+                />
+              }
               @for (path of activePaths(); track path.id) {
                 <polyline
                   class="path-line"
@@ -198,6 +239,10 @@
               <span>Non explorée</span>
             </div>
             <div class="legend-item">
+              <span class="legend-swatch zone"></span>
+              <span>Zone de sécurité</span>
+            </div>
+            <div class="legend-item">
               <span class="legend-swatch grid"></span>
               <span>Case de {{ gridSpacingM }} m</span>
             </div>
@@ -207,13 +252,16 @@
       </div>
     </div>
 
-    @if (editing() || planning()) {
+    @if (editing() || planning() || drawingZone()) {
       <aside class="side">
         @if (editing()) {
           <app-obstacle-palette />
         }
         @if (planning()) {
           <app-trajectory-planner />
+        }
+        @if (drawingZone()) {
+          <app-geofence-panel />
         }
       </aside>
     }

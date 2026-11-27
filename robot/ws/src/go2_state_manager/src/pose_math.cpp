@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 namespace go2_state_manager
 {
@@ -36,6 +38,15 @@ bool is_unset(const geometry_msgs::msg::Quaternion & orientation)
 std::string goal_key(const std::array<uint8_t, GOAL_ID_SIZE> & uuid)
 {
   return std::string(reinterpret_cast<const char *>(uuid.data()), uuid.size());
+}
+
+std::string french_decimal(double value)
+{
+  char text[32];
+  std::snprintf(text, sizeof(text), "%.2f", value);
+  std::string decimal = text;
+  std::replace(decimal.begin(), decimal.end(), '.', ',');
+  return decimal;
 }
 
 }  // namespace go2_state_manager
