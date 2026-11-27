@@ -78,11 +78,14 @@
     @if (draft().length) {
       <ol class="waypoint-list">
         @for (point of draft(); track $index) {
-          <li>
+          <li [class.unexplored]="unexplored().has($index)">
             <span class="waypoint-index">{{ $index + 1 }}</span>
             <span class="waypoint-coords"
               >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
             >
+            @if (unexplored().has($index)) {
+              <span class="unexplored-tag">Non explorée</span>
+            }
             <button
               type="button"
               class="link"
@@ -100,6 +103,12 @@
       </div>
     } @else {
       <p class="empty">Aucun point.</p>
+    }
+    @if (unexplored().size > 0) {
+      <p class="hint error">
+        Les points en rouge sont dans une zone non explorée : retirez-les, ou attendez que
+        l'exploration les atteigne, pour lancer la patrouille.
+      </p>
     }
     @if (draft().length > 0 && draft().length < minCheckpoints) {
       <p class="hint">Il faut au moins {{ minCheckpoints }} points pour faire une boucle.</p>

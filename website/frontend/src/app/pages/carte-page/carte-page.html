@@ -142,9 +142,10 @@
                 <span
                   class="waypoint draft"
                   [class.other]="!draft.chosen"
+                  [class.blocked]="point.unexplored"
                   [style.left.%]="point.left"
                   [style.top.%]="point.top"
-                  [title]="draft.id + ' : point ' + ($index + 1)"
+                  [title]="draft.id + ' : point ' + ($index + 1) + (point.unexplored ? ' (zone non explorée)' : '')"
                   >{{ $index + 1 }}</span
                 >
               }

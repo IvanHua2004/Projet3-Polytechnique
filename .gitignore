@@ -11,6 +11,9 @@ trials/
 __pycache__/
 *.pyc
 
+# --- Angular ---
+.angular/
+
 # --- C++ build artifacts ---
 *.o
 *.so

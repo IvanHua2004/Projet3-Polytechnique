@@ -80,11 +80,12 @@ export class CartePage {
     return [...drafts].map(([robotId, waypoints]) => {
       const robot = this.robots().find((candidate) => candidate.id === robotId);
       const points = waypoints.map((point) => toMapPercent(map, point.x, point.y));
+      const unexplored = patrol ? new Set(this.patrolData.unexploredOf(robotId)) : new Set<number>();
       return {
         id: robotId,
         chosen: robotId === chosenId,
         line: patrol ? this.loop(map, points) : this.polyline(robot?.position ?? null, map, points),
-        points,
+        points: points.map((point, index) => ({ ...point, unexplored: unexplored.has(index) })),
       };
     });
   });

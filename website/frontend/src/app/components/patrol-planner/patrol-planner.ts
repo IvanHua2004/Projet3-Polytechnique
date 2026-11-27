@@ -44,6 +44,9 @@ export class PatrolPlanner {
     return robot !== undefined && this.patrolData.canReceive(robot.id);
   }
 
+  // Looked up once per change of the draft or the map, rather than once per checkpoint of the list.
+  protected readonly unexplored = computed(() => new Set(this.patrolData.unexploredOf(this.plannedRobotId())));
+
   protected draftSize(robotId: string): number {
     return this.patrolData.draftOf(robotId).length;
   }

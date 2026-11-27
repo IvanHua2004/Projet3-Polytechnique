@@ -11,6 +11,7 @@ from tinydb.storages import MemoryStorage
 from main import app as flask_app
 
 import extensions
+import socket_events
 from constants.mission import MISSIONS_TABLE
 from constants.safety_alert import ALERTS_TABLE
 from patrol_snapshots import SnapshotStore
@@ -24,6 +25,12 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.mission_logger, "_odometers", {})
     monkeypatch.setattr(extensions.robot_client, "_mission_distances", {})
+
+
+@pytest.fixture(autouse=True)
+def no_map(monkeypatch):
+    """No robot has sent a map yet, whatever an earlier test emitted."""
+    monkeypatch.setattr(socket_events, "latest_map", None)
 
 
 @pytest.fixture(autouse=True)

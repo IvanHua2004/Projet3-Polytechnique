@@ -1,10 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { Patrol, PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { TrajectoryStatus } from '@app/constants/interfaces/trajectory.interface';
 import { ContractState } from '@app/constants/types/contract-state.type';
+import { MapDataService } from '@app/services/map-data.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { environment } from '@environments/environment';
 import { PatrolService } from './patrol.service';
@@ -20,6 +22,8 @@ const LOOP = [
   { x: 1, y: 2 },
   { x: 3, y: 4 },
 ];
+// Exploration has reached as far west as this, in the tests that move it.
+const WEST_OF_OTHER_LOOP_M = -2;
 const OTHER_LOOP = [
   { x: -1, y: 0 },
   { x: -1, y: -2 },
@@ -80,6 +84,13 @@ describe('PatrolService', () => {
     http.expectOne(PATROL_URL).flush({ patrol: current });
   }
 
+  // Everything east of the frontier is mapped.
+  function exploredEastOf(frontierM: number) {
+    const frontier = signal(frontierM);
+    vi.spyOn(TestBed.inject(MapDataService), 'isExplored').mockImplementation((point) => point.x >= frontier());
+    return frontier;
+  }
+
   afterEach(() => http.verify());
 
   it('should only launch the robots whose loop has at least two checkpoints', () => {
@@ -95,6 +106,32 @@ describe('PatrolService', () => {
     draw('go2_2', OTHER_LOOP);
 
     expect(service.launchable()).toEqual([]);
+  });
+
+  it('should refuse a checkpoint in an unexplored part of the map, and say why', () => {
+    setUp();
+    exploredEastOf(0);
+
+    draw('go2_2', OTHER_LOOP.slice(0, 1));
+
+    expect(service.draftOf('go2_2')).toEqual([]);
+    expect(service.results()[0].ok).toBe(false);
+    expect(service.results()[0].message).toContain('zone non explorée');
+  });
+
+  it('should hold back a loaded loop until exploration reaches all its checkpoints', () => {
+    setUp();
+    const frontier = exploredEastOf(0);
+    service.loadConfiguration();
+    http.expectOne(CHECKPOINTS_URL).flush({ robots: { [GO2_2]: OTHER_LOOP } });
+
+    expect(service.unexploredOf('go2_2')).toEqual([0, 1]);
+    expect(service.launchable()).toEqual([]);
+
+    frontier.set(WEST_OF_OTHER_LOOP_M);
+
+    expect(service.unexploredOf('go2_2')).toEqual([]);
+    expect(service.launchable()).toEqual(['go2_2']);
   });
 
   it('should send every robot its own loop in one request, then load the patrol', () => {

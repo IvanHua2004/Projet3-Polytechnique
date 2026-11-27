@@ -6,11 +6,13 @@ import { MAX_CHECKPOINTS, MIN_CHECKPOINTS } from '@app/constants/const/patrol.co
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { Patrol, PatrolCommandResponse, PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { TrajectoryResult, TrajectoryUpdate, Waypoint } from '@app/constants/interfaces/trajectory.interface';
+import { MapDataService } from '@app/services/map-data.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { environment } from '@environments/environment';
 
 const SERVER_DOWN_MESSAGE = 'Le serveur ne répond pas';
+const UNEXPLORED_MESSAGE = 'Ce point est dans une zone non explorée de la carte : choisissez-en un dans la zone explorée';
 // The key of an answer that is about the request as a whole rather than one robot.
 const WHOLE_REQUEST = '';
 
@@ -18,6 +20,7 @@ const WHOLE_REQUEST = '';
 @Injectable({ providedIn: 'root' })
 export class PatrolService {
   private readonly http = inject(HttpClient);
+  private readonly mapData = inject(MapDataService);
   private readonly robotData = inject(RobotDataService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly isPlanning = signal(false);
@@ -40,10 +43,13 @@ export class PatrolService {
   readonly minCheckpoints = MIN_CHECKPOINTS;
   readonly maxCheckpoints = MAX_CHECKPOINTS;
 
-  // The robots whose loop is complete and that can set off now.
+  // The robots whose loop is complete, entirely in explored space, and that can set off now.
   readonly launchable = computed(() =>
     [...this.checkpoints()]
-      .filter(([robotId, points]) => points.length >= MIN_CHECKPOINTS && this.canReceive(robotId))
+      .filter(
+        ([robotId, points]) =>
+          points.length >= MIN_CHECKPOINTS && this.unexploredOf(robotId).length === 0 && this.canReceive(robotId),
+      )
       .map(([robotId]) => robotId),
   );
 
@@ -84,6 +90,12 @@ export class PatrolService {
     return robotId === null ? [] : (this.checkpoints().get(robotId) ?? []);
   }
 
+  // The positions, in its draft, of the robot's checkpoints no robot has mapped yet: Nav2 cannot plan to them.
+  // Loaded ones can be there, and become valid as exploration reaches them.
+  unexploredOf(robotId: string | null): number[] {
+    return this.draftOf(robotId).flatMap((point, index) => (this.mapData.isExplored(point) ? [] : [index]));
+  }
+
   setPlanning(planning: boolean): void {
     this.isPlanning.set(planning);
     this.outcome.set([]);
@@ -97,6 +109,10 @@ export class PatrolService {
   addCheckpoint(point: Waypoint): void {
     const robotId = this.robotId();
     if (robotId === null || this.draftOf(robotId).length >= MAX_CHECKPOINTS) {
+      return;
+    }
+    if (!this.mapData.isExplored(point)) {
+      this.outcome.set([{ ok: false, message: UNEXPLORED_MESSAGE }]);
       return;
     }
     this.setDraft(robotId, [...this.draftOf(robotId), point]);

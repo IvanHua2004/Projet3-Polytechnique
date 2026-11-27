@@ -147,8 +147,11 @@ are JPEG files under `data/snapshots/<missionId>/<snapshotId>.jpg`.
 | POST | `/api/patrol/stop` | Stop it |
 
 ```jsonc
-// POST patrol/start: 2 to 50 checkpoints per robot. 400 bad body, otherwise the
-// status and results of POST /api/mission/start: 200 if at least one robot accepted,
+// POST patrol/start: 2 to 50 checkpoints per robot. 400 bad body, and 400 before any
+// robot is asked when no map has arrived yet or a checkpoint is off the latest map or
+// on one of its unknown cells (a detected obstacle is explored): { "status": "error",
+// "message": "go2_2: checkpoint(s) 2, 3 are in an unexplored part of the map" }.
+// Otherwise the status and results of POST /api/mission/start: 200 if at least one robot accepted,
 // and the patrol goes on with those; 409 none accepted (robot not IDLE, Nav2 not
 // ready, battery low); 503 none reachable.
 { "robots": { "go2_1": [{ "x": 1.0, "y": 1.5 }, { "x": -1.0, "y": 1.5 }],

@@ -36,7 +36,9 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
+import socket_events
 from extensions import alert_logger, mission_logger, obstacles, robot_client, snapshot_store
+from map_image import unexplored_points
 from mission_analysis import analyse
 from patrol_snapshots import snapshot_view
 from robot_client import RobotUnavailable, UnknownRobot
@@ -346,6 +348,9 @@ def start_patrol():
         robots = PatrolSchema.model_validate(request.get_json(silent=True)).model_dump()["robots"]
     except ValidationError as error:
         return jsonify(status=MissionStatus.ERROR, message=validation_message(error)), BAD_REQUEST_CODE
+    refusal = _unexplored_checkpoints(robots)
+    if refusal:
+        return jsonify(status=MissionStatus.ERROR, message=refusal), BAD_REQUEST_CODE
     robot_ids, results, status_code = _send_to_robots(
         lambda robot_id: robot_client.start_patrol(robot_id, robots[robot_id]), list(robots))
     logger.info("Patrol start: %s", results)
@@ -357,6 +362,21 @@ def start_patrol():
         emit_missions_update()
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results, missionId=mission_id), status_code
+
+
+def _unexplored_checkpoints(robots):
+    """Say why the checkpoints cannot be patrolled, if one of them is where no robot has been (R.F.29).
+
+    Nav2 cannot plan into unknown space, so such a checkpoint would only block the patrol once under way.
+    """
+    if socket_events.latest_map is None:
+        return "No map yet: checkpoints must be in an explored part of the map"
+    for robot_id, checkpoints in robots.items():
+        unexplored = unexplored_points(socket_events.latest_map, checkpoints)
+        if unexplored:
+            numbers = ", ".join(str(index + 1) for index in unexplored)
+            return f"{robot_id}: checkpoint(s) {numbers} are in an unexplored part of the map"
+    return None
 
 
 @api.route("/api/patrol/stop", methods=["POST"])

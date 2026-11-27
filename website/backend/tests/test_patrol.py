@@ -9,6 +9,7 @@ from PIL import Image
 
 import api_routes
 import extensions
+import socket_events
 from constants.http_status import (
     BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
@@ -23,6 +24,7 @@ from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
 from constants.trajectory import TRAJECTORY_BLOCKED_EVENT, TrajectoryStatus
 from main import app
+from map_image import map_update
 from patrol_snapshots import SnapshotStore, to_jpeg
 from robot_client import RobotClient
 from socket_events import emit_patrol_snapshot, emit_state_update, emit_trajectory_update
@@ -32,6 +34,28 @@ CHECKPOINTS = {
     "go2_2": [{"x": -1.0, "y": 0.5}, {"x": -1.0, "y": -2.5}, {"x": 0.0, "y": -2.5}],
 }
 RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+# A 10 m square map centred on the origin, 0.5 m a cell: every checkpoint above is on it.
+MAP_SIZE_CELLS = 20
+MAP_RESOLUTION_M = 0.5
+MAP_ORIGIN_M = -5.0
+FREE, OCCUPIED, UNKNOWN = 0, 100, -1
+
+
+def grid(cells):
+    """A nav_msgs/OccupancyGrid as rosbridge sends it."""
+    return {"info": {"width": MAP_SIZE_CELLS, "height": MAP_SIZE_CELLS, "resolution": MAP_RESOLUTION_M,
+                     "origin": {"position": {"x": MAP_ORIGIN_M, "y": MAP_ORIGIN_M}}},
+            "data": cells}
+
+
+def cell_of(x, y):
+    """The index in an OccupancyGrid's data, row by row from the map's lower edge, of the cell under (x, y)."""
+    return (int((y - MAP_ORIGIN_M) / MAP_RESOLUTION_M) * MAP_SIZE_CELLS
+            + int((x - MAP_ORIGIN_M) / MAP_RESOLUTION_M))
+
+
+def set_map(monkeypatch, cells):
+    monkeypatch.setattr(socket_events, "latest_map", map_update(grid(cells)))
 
 
 def raw_image(encoding="rgb8", pixels=(RED, GREEN)):
@@ -63,6 +87,12 @@ def accepting_robots(monkeypatch):
 
     monkeypatch.setattr(extensions.robot_client, "start_patrol", start_patrol)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def explored_map(no_map, monkeypatch):
+    """The robots have explored the whole map, unless a test says otherwise."""
+    set_map(monkeypatch, [FREE] * MAP_SIZE_CELLS ** 2)
 
 
 @pytest.fixture
@@ -146,6 +176,52 @@ def test_a_patrol_is_one_mission_for_all_its_robots(client, patrol):
 ])
 def test_a_bad_patrol_is_refused_before_reaching_the_robots(client, accepting_robots, body):
     assert client.post("/api/patrol/start", json=body).status_code == BAD_REQUEST_CODE
+    assert accepting_robots == []
+
+
+def unexplored_at(*points):
+    cells = [FREE] * MAP_SIZE_CELLS ** 2
+    for x, y in points:
+        cells[cell_of(x, y)] = UNKNOWN
+    return cells
+
+
+def test_a_checkpoint_in_an_unexplored_part_of_the_map_is_refused(client, accepting_robots, monkeypatch):
+    set_map(monkeypatch, unexplored_at((-1.0, -2.5), (0.0, -2.5)))
+
+    response = client.post("/api/patrol/start", json={"robots": CHECKPOINTS})
+
+    assert response.status_code == BAD_REQUEST_CODE
+    assert response.get_json()["message"] == "go2_2: checkpoint(s) 2, 3 are in an unexplored part of the map"
+    assert accepting_robots == []
+    assert client.get("/api/missions").get_json()["total"] == 0
+
+
+def test_a_checkpoint_off_the_map_is_refused(client, accepting_robots):
+    off_the_map = {"go2_1": [{"x": 1.0, "y": 2.0}, {"x": 6.0, "y": 2.0}]}
+
+    response = client.post("/api/patrol/start", json={"robots": off_the_map})
+
+    assert response.status_code == BAD_REQUEST_CODE
+    assert "checkpoint(s) 2 " in response.get_json()["message"]
+    assert accepting_robots == []
+
+
+def test_a_checkpoint_on_a_detected_obstacle_is_explored(client, accepting_robots, monkeypatch):
+    cells = [FREE] * MAP_SIZE_CELLS ** 2
+    cells[cell_of(1.0, 2.0)] = OCCUPIED
+    set_map(monkeypatch, cells)
+
+    assert client.post("/api/patrol/start", json={"robots": CHECKPOINTS}).status_code == OK_CODE
+
+
+def test_a_patrol_before_any_map_is_refused(client, accepting_robots, monkeypatch):
+    monkeypatch.setattr(socket_events, "latest_map", None)
+
+    response = client.post("/api/patrol/start", json={"robots": CHECKPOINTS})
+
+    assert response.status_code == BAD_REQUEST_CODE
+    assert response.get_json()["message"].startswith("No map yet")
     assert accepting_robots == []
 
 
