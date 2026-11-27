@@ -85,6 +85,7 @@
               <div
                 class="marker semantic-marker"
                 [class.selected]="selectedObjectId() === marker.object.id"
+                (click)="selectObject(marker.object.id); $event.stopPropagation()"
                 [style.left.%]="marker.point.left"
                 [style.top.%]="marker.point.top"
                 [style.--semantic-color]="marker.meta.color"
@@ -99,7 +100,9 @@
                 "
               >
                 <span class="semantic-badge">{{ marker.meta.badge }}</span>
-                <span class="semantic-label">{{ marker.meta.label }}</span>
+                @if (selectedObjectId() === marker.object.id) {
+                  <span class="semantic-label">{{ marker.meta.label }}</span>
+                }
               </div>
             }
 

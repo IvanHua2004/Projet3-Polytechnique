@@ -209,7 +209,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px 2px 2px;
+  padding: 2px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.88);
   border: 1.5px solid var(--semantic-color, #a855f7);
@@ -253,9 +253,14 @@
   overflow-y: auto;
 }
 
+.semantic-marker {
+  cursor: pointer;
+}
+
 .semantic-marker.selected {
   z-index: 4;
-  transform: translate(-50%, -50%) scale(1.25);
+  padding-right: 6px;
+  transform: translate(-50%, -50%) scale(1.1);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantic-color, #a855f7) 45%, transparent);
 }
 
