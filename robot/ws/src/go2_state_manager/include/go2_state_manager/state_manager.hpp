@@ -30,11 +30,13 @@
 #include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
+#include "go2_nav/map_reach.hpp"
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -117,6 +119,7 @@ STATE_MANAGER_INTERNALS:
     bool entering_geofence = false);
   void send_trajectory_goal();
   void trajectory_result(rclcpp_action::ResultCode code);
+  void step_trajectory();
   void advance_trajectory();
   void abandon_trajectory(uint8_t status, const std::string & message);
   void end_trajectory(uint8_t status, const std::string & message);
@@ -136,10 +139,15 @@ STATE_MANAGER_INTERNALS:
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
-  // In "map", from TF: every other <ns>/base_footprint.
-  std::vector<go2_nav::ZonePoint> other_robot_positions() const;
+  // In "map", from TF: every other robot's <ns>/<name>; its <ns>/map is where it started.
+  std::vector<go2_nav::ZonePoint> other_robot_frames(const std::string & name) const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
+  // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
+  // inside the zone, without leaving it.
+  go2_nav::ZonePoint nav_step(const go2_nav::ZonePoint & goal) const;
+  // Closer to goal by RTH_PROGRESS_RESET_DISTANCE than at best, which it then becomes.
+  bool closer_to(const go2_nav::ZonePoint & goal, double & best) const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
@@ -217,6 +225,12 @@ STATE_MANAGER_INTERNALS:
   int trajectory_abort_limit_{defaults::TRAJECTORY_ABORT_LIMIT};
   int trajectory_abort_count_{0};
   uint64_t trajectory_goal_sequence_{0};
+  // The goal sent stops short of the waypoint, off this robot's map: reaching it, aim again.
+  bool trajectory_step_{false};
+  double trajectory_step_distance_{std::numeric_limits<double>::infinity()};
+  // Edges reached in a row without getting closer, up to nav_abort_limit.
+  int trajectory_step_misses_{0};
+  rclcpp::TimerBase::SharedPtr trajectory_step_timer_;
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   uint8_t previous_state_{RobotState::IDLE};
   double robot_radius_{defaults::ROBOT_RADIUS};
@@ -248,6 +262,8 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
     exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;

@@ -26,6 +26,9 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
   map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
     "/map", rclcpp::QoS(1).transient_local(),
     std::bind(&FrontierExplorerNode::mapCallback, this, std::placeholders::_1));
+  own_map_subscription_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
+    "map", rclcpp::QoS(1).reliable().transient_local(),
+    [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
   status_publisher_ = this->create_publisher<go2_msgs::msg::ExplorationStatus>(
@@ -132,6 +135,7 @@ void FrontierExplorerNode::startExploration(
   consecutive_empty_goals_ = 0;
   consecutive_goal_failures_ = 0;
   entry_attempts_ = 0;
+  entry_distance_ = std::numeric_limits<double>::infinity();
   drops_.clear();
   visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
@@ -287,6 +291,7 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   const go2_nav::ZonePoint robot{robot_position.x, robot_position.y};
   if (!zone_ || zone_->contains(robot, FrontierExplorer::ROBOT_RADIUS)) {
     entry_attempts_ = 0;
+    entry_distance_ = std::numeric_limits<double>::infinity();
     return false;
   }
   // Clear of where the other robots walk in, or the second one cannot get there.
@@ -296,7 +301,13 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   if (!entry) {
     return false;
   }
-  // However the last one ended (Nav2 may succeed short of a blocked entry), the robot is still out.
+  // However the last one ended (Nav2 may succeed short of a blocked entry), the robot is still out;
+  // but one that got it closer, such as a step to the edge of its map, was no failure.
+  const double distance = std::hypot(entry->x - robot.x, entry->y - robot.y);
+  if (distance < entry_distance_ - PROGRESS_DISTANCE) {
+    entry_distance_ = distance;
+    entry_attempts_ = 0;
+  }
   if (++entry_attempts_ > MAX_CONSECUTIVE_GOAL_FAILURES) {
     RCLCPP_ERROR(this->get_logger(), "Could not enter the safety zone, giving up.");
     exploration_active_ = false;
@@ -307,12 +318,18 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   RCLCPP_INFO(
     this->get_logger(), "Outside the safety zone (x=%.2f, y=%.2f), entering it first.",
     robot.x, robot.y);
+  const go2_nav::ZonePoint step = stepToward(*entry);
+  if (step.x != entry->x || step.y != entry->y) {
+    RCLCPP_INFO(
+      this->get_logger(), "The way in is off this robot's map: walking to (%.2f, %.2f) first.",
+      step.x, step.y);
+  }
   geometry_msgs::msg::PoseStamped goal;
   goal.header.frame_id = map_frame_;
   goal.header.stamp = this->get_clock()->now();
-  goal.pose.position.x = entry->x;
-  goal.pose.position.y = entry->y;
-  const double yaw = std::atan2(entry->y - robot.y, entry->x - robot.x);
+  goal.pose.position.x = step.x;
+  goal.pose.position.y = step.y;
+  const double yaw = std::atan2(step.y - robot.y, step.x - robot.x);
   goal.pose.orientation.z = std::sin(yaw / 2.0);
   goal.pose.orientation.w = std::cos(yaw / 2.0);
   sendGoal(goal, true);
@@ -446,6 +463,31 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
   // Not a Nav2 failure: the cancelled result is not counted.
   giving_way_ = true;
   nav_client_->async_cancel_all_goals();
+}
+
+go2_nav::ZonePoint FrontierExplorerNode::stepToward(const go2_nav::ZonePoint & goal)
+{
+  if (!own_map_) {
+    return goal;
+  }
+  go2_nav::OwnMap map;
+  try {
+    const auto t =
+      tf_buffer_.lookupTransform(map_frame_, own_map_->header.frame_id, tf2::TimePointZero);
+    const auto & q = t.transform.rotation;
+    map.frame_x = t.transform.translation.x;
+    map.frame_y = t.transform.translation.y;
+    map.frame_yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+  } catch (const tf2::TransformException &) {
+    return goal;
+  }
+  map.cells = own_map_->data;
+  map.width = static_cast<int>(own_map_->info.width);
+  map.height = static_cast<int>(own_map_->info.height);
+  map.resolution = own_map_->info.resolution;
+  map.origin_x = own_map_->info.origin.position.x;
+  map.origin_y = own_map_->info.origin.position.y;
+  return go2_nav::step_toward(map, goal).value_or(goal);
 }
 
 std::vector<go2_nav::ZonePoint> FrontierExplorerNode::otherRobotPositions()

@@ -98,6 +98,27 @@ protected:
     ASSERT_TRUE(manager->nav_client_->wait_for_action_server(5s));
   }
 
+  // This robot's own map: from x = 0 to length, y = -2 to 2, every cell free.
+  void own_map(double length)
+  {
+    auto map = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+    map->header.frame_id = "test_own_map";
+    map->info.resolution = 0.1F;
+    map->info.width = static_cast<uint32_t>(std::lround(length / 0.1));
+    map->info.height = 40;
+    map->info.origin.position.y = -2.0;
+    map->data.assign(static_cast<size_t>(map->info.width) * map->info.height, 0);
+    manager->own_map_ = map;
+    place("map", "test_own_map", 0.0, 0.0);
+  }
+
+  geometry_msgs::msg::Point last_goal()
+  {
+    spin_nodes();
+    EXPECT_FALSE(goals.empty());
+    return goals.empty() ? geometry_msgs::msg::Point() : goals.back()->get_goal()->pose.pose.position;
+  }
+
   rclcpp_action::Server<NavigateToPose>::SharedPtr navigation_server;
   std::vector<std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>> goals;
 };
@@ -368,4 +389,48 @@ TEST_F(GeofenceTest, TwoRobotsWalkInToPointsApart)
   ASSERT_EQ(manager->trajectory_.size(), 1U);
   const auto & target = manager->trajectory_[0];
   EXPECT_GE(std::hypot(target.x - (3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH), target.y), 1.2 - 1e-6);
+}
+
+TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
+{
+  serve_navigation();
+  own_map(10.0);
+  place_robot(5.0, 0.0);
+  ASSERT_TRUE(set(rectangle(27.0, -1.0, 33.0, 1.0))->success);
+  manager->enter_geofence_if_outside();
+  ASSERT_EQ(manager->state_, RobotState::NAVIGATING);
+
+  // Nav2 plans on this map only: the entry, 17 m past its edge, would fail at once.
+  const auto step = last_goal();
+  EXPECT_NEAR(step.x, 9.95, EPSILON);
+  EXPECT_TRUE(manager->trajectory_step_);
+
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+
+  // Walking, the robot has mapped the way in.
+  own_map(40.0);
+  manager->send_trajectory_goal();
+  const auto entry = last_goal();
+  EXPECT_NEAR(entry.x, 27.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_FALSE(manager->trajectory_step_);
+}
+
+TEST_F(GeofenceTest, AnEdgeReachedAgainWithoutGettingCloserBlocksTheWalk)
+{
+  serve_navigation();
+  own_map(10.0);
+  place_robot(5.0, 0.0);
+  ASSERT_TRUE(set(rectangle(27.0, -1.0, 33.0, 1.0))->success);
+  manager->enter_geofence_if_outside();
+  last_goal();
+
+  for (int reached = 0; reached <= manager->abort_limit_; ++reached) {
+    manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+    ASSERT_EQ(manager->state_, RobotState::NAVIGATING);
+  }
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_EQ(manager->state_, RobotState::IDLE);
+  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité est inaccessible");
 }

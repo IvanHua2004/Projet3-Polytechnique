@@ -38,6 +38,8 @@ inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
 inline constexpr const char * GEOFENCE = "geofence";
+// This robot's own SLAM map, the only one its Nav2 plans on.
+inline constexpr const char * OWN_MAP = "map";
 }  // namespace topics
 
 namespace services

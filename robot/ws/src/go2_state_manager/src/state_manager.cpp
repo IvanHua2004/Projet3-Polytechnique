@@ -104,6 +104,9 @@ void StateManager::create_interfaces()
   // and pitch are always zero.
   imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
     topics::IMU, rclcpp::SensorDataQoS(), std::bind(&StateManager::imu_callback, this, _1));
+  own_map_subscription_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
+    topics::OWN_MAP, rclcpp::QoS(1).reliable().transient_local(),
+    [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
   safety_alert_publisher_ =
     create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(

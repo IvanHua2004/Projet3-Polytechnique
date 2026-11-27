@@ -22,6 +22,7 @@
 
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_nav/geofence.hpp"
+#include "go2_nav/map_reach.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_goal.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
@@ -106,6 +107,9 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
   rclcpp::Subscription<geometry_msgs::msg::PolygonStamped>::SharedPtr zone_subscription_;
   std::optional<go2_nav::Geofence> zone_;
+  // This robot's own SLAM map, the only one its Nav2 plans on; latest_map_ is the merged one.
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -132,6 +136,8 @@ private:
   // Only the latest goal's feedback and result count.
   uint64_t goal_sequence_{0};
   int entry_attempts_{0};
+  // Nearest the robot has come to the zone's entry: getting closer resets entry_attempts_.
+  double entry_distance_{std::numeric_limits<double>::infinity()};
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
@@ -160,6 +166,8 @@ private:
   void onDropAnnounced(const geometry_msgs::msg::Pose & drop);
   void onZone(const geometry_msgs::msg::PolygonStamped & zone);
   bool sendZoneEntryGoal(const robot_utils::Point2D & robot_position);
+  // Toward goal (map frame), as far as Nav2, which plans on the robot's own map only, can go.
+  go2_nav::ZonePoint stepToward(const go2_nav::ZonePoint & goal);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   // In the map frame, from TF: every other <ns>/base_footprint.
   std::vector<go2_nav::ZonePoint> otherRobotPositions();

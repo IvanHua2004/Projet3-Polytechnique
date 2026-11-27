@@ -449,6 +449,17 @@ A return home overrides the zone: the robot drops it and goes straight to its
 base, and while `RETURNING` it refuses a new zone but takes its removal. The
 backend removes the zone for the whole fleet on a return to base.
 
+Nav2 plans on the robot's own SLAM map, while the dashboard and the explorer
+show the merged one. A zone or a waypoint that only the other robot has
+mapped is off that map, and Nav2 fails such a goal at once ("outside
+bounds"). The state manager and the explorer then send the robot first to the
+free cell of its own map nearest the goal, at least 0.5 m from any wall
+(`go2_nav::step_toward`), and aim again once it is reached and SLAM has drawn
+what the robot now sees. A step that gets the robot closer is no failure. In
+the state manager, `nav_abort_limit` steps in a row that do not get it 1 m
+closer block the trajectory; in the explorer,
+10 entry goals in a row that do not get it 0.5 m closer fail the exploration.
+
 `go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
 the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
 While the robot's whole body is inside, a band along the edge is lethal and the

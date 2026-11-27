@@ -59,6 +59,8 @@ void StateManager::start_trajectory(
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
+  trajectory_step_misses_ = 0;
+  trajectory_step_distance_ = std::numeric_limits<double>::infinity();
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ =
     entering_geofence_ ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
@@ -73,8 +75,16 @@ void StateManager::send_trajectory_goal()
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
   goal.pose.header.frame_id = MAP_FRAME;
-  goal.pose.pose.position = trajectory_.at(trajectory_index_);
-  goal.pose.pose.position.z = 0.0;
+  const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
+  const go2_nav::ZonePoint step = nav_step({waypoint.x, waypoint.y});
+  trajectory_step_ = step.x != waypoint.x || step.y != waypoint.y;
+  if (trajectory_step_) {
+    RCLCPP_INFO(
+      get_logger(), "Waypoint %zu is off this robot's map: walking to (%.2f, %.2f) first",
+      trajectory_index_ + 1, step.x, step.y);
+  }
+  goal.pose.pose.position.x = step.x;
+  goal.pose.pose.position.y = step.y;
   goal.pose.pose.orientation.w = 1.0;
 
   const auto sequence = ++trajectory_goal_sequence_;
@@ -113,7 +123,9 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   }
   const bool retry =
     code == rclcpp_action::ResultCode::ABORTED && trajectory_abort_count_ < trajectory_abort_limit_;
-  if (code == rclcpp_action::ResultCode::SUCCEEDED) {
+  if (code == rclcpp_action::ResultCode::SUCCEEDED && trajectory_step_) {
+    step_trajectory();
+  } else if (code == rclcpp_action::ResultCode::SUCCEEDED) {
     advance_trajectory();
   } else if (retry) {
     ++trajectory_abort_count_;
@@ -133,10 +145,35 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   }
 }
 
+void StateManager::step_trajectory()
+{
+  // At the edge of its map: aim again once SLAM has drawn what it now sees.
+  const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
+  if (closer_to({waypoint.x, waypoint.y}, trajectory_step_distance_)) {
+    trajectory_step_misses_ = 0;
+  } else if (++trajectory_step_misses_ > abort_limit_) {
+    end_trajectory(
+      TrajectoryStatus::BLOCKED,
+      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
+    return;
+  }
+  const uint64_t sequence = trajectory_goal_sequence_;
+  trajectory_step_timer_ = create_wall_timer(
+    timing::RTH_ABORT_RETRY_DELAY, [this, sequence]() {
+      trajectory_step_timer_->cancel();
+      if (sequence == trajectory_goal_sequence_ && state_ == RobotState::NAVIGATING) {
+        send_trajectory_goal();
+      }
+    });
+}
+
 void StateManager::advance_trajectory()
 {
   ++trajectory_index_;
   trajectory_abort_count_ = 0;
+  trajectory_step_misses_ = 0;
+  trajectory_step_distance_ = std::numeric_limits<double>::infinity();
   if (trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = trajectory_.size() - 1;
     end_trajectory(

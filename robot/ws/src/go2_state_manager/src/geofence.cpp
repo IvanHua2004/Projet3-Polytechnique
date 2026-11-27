@@ -15,6 +15,11 @@ namespace go2_state_manager
 {
 namespace
 {
+double yaw_of(const geometry_msgs::msg::Quaternion & q)
+{
+  return std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+}
+
 std::string format_number(double value)
 {
   char text[32];
@@ -166,12 +171,13 @@ void StateManager::enter_geofence_if_outside()
     format_point(*entry), true);
 }
 
-std::vector<go2_nav::ZonePoint> StateManager::other_robot_positions() const
+std::vector<go2_nav::ZonePoint> StateManager::other_robot_frames(const std::string & name) const
 {
-  const std::string suffix = "/base_footprint";
+  const std::string suffix = "/" + name;
+  const std::string own = robot_frame_.substr(0, robot_frame_.rfind('/') + 1) + name;
   std::vector<go2_nav::ZonePoint> positions;
   for (const std::string & frame : tf_buffer_->getAllFrameNames()) {
-    if (frame == robot_frame_ || frame.size() <= suffix.size() ||
+    if (frame == own || frame.size() <= suffix.size() ||
       frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
     {
       continue;
@@ -190,8 +196,8 @@ std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   const go2_nav::ZonePoint & position) const
 {
   return go2_nav::shared_entry_point(
-    *geofence_, position, other_robot_positions(), robot_radius_, go2_nav::GEOFENCE_ENTRY_DEPTH,
-    2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
+    *geofence_, position, other_robot_frames("base_footprint"), robot_radius_,
+    go2_nav::GEOFENCE_ENTRY_DEPTH, 2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
@@ -203,6 +209,50 @@ std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
   } catch (const tf2::TransformException &) {
     return std::nullopt;
   }
+}
+
+go2_nav::ZonePoint StateManager::nav_step(const go2_nav::ZonePoint & goal) const
+{
+  if (!own_map_) {
+    return goal;
+  }
+  go2_nav::OwnMap map;
+  try {
+    const auto t = tf_buffer_->lookupTransform(
+      MAP_FRAME, own_map_->header.frame_id, tf2::TimePointZero).transform;
+    map.frame_x = t.translation.x;
+    map.frame_y = t.translation.y;
+    map.frame_yaw = yaw_of(t.rotation);
+  } catch (const tf2::TransformException &) {
+    return goal;
+  }
+  map.cells = own_map_->data;
+  map.width = static_cast<int>(own_map_->info.width);
+  map.height = static_cast<int>(own_map_->info.height);
+  map.resolution = own_map_->info.resolution;
+  map.origin_x = own_map_->info.origin.position.x;
+  map.origin_y = own_map_->info.origin.position.y;
+  // Inside the zone, the outside is lethal to the planner.
+  std::optional<go2_nav::Geofence> allowed;
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (geofence_ && position && geofence_->contains(*position, robot_radius_)) {
+    allowed = geofence_->shrunk(robot_radius_);
+  }
+  return go2_nav::step_toward(map, goal, allowed ? &*allowed : nullptr).value_or(goal);
+}
+
+bool StateManager::closer_to(const go2_nav::ZonePoint & goal, double & best) const
+{
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (!position) {
+    return false;
+  }
+  const double distance = std::hypot(position->x - goal.x, position->y - goal.y);
+  if (distance >= best - RTH_PROGRESS_RESET_DISTANCE) {
+    return false;
+  }
+  best = distance;
+  return true;
 }
 
 void StateManager::set_geofence_callback(
