@@ -1,0 +1,27 @@
+<div
+  class="marker"
+  tabindex="0"
+  role="img"
+  [attr.aria-label]="meta().label"
+  [attr.aria-describedby]="tooltipId"
+  [style.left.%]="left()"
+  [style.top.%]="top()"
+  [style.--semantic-color]="meta().color"
+  [class.below]="below()"
+  [class.align-start]="alignStart()"
+  [class.align-end]="alignEnd()"
+>
+  <span class="badge" aria-hidden="true">{{ meta().badge }}</span>
+
+  <span class="card" role="tooltip" [id]="tooltipId">
+    <span class="card-name">{{ meta().label }}</span>
+    <span class="card-row">
+      <span class="card-label">Position</span>
+      <span class="card-value">
+        x {{ object().x | number: positionFormat }}<span class="card-unit">m</span>
+        <span class="card-separator" aria-hidden="true"></span>
+        y {{ object().y | number: positionFormat }}<span class="card-unit">m</span>
+      </span>
+    </span>
+  </span>
+</div>
