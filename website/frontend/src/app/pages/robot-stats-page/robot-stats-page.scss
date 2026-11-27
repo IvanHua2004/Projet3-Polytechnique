@@ -25,20 +25,65 @@
   font-variant-numeric: tabular-nums;
 }
 
-.battery-threshold-bar {
+.battery-threshold-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.82rem;
+}
+
+.threshold-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.threshold-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
-  margin-bottom: 1.5rem;
-  padding: 0.85rem 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
+  gap: 0.45rem;
 }
 
 .threshold-label {
-  font-size: 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.threshold-active-pill,
+.threshold-draft-pill,
+.threshold-saved-pill {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.threshold-active-pill {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.threshold-draft-pill {
+  border: 1px solid color-mix(in srgb, var(--amber) 50%, transparent);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.threshold-saved-pill {
+  border: 1px solid color-mix(in srgb, var(--green) 50%, transparent);
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--green);
   font-weight: 600;
 }
 
@@ -46,11 +91,43 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
+}
+
+.threshold-presets {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.threshold-preset-btn {
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.threshold-preset-btn:hover {
+  border-color: var(--amber);
+}
+
+.threshold-preset-btn.active {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--amber);
 }
 
 .threshold-slider {
-  width: 9rem;
+  width: 7.5rem;
   accent-color: var(--amber);
   cursor: pointer;
 }
@@ -58,37 +135,71 @@
 .threshold-number-wrap {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.2rem;
 }
 
 .threshold-input {
-  width: 4.25rem;
-  padding: 0.35rem 0.5rem;
+  width: 3.4rem;
+  padding: 0.2rem 0.35rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .threshold-unit {
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.threshold-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.threshold-secondary-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.28em 0.65em;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.threshold-secondary-btn:hover:not(:disabled) {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.threshold-secondary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .threshold-apply-btn {
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  padding: 0.4em 1em;
-  border: 2px solid var(--amber);
-  border-radius: 8px;
+  padding: 0.28em 0.75em;
+  border: 1.5px solid var(--amber);
+  border-radius: 6px;
   background: transparent;
   color: var(--amber);
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .threshold-apply-btn:hover:not(:disabled) {
@@ -103,13 +214,14 @@
 }
 
 .threshold-feedback {
-  font-size: 0.85rem;
+  margin: 0;
+  font-size: 0.78rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.threshold-feedback.threshold-ok {
-  color: var(--green);
+.threshold-feedback.threshold-warning {
+  color: var(--amber);
 }
 
 .threshold-feedback.threshold-error {
@@ -121,7 +233,10 @@
   min-height: 0;
   --gap: clamp(1rem, 2.5vw, 1.75rem);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr)
+  );
   grid-auto-rows: minmax(min-content, 1fr);
   align-content: stretch;
   align-items: stretch;
@@ -140,7 +255,10 @@
   color: inherit;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
 }
 
 @media (hover: hover) {
@@ -172,7 +290,9 @@
   flex-shrink: 0;
   border: 2px solid var(--border);
   border-radius: 4px;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .robot-card.selected {
@@ -367,7 +487,9 @@
   padding: 0.6em 1.6em;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .start-mission-btn {
@@ -404,7 +526,9 @@
   border: 2px solid var(--amber);
   color: var(--amber);
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .rth-mission-btn:hover:not(:disabled) {
@@ -436,7 +560,9 @@
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .identify-button {

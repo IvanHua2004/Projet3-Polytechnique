@@ -309,3 +309,31 @@ def test_a_robot_is_reported_online_each_time_it_is_heard_again(monkeypatch):
     robots.mark_silent_robots_offline()
     subscribed["on_message"]("go2_1", {"state": 0, "battery_percent": 90.0})
     assert online_ids == ["go2_1", "go2_1"]
+
+
+def test_rth_endpoint_clears_geofence_and_notifies_clients(client, robots, monkeypatch):
+    emitted = []
+    monkeypatch.setattr(extensions.robot_client, "return_home", lambda robot_id: (True, "ok"))
+    monkeypatch.setattr(socket_events.socketio, "emit", lambda event, data=None: emitted.append((event, data)))
+    extensions.geofence.store(ZONE)
+
+    response = client.post("/api/robots/go2_1/return_home")
+
+    assert response.status_code == OK_CODE
+    assert extensions.geofence.zone is None
+    assert robots == [("go2_1", None, False), ("go2_2", None, False)]
+    assert (SocketEvent.GEOFENCE_UPDATE, {"zone": None}) in emitted
+
+
+def test_autonomous_returning_state_clears_geofence(monkeypatch):
+    emitted = []
+    resent = []
+    monkeypatch.setattr(socket_events.socketio, "emit", lambda event, data=None: emitted.append((event, data)))
+    monkeypatch.setattr(socket_events, "resend_geofence", resent.append)
+    extensions.geofence.store(ZONE)
+
+    socket_events.emit_state_update("go2_1", RobotState.RETURNING)
+
+    assert extensions.geofence.zone is None
+    assert (SocketEvent.GEOFENCE_UPDATE, {"zone": None}) in emitted
+    assert resent == ["go2_2"]

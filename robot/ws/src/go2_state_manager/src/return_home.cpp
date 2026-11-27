@@ -138,6 +138,9 @@ bool StateManager::return_home()
     return false;
   }
 
+  if (geofence_) {
+    apply_geofence(std::nullopt);
+  }
   reset_return_home();
   aim_return_home();
   rth_abort_count_ = 0;

@@ -136,17 +136,19 @@ TEST_F(GeofenceTest, TakesAZoneAwayFromItsBase)
   EXPECT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0), true)->success);
 }
 
-// The base outside the zone: home is the zone's point nearest it.
-TEST_F(GeofenceTest, ReturnsHomeAsFarAsTheZoneAllows)
+// RTH removes any active safety zone so the robot returns all the way home
+// and the operator must define a new zone afterwards.
+TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
 {
   ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
+  ASSERT_TRUE(manager->geofence_.has_value());
   ASSERT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, RobotState::RETURNING);
-  ASSERT_TRUE(manager->rth_entry_.has_value());
-  EXPECT_NEAR(manager->rth_entry_->x, 2.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
-  EXPECT_NEAR(manager->rth_entry_->y, 0.0, EPSILON);
+  EXPECT_FALSE(manager->geofence_.has_value());
+  EXPECT_FALSE(manager->rth_entry_.has_value());
+  EXPECT_FALSE(manager->reentry_pending_);
 
-  // A new zone while returning: aimed again.
+  // A new zone set while returning still aims as far as the new zone allows.
   ASSERT_TRUE(set(rectangle(3.0, -1.0, 6.0, 1.0))->success);
   EXPECT_EQ(manager->state_, RobotState::RETURNING);
   ASSERT_TRUE(manager->rth_entry_.has_value());
@@ -157,10 +159,11 @@ TEST_F(GeofenceTest, ReturnsHomeAsFarAsTheZoneAllows)
   EXPECT_FALSE(manager->rth_entry_.has_value());
 }
 
-TEST_F(GeofenceTest, ReturnsHomeItselfWhenTheBaseIsInsideTheZone)
+TEST_F(GeofenceTest, ClearsGeofenceEvenWhenBaseIsInsideTheZone)
 {
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
+  EXPECT_FALSE(manager->geofence_.has_value());
   EXPECT_FALSE(manager->rth_entry_.has_value());
 }
 
@@ -379,8 +382,8 @@ TEST_F(GeofenceTest, TurnsABaseKeptInARotatedMap)
 
 TEST_F(GeofenceTest, ArrivesOnlyWithItsBodyInsideTheZone)
 {
-  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
+  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   place_robot(2.0, 0.0);
   EXPECT_FALSE(manager->rth_arrived());
   place_robot(2.6, 0.0);
@@ -389,8 +392,8 @@ TEST_F(GeofenceTest, ArrivesOnlyWithItsBodyInsideTheZone)
 
 TEST_F(GeofenceTest, AnUnknownDistanceIsSaidSo)
 {
-  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
+  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   GoalHandleResult result;
   result.code = rclcpp_action::ResultCode::CANCELED;
   manager->rth_result_callback(result);
