@@ -6,6 +6,7 @@
     <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
     <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
     <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
+    <span class="summary-item status-moving">En déplacement: <strong>{{ count(robotStatus.Moving) }}</strong></span>
     <span class="summary-item status-returning">Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span>
     <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
     <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
@@ -98,7 +99,7 @@
             (keydown.enter)="$event.stopPropagation()"
             (keydown.space)="$event.stopPropagation()"
           >
-            RTH
+            Retour à la base
           </button>
         </div>
         @if (identifyError(robot.id); as message) {

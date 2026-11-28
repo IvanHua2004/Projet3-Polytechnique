@@ -3,7 +3,6 @@ from datetime import datetime
 import pytest
 
 import mission_logger as mission_logger_module
-from constants.mission import MissionKind
 from constants.mission_record_status import MissionRecordStatus
 from constants.robot_state import RobotState
 from mission_logger import MissionLogger
@@ -459,26 +458,33 @@ def test_log_says_whether_the_event_went_into_a_mission(logger):
 
 
 def test_missions_started_on_different_robots_run_side_by_side(logger):
-    logger.start(["go2_1"], kind=MissionKind.TRAJECTORY)
-    logger.update_map(OLDER_MAP)
-    logger.start(["go2_2"], kind=MissionKind.TRAJECTORY)
-    logger.log("go2_1", RobotState.NAVIGATING)
-    logger.log("go2_2", RobotState.NAVIGATING)
+    logger.start(["go2_1"])
+    logger.start(["go2_2"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.log("go2_2", RobotState.EXPLORING)
     logger.log("go2_1", RobotState.IDLE)
-    logger.update_map(MAP)
     logger.log("go2_2", RobotState.IDLE)
 
-    assert [event["event"] for event in logger.mission(1)["events"]] == ["NAVIGATING", "IDLE"]
-    assert [event["event"] for event in logger.mission(2)["events"]] == ["NAVIGATING", "IDLE"]
-    assert (logger.mission_map(1), logger.mission_map(2)) == (OLDER_MAP, MAP)
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["EXPLORING", "IDLE"]
+    assert [event["event"] for event in logger.mission(2)["events"]] == ["EXPLORING", "IDLE"]
+
+
+def test_trajectories_recorded_before_are_not_missions(logger):
+    logger._missions.insert({"started_at": "2026-11-24T10:00:00+00:00", "kind": "TRAJECTORY",
+                             "robots": ["go2_1"], "events": []})
+    logger.start(["go2_1"])
+
+    assert [mission["id"] for mission in logger.missions()] == [2]
+    assert logger.count() == 1
+    assert logger.mission(1) is None
 
 
 def test_a_mission_started_alongside_another_only_takes_its_own_robots_states(logger, monkeypatch):
     monkeypatch.setattr(mission_logger_module.time, "monotonic", lambda: 10.0)
     logger.log("go2_1", RobotState.NAVIGATING)
     logger.log("go2_2", RobotState.NAVIGATING)
-    logger.start(["go2_1"], since=5.0, kind=MissionKind.TRAJECTORY)
-    logger.start(["go2_2"], since=5.0, kind=MissionKind.TRAJECTORY)
+    logger.start(["go2_1"], since=5.0)
+    logger.start(["go2_2"], since=5.0)
 
     assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_1", "NAVIGATING")]
     assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [("go2_2", "NAVIGATING")]

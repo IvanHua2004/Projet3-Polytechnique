@@ -14,7 +14,6 @@ export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
 
 export const MISSION_KIND_LABEL: Record<MissionKind, string> = {
   [MissionKind.Exploration]: 'Exploration',
-  [MissionKind.Trajectory]: 'Trajectoire manuelle',
 };
 
 export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';
@@ -39,4 +38,3 @@ export const EVENT_TIME_FORMAT = 'h:mm:ss a';
 export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const DISTANCE_FORMAT = '1.1-1';
-

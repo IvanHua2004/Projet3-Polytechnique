@@ -2,9 +2,10 @@ import logging
 import math
 import re
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
 
 from constants.http_status import (
@@ -22,9 +23,9 @@ from constants.mission import (
     DESCENDING_ORDER,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
-    MissionKind,
 )
 from constants.mission_status import MissionStatus
+from constants.trajectory import TrajectoryMode
 from constants.obstacle import (
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
@@ -34,8 +35,9 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import alert_logger, mission_logger, obstacles, robot_client
+from extensions import alert_logger, mission_logger, obstacles, path_planner, robot_client
 from mission_analysis import analyse
+from path_planner import PlanningError, robot_obstacles
 from robot_client import RobotUnavailable, UnknownRobot
 from socket_events import emit_missions_update, emit_obstacles_update
 from schemas import TrajectorySchema, validation_message
@@ -85,18 +87,15 @@ def return_home_robot(robot_id):
 
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
-def follow_trajectory(robot_id):
-    requested_at = time.monotonic()
+def follow_trajectory(robot_id: str) -> tuple[Response, int]:
     try:
-        waypoints = _waypoints_from(request.get_json(silent=True))
+        trajectory = TrajectorySchema.model_validate(request.get_json(silent=True)).model_dump()
     except ValidationError as error:
         return jsonify(id=robot_id, accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
+    waypoints, mode = trajectory["waypoints"], TrajectoryMode(trajectory["mode"])
     try:
-        accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
+        accepted, message = robot_client.follow_trajectory(robot_id, waypoints, mode)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
-        if accepted:
-            mission_logger.start([robot_id], requested_at, MissionKind.TRAJECTORY)
-            emit_missions_update()
     except UnknownRobot as error:
         accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
     except RobotUnavailable as error:
@@ -118,18 +117,30 @@ def cancel_trajectory(robot_id):
     return jsonify(id=robot_id, accepted=accepted, message=message), status_code
 
 
-def _waypoints_from(body):
-    return TrajectorySchema.model_validate(body).model_dump()["waypoints"]
-
-
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
 def goto_robot(robot_id):
     return _not_implemented()
 
 
 @api.route("/api/robots/<robot_id>/paths", methods=["GET"])
-def get_robot_paths(robot_id):
-    return _not_implemented()
+def get_robot_paths(robot_id: str) -> tuple[Response, int]:
+    destination = {"x": request.args.get("x", type=float), "y": request.args.get("y", type=float)}
+    if not all(_number(value) for value in destination.values()):
+        return jsonify(id=robot_id, message="x and y must be numbers"), BAD_REQUEST_CODE
+    try:
+        position = robot_client.position(robot_id)
+    except UnknownRobot as error:
+        return jsonify(id=robot_id, message=str(error)), MISSION_REFUSED_CODE
+    if position is None:
+        return jsonify(id=robot_id, message="La position du robot est inconnue"), MISSION_REFUSED_CODE
+    try:
+        paths = path_planner.candidates((position["x"], position["y"]), (destination["x"], destination["y"]),
+                                        list(obstacles.values()) + robot_obstacles(robot_client.positions(), robot_id))
+    except PlanningError as error:
+        return jsonify(id=robot_id, message=str(error)), MISSION_REFUSED_CODE
+    logger.info("%d candidate path(s) for %s to (%.2f, %.2f)", len(paths), robot_id,
+                destination["x"], destination["y"])
+    return jsonify(id=robot_id, destination=destination, paths=paths), OK_CODE
 
 
 @api.route("/api/robots/<robot_id>/geofence", methods=["POST"])
@@ -297,8 +308,12 @@ def battery_threshold():
     return _not_implemented()
 
 
-def _send_to_robots(command):
-    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+def _send_to_robots(command: Callable[[str], tuple[bool, str]],
+                    skip: Callable[[str], bool] = lambda robot_id: False) -> tuple[list[str], dict, int]:
+    requested = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+    robot_ids = [robot_id for robot_id in requested if not skip(robot_id)]
+    if not robot_ids:
+        return robot_ids, {}, MISSION_REFUSED_CODE
 
     def send(robot_id):
         try:
@@ -343,8 +358,9 @@ def start_mission():
 
 
 @api.route("/api/mission/stop", methods=["POST"])
-def stop_mission():
-    robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission)
+def stop_mission() -> tuple[Response, int]:
+    robot_ids, results, status_code = _send_to_robots(
+        robot_client.stop_mission, robot_client.is_following_trajectory)
     logger.info("Mission stop: %s", results)
 
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR

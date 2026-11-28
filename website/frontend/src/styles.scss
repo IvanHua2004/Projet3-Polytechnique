@@ -16,6 +16,7 @@
   --pink: #f472b6;
   --orange: #f97316;
   --teal: #14b8a6;
+  --purple: rgb(136, 0, 255);
   --text: #e6f7fb;
   --text-muted: #9db3bd;
 }
@@ -70,7 +71,8 @@ body {
 .status-online { color: var(--green); }
 .status-starting { color: var(--violet); }
 .status-mission { color: var(--blue); }
-.status-returning { color: rgb(136, 0, 255); }
+.status-moving { color: var(--teal); }
+.status-returning { color: var(--purple); }
 .status-maintenance { color: var(--amber); }
 .status-offline { color: var(--red); }
 .status-identifying { color: var(--pink); }
@@ -85,7 +87,8 @@ body {
 .status-online-bg { background: var(--green); }
 .status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
-.status-returning-bg { background: var(--blue); }
+.status-moving-bg { background: var(--teal); }
+.status-returning-bg { background: var(--purple); }
 .status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
 .status-identifying-bg { background: var(--pink); }

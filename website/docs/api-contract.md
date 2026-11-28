@@ -63,11 +63,15 @@ the frontend receives.
 
 // POST trajectory: 1 to 50 waypoints in the map frame. 200 accepted, 400 bad
 // waypoints, 409 refused (robot not IDLE, Nav2 not ready), 503 unreachable.
-{ "waypoints": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }] }
+// mode is WAYPOINTS (default) or DESTINATION, the path chosen among GET paths.
+{ "waypoints": [{ "x": 1.0, "y": 2.0 }, { "x": 3.5, "y": -1.2 }], "mode": "WAYPOINTS" }
 // → 200 { "id": "go2_1", "accepted": true, "message": "Following 2 waypoint(s)" }
 
-// GET paths?x=1&y=2
-// → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
+// GET paths?x=1&y=2: 200, 400 bad destination, 409 no map, no robot position,
+// destination outside the navigable space or no path
+// → 200 { "id": "go2_1", "destination": { "x": 1, "y": 2 }, "paths": [
+//   { "id": "path-1", "length": 4.2, "waypoints": [{ "x": 1, "y": 2 }] }, ...] }
+// The chosen path's waypoints are then sent with POST trajectory.
 
 // POST geofence
 { "min": { "x": 0, "y": 0 }, "max": { "x": 3, "y": 2 } }

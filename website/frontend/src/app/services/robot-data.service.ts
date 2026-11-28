@@ -18,14 +18,21 @@ export class RobotDataService {
   private readonly robots = signal<RobotStat[]>([]);
   private readonly selectedIds = signal(new Set<string>());
   private readonly fetchFailed = signal(false);
+  private readonly travelers = signal<ReadonlySet<string>>(new Set());
 
-  readonly all = this.robots.asReadonly();
+  readonly all = computed(() =>
+    this.robots().map((robot) =>
+      robot.status === RobotStatus.Mission && this.travelers().has(robot.id)
+        ? { ...robot, status: RobotStatus.Moving }
+        : robot,
+    ),
+  );
   readonly loadFailed = this.fetchFailed.asReadonly();
 
   readonly selectedCount = computed(() => this.selectedIds().size);
 
   readonly selectedNames = computed(() =>
-    this.robots()
+    this.all()
       .filter((robot) => this.selectedIds().has(robot.id))
       .map((robot) => robot.name),
   );
@@ -33,7 +40,7 @@ export class RobotDataService {
   readonly selectedIdList = computed(() => [...this.selectedIds()]);
 
   readonly missionInProgress = computed(() =>
-    this.robots().some((robot) => MISSION_STATUSES.includes(robot.status)),
+    this.all().some((robot) => MISSION_STATUSES.includes(robot.status)),
   );
 
   constructor() {
@@ -45,6 +52,7 @@ export class RobotDataService {
       next: ({ robots }) => {
         this.fetchFailed.set(false);
         this.robots.set(robots.map((robot) => this.toRobotStat(robot)));
+        this.keepSelectable();
       },
       error: () => {
         this.fetchFailed.set(true);
@@ -54,13 +62,30 @@ export class RobotDataService {
   }
 
   getById(id: string): RobotStat | undefined {
-    return this.robots().find((robot) => robot.id === id);
+    return this.all().find((robot) => robot.id === id);
+  }
+
+  setTraveling(id: string, traveling: boolean): void {
+    if (this.travelers().has(id) === traveling) {
+      return;
+    }
+    this.travelers.update((current) => {
+      const next = new Set(current);
+      if (traveling) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+    this.keepSelectable();
   }
 
   setStatus(id: string, status: RobotStatus): void {
     this.robots.update((current) =>
       current.map((robot) => (robot.id === id ? { ...robot, status } : robot)),
     );
+    this.keepSelectable();
   }
 
   setPositions(positions: RobotPosition[]): void {
@@ -109,6 +134,18 @@ export class RobotDataService {
 
   clearSelection(): void {
     this.selectedIds.set(new Set());
+  }
+
+  private keepSelectable(): void {
+    const selectable = new Set(
+      this.all()
+        .filter((robot) => SELECTABLE_STATUSES.includes(robot.status))
+        .map((robot) => robot.id),
+    );
+    const kept = [...this.selectedIds()].filter((id) => selectable.has(id));
+    if (kept.length !== this.selectedIds().size) {
+      this.selectedIds.set(new Set(kept));
+    }
   }
 
   private toRobotStat(robot: RobotSummary): RobotStat {

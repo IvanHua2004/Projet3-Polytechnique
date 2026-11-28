@@ -8,7 +8,6 @@ import {
   MISSION_STATUS_LABEL,
 } from '@app/constants/const/mission.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
-import { TRAJECTORY_BLOCKED_EVENT, TRAJECTORY_BLOCKED_LABEL } from '@app/constants/const/trajectory.const';
 import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
@@ -57,9 +56,6 @@ export class MissionDetail {
 
   // An alert among the events is spelled out; a robot state is shown as the log file has it.
   protected eventLabel(event: MissionEventName): string {
-    if (event === TRAJECTORY_BLOCKED_EVENT) {
-      return TRAJECTORY_BLOCKED_LABEL;
-    }
     const cause = this.alertCause(event);
     return cause === undefined ? event : SAFETY_CAUSE_LABEL[cause];
   }
@@ -74,7 +70,7 @@ export class MissionDetail {
 
   // A state is coloured like its status on the dashboard.
   protected eventClass(event: MissionEventName): string {
-    return this.alertCause(event) === undefined && event !== TRAJECTORY_BLOCKED_EVENT
+    return this.alertCause(event) === undefined
       ? `status-${STATUS_FOR_STATE.get(event as ContractState)}`
       : 'event-alert';
   }

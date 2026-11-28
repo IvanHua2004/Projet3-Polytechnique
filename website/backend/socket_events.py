@@ -8,8 +8,7 @@ from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from constants.trajectory import TrajectoryStatus
-from extensions import alert_logger, mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, mission_logger, obstacles, path_planner, socketio, robot_client
 
 from map_image import map_update
 
@@ -45,6 +44,7 @@ def emit_safety_alert(robot_id, cause, distance, position=None):
 
 def emit_map_update(grid):
     global latest_map
+    path_planner.update_map(grid)
     latest_map = map_update(grid)
     mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
@@ -68,8 +68,6 @@ def emit_obstacles_update():
 
 
 def emit_trajectory_update(trajectory):
-    if trajectory["status"] == TrajectoryStatus.BLOCKED and mission_logger.log_blocked_trajectory(trajectory["id"]):
-        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 

@@ -1,7 +1,12 @@
 import { Component, computed, inject } from '@angular/core';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { TRAJECTORY_MODE_LABEL } from '@app/constants/const/trajectory.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
-import { TrajectoryStatus } from '@app/constants/interfaces/trajectory.interface';
+import {
+  CandidatePath,
+  TrajectoryMode,
+  TrajectoryStatus,
+} from '@app/constants/interfaces/trajectory.interface';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 
@@ -18,11 +23,18 @@ export class TrajectoryPlanner {
   protected readonly draft = this.trajectoryData.draft;
   protected readonly sending = this.trajectoryData.sending;
   protected readonly results = this.trajectoryData.results;
-  protected readonly sendable = this.trajectoryData.sendable;
-  protected readonly missionInProgress = this.trajectoryData.missionInProgress;
   protected readonly maxWaypoints = this.trajectoryData.maxWaypoints;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly trajectoryStatus = TrajectoryStatus;
+  protected readonly trajectoryMode = TrajectoryMode;
+  protected readonly modes = [TrajectoryMode.Waypoints, TrajectoryMode.Destination];
+  protected readonly modeLabel = TRAJECTORY_MODE_LABEL;
+  protected readonly mode = this.trajectoryData.mode;
+  protected readonly destination = this.trajectoryData.destination;
+  protected readonly candidates = this.trajectoryData.candidates;
+  protected readonly chosenPathId = this.trajectoryData.chosenPathId;
+  protected readonly chosenPath = this.trajectoryData.chosenPath;
+  protected readonly computing = this.trajectoryData.computing;
 
   protected readonly plannedRobot = computed(() =>
     this.robots().find((robot) => robot.id === this.plannedRobotId()),
@@ -33,16 +45,39 @@ export class TrajectoryPlanner {
     return robotId === null ? undefined : this.trajectoryData.trajectoryOf(robotId);
   });
 
+  protected readonly running = computed(() => this.active()?.status === TrajectoryStatus.Running);
+
   protected readonly canSend = computed(
     () => this.isAvailable(this.plannedRobot()) && this.draft().length > 0 && !this.sending(),
   );
 
-  protected isAvailable(robot: RobotStat | undefined): boolean {
-    return this.trajectoryData.canReceive(robot);
+  protected readonly canExecute = computed(
+    () =>
+      this.isAvailable(this.plannedRobot()) && this.chosenPath() !== undefined && !this.sending(),
+  );
+
+  protected pathNumber(path: CandidatePath): number {
+    return this.candidates().indexOf(path) + 1;
   }
 
-  protected draftSize(robotId: string): number {
-    return this.trajectoryData.draftOf(robotId).length;
+  protected setMode(mode: TrajectoryMode): void {
+    this.trajectoryData.setMode(mode);
+  }
+
+  protected choosePath(path: CandidatePath): void {
+    this.trajectoryData.choosePath(path.id);
+  }
+
+  protected clearCandidates(): void {
+    this.trajectoryData.clearCandidates();
+  }
+
+  protected inMission(robot: RobotStat | undefined): boolean {
+    return this.trajectoryData.inMission(robot);
+  }
+
+  protected isAvailable(robot: RobotStat | undefined): boolean {
+    return this.trajectoryData.canReceive(robot);
   }
 
   protected select(robot: RobotStat): void {
@@ -63,10 +98,6 @@ export class TrajectoryPlanner {
 
   protected send(): void {
     this.trajectoryData.send();
-  }
-
-  protected sendAll(): void {
-    this.trajectoryData.sendAll();
   }
 
   protected stop(robotId: string): void {

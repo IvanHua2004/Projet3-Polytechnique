@@ -21,6 +21,7 @@ from constants.trajectory import (
     FOLLOW_TRAJECTORY_TYPE,
     TRAJECTORY_STATUS_NAMES,
     TRAJECTORY_STATUS_TYPE,
+    TrajectoryMode,
     TrajectoryStatus,
 )
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
@@ -71,6 +72,7 @@ class RobotClient:
         self._mission_distances = {}
         self._last_emitted_battery = {}
         self._trajectories = {}
+        self._trajectory_modes = {}
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
@@ -89,6 +91,11 @@ class RobotClient:
         with self._status_lock:
             return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
+    def position(self, robot_id: str) -> dict | None:
+        self._robot(robot_id)
+        with self._status_lock:
+            return self._positions.get(robot_id)
+
     def mission_distance(self, robot_id):
         with self._status_lock:
             return self._mission_distances.get(robot_id)
@@ -96,6 +103,10 @@ class RobotClient:
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
                     if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def is_following_trajectory(self, robot_id: str) -> bool:
+        with self._status_lock:
+            return self._trajectories.get(robot_id, {}).get("status") == TrajectoryStatus.RUNNING
 
     def record_trajectory(self, robot_id, message):
         """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
@@ -108,6 +119,7 @@ class RobotClient:
             "message": message.get("message", ""),
         }
         with self._status_lock:
+            trajectory["mode"] = self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS)
             if self._trajectories.get(robot_id) == trajectory:
                 return None
             self._trajectories[robot_id] = trajectory
@@ -244,11 +256,24 @@ class RobotClient:
         return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
                           SERVICE_TIMEOUT_SEC)
 
-    def follow_trajectory(self, robot_id, waypoints):
-        return self._call(self._robot(robot_id).follow_trajectory,
-                          {"robot_id": robot_id,
-                           "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
-                          SERVICE_TIMEOUT_SEC)
+    def follow_trajectory(self, robot_id: str, waypoints: list[dict],
+                          mode: TrajectoryMode = TrajectoryMode.WAYPOINTS) -> tuple[bool, str]:
+        robot = self._robot(robot_id)
+        with self._status_lock:
+            previous = self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS)
+            self._trajectory_modes[robot_id] = mode
+        accepted, message = False, ""
+        try:
+            accepted, message = self._call(
+                robot.follow_trajectory,
+                {"robot_id": robot_id,
+                 "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
+                SERVICE_TIMEOUT_SEC)
+            return accepted, message
+        finally:
+            if not accepted:
+                with self._status_lock:
+                    self._trajectory_modes[robot_id] = previous
 
     def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""

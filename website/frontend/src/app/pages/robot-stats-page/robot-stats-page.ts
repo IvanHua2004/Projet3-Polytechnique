@@ -29,6 +29,9 @@ export class RobotStatsPage {
   protected readonly missionRunning = computed(
     () => this.startRequested() || this.robotData.missionInProgress(),
   );
+  private readonly returningHome = computed(() =>
+    this.robotData.all().some((robot) => robot.status === RobotStatus.Returning),
+  );
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
@@ -48,11 +51,12 @@ export class RobotStatsPage {
   constructor() {
     effect(() => {
       const running = this.missionRunning();
+      const returning = this.returningHome();
       untracked(() => {
+        const status = this.actionStatus();
         if (
-          !running &&
-          (this.actionStatus() === MissionActionStatus.Moving ||
-            this.actionStatus() === MissionActionStatus.Returning)
+          (!running && status === MissionActionStatus.Moving) ||
+          (!running && !returning && status === MissionActionStatus.Returning)
         ) {
           this.actionStatus.set(MissionActionStatus.Idle);
         }

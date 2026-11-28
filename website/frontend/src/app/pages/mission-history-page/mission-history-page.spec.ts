@@ -25,7 +25,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
-    kind: MissionKind.Trajectory,
+    kind: MissionKind.Exploration,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -162,7 +162,7 @@ describe('MissionHistoryPage', () => {
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
     expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
-      'Trajectoire manuelle',
+      'Exploration',
       'Exploration',
     ]);
     expect(page().querySelector('.mission-log')).toBeNull();
@@ -235,16 +235,6 @@ describe('MissionHistoryPage', () => {
 
     expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase());
     expect(text('.event-detail')).toBe('PRÈS DE (68.8, -0.2)');
-  });
-
-  it('should show a blocked trajectory among the events', async () => {
-    await answerList();
-
-    await click(missionRow(0));
-    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
-
-    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
-    expect(page().querySelector('.event-detail')).toBeNull();
   });
 
   it('should say why a robot went into maintenance', async () => {
