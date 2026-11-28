@@ -35,7 +35,9 @@ export function lengthOnMap(map: MapUpdate, lengthM: number): { width: number; h
 }
 
 export function isInsideMap(point: MapPoint): boolean {
-  return point.left >= 0 && point.left <= FULL_PERCENT && point.top >= 0 && point.top <= FULL_PERCENT;
+  return (
+    point.left >= 0 && point.left <= FULL_PERCENT && point.top >= 0 && point.top <= FULL_PERCENT
+  );
 }
 
 function multiplesBetween(start: number, end: number, spacing: number): number[] {
@@ -50,7 +52,11 @@ export function gridLines(map: MapUpdate, spacingM: number): GridLines {
   const right = map.origin.x + map.width * map.resolution;
   const top = map.origin.y + map.height * map.resolution;
   return {
-    columns: multiplesBetween(map.origin.x, right, spacingM).map((x) => toMapPercent(map, x, map.origin.y).left),
-    rows: multiplesBetween(map.origin.y, top, spacingM).map((y) => toMapPercent(map, map.origin.x, y).top),
+    columns: multiplesBetween(map.origin.x, right, spacingM).map(
+      (x) => toMapPercent(map, x, map.origin.y).left,
+    ),
+    rows: multiplesBetween(map.origin.y, top, spacingM).map(
+      (y) => toMapPercent(map, map.origin.x, y).top,
+    ),
   };
 }

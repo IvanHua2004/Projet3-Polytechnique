@@ -40,7 +40,11 @@ const MISSIONS = [
 ];
 const DEFAULT_LIMIT = '10';
 
-function listUrl(limit = DEFAULT_LIMIT, sort = MissionSort.Date, order = SortOrder.Descending): string {
+function listUrl(
+  limit = DEFAULT_LIMIT,
+  sort = MissionSort.Date,
+  order = SortOrder.Descending,
+): string {
   return `${MISSIONS_URL}?${limit === '' ? '' : `limit=${limit}&`}sort=${sort}&order=${order}`;
 }
 
@@ -138,8 +142,12 @@ describe('MissionHistoryPage', () => {
     map: object | null = null,
     distances: Record<string, number> = {},
   ): Promise<void> {
-    const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === id)[0];
-    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots, status });
+    const { startedAt, duration, robots, status } = MISSIONS.filter(
+      (mission) => mission.id === id,
+    )[0];
+    http
+      .expectOne(`${MISSIONS_URL}/${id}/logs`)
+      .flush({ id, startedAt, events, distances, duration, robots, status });
     flushMap(id, map);
     await fixture.whenStable();
   }
@@ -183,8 +191,12 @@ describe('MissionHistoryPage', () => {
 
     expect(missionRow(0).getAttribute('aria-expanded')).toBe('true');
     const columns = [...page().querySelectorAll('.event-column')];
-    expect(columns.map((column) => column.querySelector('.event-robot')?.textContent?.trim())).toEqual(['go2_1', 'go2_2']);
-    const states = columns.map((column) => [...column.querySelectorAll('.event-state')].map((state) => state.textContent?.trim()));
+    expect(
+      columns.map((column) => column.querySelector('.event-robot')?.textContent?.trim()),
+    ).toEqual(['go2_1', 'go2_2']);
+    const states = columns.map((column) =>
+      [...column.querySelectorAll('.event-state')].map((state) => state.textContent?.trim()),
+    );
     expect(states).toEqual([[ContractState.Exploring], [ContractState.Returning]]);
     const firstTime = columns[0].querySelector('.event-time')?.textContent?.trim();
     expect(firstTime).toBe(formatDate(EVENT_AT, EVENT_TIME_FORMAT, 'en-US'));
@@ -200,11 +212,12 @@ describe('MissionHistoryPage', () => {
       { robot: 'go2_2', event: ContractState.Exploring, at: EVENT_AT },
     ]);
 
-    const events = [...page().querySelectorAll('.event-column')].map((column) => [...column.querySelectorAll('.event')]);
-    expect(events.map((column) => column.map((event) => event.classList.contains('is-current')))).toEqual([
-      [false, true],
-      [true],
+    const events = [...page().querySelectorAll('.event-column')].map((column) => [
+      ...column.querySelectorAll('.event'),
     ]);
+    expect(
+      events.map((column) => column.map((event) => event.classList.contains('is-current'))),
+    ).toEqual([[false, true], [true]]);
     expect(events[0][1].classList).toContain(`status-${RobotStatus.Online}`);
     expect(page().querySelector('.event.is-live')).toBeNull();
   });
@@ -215,7 +228,9 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
-    expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
+    expect(
+      page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent,
+    ).toBe(ContractState.Error);
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
@@ -271,11 +286,16 @@ describe('MissionHistoryPage', () => {
 
     expect(missionRow(0).querySelector('.mission-status')?.textContent?.trim()).toBe('Terminée');
     expect(missionRow(1).querySelector('.mission-status')?.textContent?.trim()).toBe('Interrompue');
-    expect(missionRow(1).querySelector('.mission-status')?.classList).toContain('status-interrupted');
+    expect(missionRow(1).querySelector('.mission-status')?.classList).toContain(
+      'status-interrupted',
+    );
   });
 
   it('should label a mission whose robots are still starting', async () => {
-    await answer(listUrl(), { missions: [{ ...MISSIONS[0], status: MissionStatus.Starting }], total: 1 });
+    await answer(listUrl(), {
+      missions: [{ ...MISSIONS[0], status: MissionStatus.Starting }],
+      total: 1,
+    });
 
     expect(missionRow(0).querySelector('.mission-status')?.textContent?.trim()).toBe('Démarrage');
     expect(missionRow(0).querySelector('.mission-status')?.classList).toContain('status-starting');
@@ -355,9 +375,13 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [], null, DISTANCES);
 
-    const fills = [...page().querySelectorAll<HTMLElement>('.distance-fill')].map((fill) => fill.style.width);
+    const fills = [...page().querySelectorAll<HTMLElement>('.distance-fill')].map(
+      (fill) => fill.style.width,
+    );
     expect(fills[0]).toBe('100%');
-    expect(parseFloat(fills[1])).toBeCloseTo((DISTANCES[SECOND_ROBOT] / DISTANCES[FIRST_ROBOT]) * FULL_PERCENT);
+    expect(parseFloat(fills[1])).toBeCloseTo(
+      (DISTANCES[SECOND_ROBOT] / DISTANCES[FIRST_ROBOT]) * FULL_PERCENT,
+    );
   });
 
   it('should show no distance for an opened mission that has none', async () => {

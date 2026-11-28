@@ -2,13 +2,27 @@
 
 <app-page-shell title="État de la flotte">
   <div class="summary">
-    <span class="summary-item">Total: <strong>{{ robots().length }}</strong></span>
-    <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
-    <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
-    <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
-    <span class="summary-item status-returning">Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span>
-    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
-    <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
+    <span class="summary-item"
+      >Total: <strong>{{ robots().length }}</strong></span
+    >
+    <span class="summary-item status-not-ready"
+      >Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span
+    >
+    <span class="summary-item status-online"
+      >En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span
+    >
+    <span class="summary-item status-mission"
+      >En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span
+    >
+    <span class="summary-item status-returning"
+      >Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span
+    >
+    <span class="summary-item status-maintenance"
+      >Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span
+    >
+    <span class="summary-item status-offline"
+      >Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span
+    >
   </div>
 
   <div class="threshold-bar">
@@ -26,7 +40,7 @@
         max="100"
         step="1"
         [value]="thresholdInput()"
-        (input)="onThresholdInput($any($event.target).value)"
+        (input)="onThresholdInput($event)"
       />
       <button class="threshold-save-btn" type="submit" [disabled]="thresholdSaving()">
         Appliquer
@@ -49,7 +63,11 @@
         [attr.aria-checked]="isSelected(robot.id)"
         [attr.aria-disabled]="!isSelectable(robot)"
         [attr.tabindex]="isSelectable(robot) ? 0 : -1"
-        [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+        [title]="
+          isSelectable(robot)
+            ? 'Sélectionner pour une mission commune'
+            : 'Indisponible pour une mission'
+        "
         (click)="toggleSelect(robot)"
         (keydown.enter)="toggleSelect(robot)"
         (keydown.space)="$event.preventDefault(); toggleSelect(robot)"
@@ -79,6 +97,7 @@
         <p class="mission-line">Mission: {{ robot.mission ?? '-' }}</p>
         <div class="card-buttons">
           <button
+            type="button"
             class="identify-button"
             [disabled]="!isSelectable(robot) || isIdentifying(robot)"
             (click)="identifyRobot($event, robot)"
@@ -88,6 +107,7 @@
             Identifier
           </button>
           <button
+            type="button"
             class="rth-button"
             [disabled]="!canReturnHome(robot)"
             (click)="returnRobotToHome($event, robot)"
@@ -114,28 +134,46 @@
         {{ selectedCount() }} robots sélectionnés &nbsp;: {{ selectedNames().join(', ') }}
       }
       @switch (actionStatus()) {
-        @case (missionActionStatus.Starting) { <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span> }
-        @case (missionActionStatus.Moving) { <span class="stop-status stop-ok">— la mission est en cours</span> }
-        @case (missionActionStatus.Returning) { <span class="stop-status stop-ok">— retour à la base en cours…</span> }
-        @case (missionActionStatus.Stopping) { <span class="stop-status">— arrêt en cours…</span> }
-        @case (missionActionStatus.Stopped) { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
-        @case (missionActionStatus.Error) { <span class="stop-status stop-error">— {{ actionError() }}</span> }
+        @case (missionActionStatus.Starting) {
+          <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span>
+        }
+        @case (missionActionStatus.Moving) {
+          <span class="stop-status stop-ok">— la mission est en cours</span>
+        }
+        @case (missionActionStatus.Returning) {
+          <span class="stop-status stop-ok">— retour à la base en cours…</span>
+        }
+        @case (missionActionStatus.Stopping) {
+          <span class="stop-status">— arrêt en cours…</span>
+        }
+        @case (missionActionStatus.Stopped) {
+          <span class="stop-status stop-ok">— tous les robots sont arrêtés</span>
+        }
+        @case (missionActionStatus.Error) {
+          <span class="stop-status stop-error">— {{ actionError() }}</span>
+        }
       }
     </span>
     <div class="mission-action-buttons">
       @if (missionRunning()) {
         <button
+          type="button"
           class="rth-mission-btn"
           [disabled]="returnHomeRequested() || !canReturnMissionHome()"
           (click)="returnToHome()"
         >
           Retour à la base
         </button>
-        <button class="stop-mission-btn" (click)="stopMission()">
+        <button type="button" class="stop-mission-btn" (click)="stopMission()">
           Terminer la mission
         </button>
       } @else {
-        <button class="start-mission-btn" [disabled]="selectedCount() === 0" (click)="startMission()">
+        <button
+          type="button"
+          class="start-mission-btn"
+          [disabled]="selectedCount() === 0"
+          (click)="startMission()"
+        >
           Lancer la mission
         </button>
       }

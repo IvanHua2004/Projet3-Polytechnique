@@ -41,16 +41,18 @@ export class RobotDataService {
   }
 
   reload(): void {
-    this.http.get<{ robots: RobotSummary[] }>(`${environment.apiUrl}${ApiEndpoint.Robots}`).subscribe({
-      next: ({ robots }) => {
-        this.fetchFailed.set(false);
-        this.robots.set(robots.map((robot) => this.toRobotStat(robot)));
-      },
-      error: () => {
-        this.fetchFailed.set(true);
-        this.robots.set([]);
-      },
-    });
+    this.http
+      .get<{ robots: RobotSummary[] }>(`${environment.apiUrl}${ApiEndpoint.Robots}`)
+      .subscribe({
+        next: ({ robots }) => {
+          this.fetchFailed.set(false);
+          this.robots.set(robots.map((robot) => this.toRobotStat(robot)));
+        },
+        error: () => {
+          this.fetchFailed.set(true);
+          this.robots.set([]);
+        },
+      });
   }
 
   getById(id: string): RobotStat | undefined {

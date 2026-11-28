@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -178,6 +179,9 @@ protected:
   void onConfigure() override
   {
     auto node = std::dynamic_pointer_cast<nav2_util::LifecycleNode>(node_.lock());
+    if (!node) {
+      throw std::runtime_error("Failed to lock lifecycle node");
+    }
     const auto parameter = [&](const std::string & name, double fallback, double & value) {
         nav2_util::declare_parameter_if_not_declared(
           node, behavior_name_ + "." + name, rclcpp::ParameterValue(fallback));

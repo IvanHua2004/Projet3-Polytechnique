@@ -203,21 +203,30 @@ Les états sont définis dans [`robot/ws/src/go2_msgs/msg/RobotState.msg`](robot
 
 ## Conventions de codage (R.Q.1)
 
+Le projet applique exclusivement des guides de style officiels reconnus (aucune convention maison) et suit activement les recommandations anti-patrons de [SourceMaking](https://sourcemaking.com/antipatterns) :
+
+| Couche | Guides de style officiels | Outils de vérification |
+|---|---|---|
+| **ROS 2 — C++** (`robot/ws/src/`) | [ROS 2 C++ Style Guide](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Code-Style-Language-Versions.html) (basé sur le Google C++ Style Guide) | `ament_cpplint`, `ament_uncrustify`, `ament_lint_cmake`, `ament_xmllint` |
+| **ROS 2 & Backend Flask — Python** (`website/backend/`, `robot/ws/src/`) | [PEP 8](https://peps.python.org/pep-0008/) + [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) (docstrings & typage PEP 484) | `ruff`, `ament_flake8`, `ament_pep257` |
+| **Frontend — Angular / TypeScript** (`website/frontend/`) | [Angular Style Guide](https://angular.dev/style-guide) + [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html) | `eslint`, `prettier`, `tsc --strict` |
+
 ### C++ — Packages ROS 2 (`robot/ws/src/`)
 
-Le projet suit le **guide de style ROS 2** (et non Google C++ Style) afin d'être aligné avec `ament_uncrustify` et `ament_cpplint` :
+Le projet suit le [**ROS 2 C++ Style Guide**](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Code-Style-Language-Versions.html) afin d'être aligné avec `ament_uncrustify` et `ament_cpplint` :
 
 | Élément | Convention | Exemple |
 |---|---|---|
 | Fichiers | `snake_case` (`.hpp` / `.cpp`) | `state_manager_node.cpp` |
-| Classes, structs, enums | `CamelCase` | `StateManager`, `FrontierExplorer` |
+| Classes, structs, enums | `PascalCase` | `StateManager`, `FrontierExplorer` |
 | Fonctions et méthodes | `snake_case` | `return_home()`, `compute_next_goal()` |
 | Variables locales | `snake_case` | `current_pose` |
 | Attributs membres | `snake_case_` (suffixe `_`) | `low_battery_threshold_` |
 | Constantes et macros | `UPPER_SNAKE_CASE` | `DEFAULT_BEHAVIOR` |
 | Namespaces, packages, topics, services | `snake_case` | `go2_state_manager` |
 
-- **Formatage** : 2 espaces d'indentation (pas de tabulations), 100 colonnes maximum, accolade ouvrante de fonction/classe/enum sur sa propre ligne, `#pragma once` pour les gardes d'en-tête.
+- **Formatage** : 2 espaces d'indentation (pas de tabulations), 100 colonnes maximum, accolade ouvrante de fonction/classe/enum sur sa propre ligne, aucun `using namespace std;` dans les en-têtes.
+- **Exception documentée** : utilisation uniforme de `#pragma once` pour les gardes d'en-tête dans les packages internes au lieu des macros `#ifndef` (voir `robot/docs/development.md`).
 - **Vérification** (dans le conteneur ROS 2, depuis `/home/ws/src`) :
   ```bash
   ament_uncrustify <package>
@@ -229,6 +238,8 @@ Le projet suit le **guide de style ROS 2** (et non Google C++ Style) afin d'êtr
 
 ### Python — Backend (`website/backend/`) et scripts ROS (`robot/ws/src/`)
 
+Le projet suit [**PEP 8**](https://peps.python.org/pep-0008/) et le [**Google Python Style Guide**](https://google.github.io/styleguide/pyguide.html) (annotations de type statiques PEP 484 et docstrings au format Google) :
+
 - **Nommage (PEP 8)** : fichiers, fonctions et variables en `snake_case`, classes et `StrEnum` en `PascalCase`, constantes globales en `UPPER_SNAKE_CASE`.
 - **Backend (`website/backend/pyproject.toml`)** : Python 3.12, linter **Ruff** (`select = ["E4", "E7", "E9", "F", "C90", "E501"]`, longueur max `120` caractères, complexité McCabe max `10`).
   - Vérification :
@@ -237,7 +248,8 @@ Le projet suit le **guide de style ROS 2** (et non Google C++ Style) afin d'êtr
     # ou via Docker depuis website/ :
     docker compose run --rm backend python3 -m ruff check
     ```
-- **ROS 2 Python / launch files (`robot/ws/src/ament_flake8.ini`)** : `ament_flake8` (`max-line-length = 99`, `import-order-style = google`, règle `Q000` ignorée pour conserver les guillemets doubles) et `ament_pep257` (`--add-ignore D213`).
+- **ROS 2 Python / launch files (`robot/ws/src/ament_flake8.ini`)** : `ament_flake8` (`max-line-length = 99`, `import-order-style = google`) et `ament_pep257`.
+  - **Exceptions documentées** : règle `Q000` ignorée dans `ament_flake8.ini` (guillemets doubles conservés pour cohérence avec Ruff/Black) et règle `D213` ignorée dans `ament_pep257` (première ligne de docstring sur la ligne d'ouverture `"""`, conforme au style Google).
   - Vérification (dans le conteneur ROS 2, depuis `/home/ws/src`) :
     ```bash
     ament_flake8 <package> --config ament_flake8.ini
@@ -246,17 +258,29 @@ Le projet suit le **guide de style ROS 2** (et non Google C++ Style) afin d'êtr
 
 ### TypeScript / Angular / HTML / SCSS (`website/frontend/`)
 
-- **Nommage** : fichiers `kebab-case` (`robot-stats-page.ts`), classes/interfaces/types/enums et membres d'enum en `PascalCase` (`RobotStatsPage`, `RobotStatus.NotReady`), variables et méthodes en `camelCase`, constantes en `camelCase` ou `UPPER_CASE`.
-- **Formatage et règles** (`.editorconfig`, `.prettierrc`, `eslint.config.js`) :
+Le projet suit l'[**Angular Style Guide**](https://angular.dev/style-guide) (Angular 22) et le [**Google TypeScript Style Guide**](https://google.github.io/styleguide/tsguide.html) :
+
+- **Nommage** : fichiers `kebab-case`, classes/interfaces/types/enums et membres d'enum en `PascalCase` (`RobotStatsPage`, `RobotStatus.NotReady`), variables et méthodes en `camelCase`, constantes en `camelCase` ou `UPPER_CASE`.
+- **Convention Angular 20+ documentée** : les composants suivent la recommandation officielle Angular 20+ sans suffixe `.component` (`robot-stats-page.ts`, `dashboard-header.ts`), tandis que les autres artefacts conservent leur suffixe explicite (`.service.ts`, `.interface.ts`, `.const.ts`, `.type.ts`, `.spec.ts`). Un seul composant ou service par fichier (`max-classes-per-file: 1`).
+- **Formatage et règles** (`tsconfig.json`, `.editorconfig`, `.prettierrc`, `eslint.config.js`) :
+  - Mode strict TypeScript (`strict: true`) et templates Angular stricts (`strictTemplates: true`).
   - Indentation de 2 espaces, guillemets simples (`'`), point-virgule obligatoire (`;`), virgules finales multilignes.
   - Prettier : `printWidth: 100`, `singleQuote: true`, parser `angular` pour `.html`.
-  - ESLint (`--max-warnings=0`) : `max-len: 150`, `max-lines: 500`, `complexity: 15`, `no-console`, `no-explicit-any`, `no-magic-numbers`, imports relatifs `../*` interdits (utiliser `@app/` et `@environments/`).
+  - ESLint (`--max-warnings=0`) : `max-len: 150`, `max-lines: 500`, `complexity: 15`, `max-classes-per-file: 1`, `no-console`, `no-explicit-any`, `no-magic-numbers`, imports relatifs `../*` interdits (utiliser `@app/` et `@environments/`).
 - **Vérification** :
   ```bash
-  cd website/frontend && npm run lint
+  cd website/frontend && npm run lint && npm run format:check
+  # Formatage automatique :
+  cd website/frontend && npm run format
   # ou via Docker depuis website/ :
   docker compose run --rm frontend npm run lint
   ```
+
+### Prévention des anti-patrons ([SourceMaking](https://sourcemaking.com/antipatterns))
+
+- **ROS 2** : externaliser les seuils dans des paramètres ROS / fichiers YAML (éviter les *Magic Numbers*), supprimer le code mort (*Lava Flow*) et vérifier les pointeurs/verrous avant déréférencement.
+- **Flask** : séparer les routes HTTP de la logique métier et des utilitaires partagés (éviter le *Spaghetti Code* et le *Copy and Paste Programming*), protéger l'état partagé par verrous.
+- **Angular** : isoler les appels HTTP/Socket.IO dans des services injectables (éviter les composants monolithiques), utiliser `takeUntilDestroyed()`, typer strictement sans `any` ni `$any()`, et supprimer le code inutilisé (*Lava Flow*).
 
 ### Git et commits (`CONTRIBUTING.md`)
 

@@ -11,6 +11,7 @@ import {
   TrajectoryUpdate,
   Waypoint,
 } from '@app/constants/interfaces/trajectory.interface';
+import { formatHttpError } from '@app/utils/http-error';
 import { environment } from '@environments/environment';
 
 const SHOWN_ON_MAP = [TrajectoryStatus.Running, TrajectoryStatus.Blocked];
@@ -145,13 +146,12 @@ export class TrajectoryService {
     request
       .pipe(
         map((): TrajectoryResult => ({ ok: true, message: success })),
-        catchError((error: HttpErrorResponse) => {
-          const reason = (error.error as { message?: string } | null)?.message;
-          return of({
+        catchError((error: HttpErrorResponse) =>
+          of({
             ok: false,
-            message: reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas',
-          });
-        }),
+            message: formatHttpError(error, 'Refusé', 'Le serveur ne répond pas'),
+          }),
+        ),
       )
       .subscribe((result) => {
         this.busy.set(false);

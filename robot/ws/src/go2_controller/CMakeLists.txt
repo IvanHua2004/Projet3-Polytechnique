@@ -12,7 +12,6 @@ set(CMAKE_WARN_DEPRECATED OFF)
 find_package(joint_trajectory_controller REQUIRED)
 unset(CMAKE_WARN_DEPRECATED)
 find_package(pluginlib REQUIRED)
-find_package(rclcpp_action REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 set(dependencies

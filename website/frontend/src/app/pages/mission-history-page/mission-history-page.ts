@@ -75,7 +75,9 @@ export class MissionHistoryPage {
 
   protected sortBy(sort: MissionSort): void {
     if (this.sort() === sort) {
-      this.order.update((order) => (order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending));
+      this.order.update((order) =>
+        order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending,
+      );
       return;
     }
     this.sort.set(sort);

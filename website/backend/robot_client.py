@@ -1,10 +1,11 @@
-# The backend's only link to the robots: their rosbridge server, through roslibpy
+"""Rosbridge client linking the Flask backend to the ROS 2 robot fleet."""
 
 import logging
 import math
 import threading
 import time
-from typing import NamedTuple
+from collections.abc import Callable
+from typing import Any, NamedTuple
 
 import roslibpy
 
@@ -17,16 +18,11 @@ from constants.obstacle import (
     SPAWN_OBSTACLE_TYPE,
 )
 from constants.robot_state import STATE_NAMES, RobotState
+from constants.robot_types import RobotId, RobotIds
 from constants.semantic import (
     SEMANTIC_MERGE_RADIUS_M,
     SEMANTIC_OBJECTS_TOPIC_SUFFIX,
     SEMANTIC_OBJECTS_TYPE,
-)
-from constants.trajectory import (
-    FOLLOW_TRAJECTORY_TYPE,
-    TRAJECTORY_STATUS_NAMES,
-    TRAJECTORY_STATUS_TYPE,
-    TrajectoryStatus,
 )
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
@@ -36,8 +32,22 @@ from constants.server import (
     SERVICE_TIMEOUT_SEC,
     START_SERVICE_TIMEOUT_SEC,
 )
+from constants.trajectory import (
+    FOLLOW_TRAJECTORY_TYPE,
+    TRAJECTORY_STATUS_NAMES,
+    TRAJECTORY_STATUS_TYPE,
+    TrajectoryStatus,
+)
 
 logger = logging.getLogger(__name__)
+
+START_MISSION_TYPE = "go2_msgs/srv/StartMission"
+STOP_MISSION_TYPE = "go2_msgs/srv/StopMission"
+IDENTIFY_TYPE = "go2_msgs/srv/SelfIdentify"
+RETURN_HOME_TYPE = "go2_msgs/srv/ReturnHome"
+SET_PARAMETERS_TYPE = "rcl_interfaces/srv/SetParameters"
+ROBOT_STATE_TYPE = "go2_msgs/msg/RobotState"
+ROS_PARAM_DOUBLE_TYPE = 3
 
 
 class RobotUnavailable(Exception):
@@ -61,56 +71,71 @@ class _RobotInterface(NamedTuple):
 
 
 class RobotClient:
+    """Thread-safe roslibpy client managing fleet telemetry and ROS 2 RPC calls."""
 
-    def __init__(self, host, port, robot_ids):
+    def __init__(self, host: str, port: int, robot_ids: RobotIds) -> None:
         self._host = host
         self._port = port
         self._ros = roslibpy.Ros(host=host, port=port)
         self._ros.factory.maxDelay = RECONNECT_MAX_DELAY_SEC
         self._robots = {robot_id: self._interface(robot_id) for robot_id in robot_ids}
-        self.battery_threshold = DEFAULT_BATTERY_THRESHOLD
+        self.battery_threshold: float = DEFAULT_BATTERY_THRESHOLD
         # Last state and battery each robot reported. OFFLINE until its first message.
-        self._status = {
+        self._status: dict[RobotId, dict[str, Any]] = {
             robot_id: {"state": RobotState.OFFLINE, "battery": None, "distanceToHome": None}
-                        for robot_id in robot_ids}
-        self._last_seen = {}
-        self._positions = {}
-        self._mission_distances = {}
-        self._last_emitted_battery = {}
-        self._trajectories = {}
-        self._semantic_by_robot = {}
-        self._semantic_objects = []
+            for robot_id in robot_ids
+        }
+        self._last_seen: dict[RobotId, float] = {}
+        self._positions: dict[RobotId, dict[str, Any]] = {}
+        self._mission_distances: dict[RobotId, float | None] = {}
+        self._last_emitted_battery: dict[RobotId, float] = {}
+        self._trajectories: dict[RobotId, dict[str, Any]] = {}
+        self._semantic_by_robot: dict[RobotId, list[dict[str, Any]]] = {}
+        self._semantic_objects: list[dict[str, Any]] = []
         self._status_lock = threading.Lock()
-        self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
-                                         throttle_rate=MAP_THROTTLE_MS, queue_length=1)
+        self._map_topic = roslibpy.Topic(
+            self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE, throttle_rate=MAP_THROTTLE_MS, queue_length=1
+        )
         self._spawn_obstacle = roslibpy.Service(self._ros, SPAWN_OBSTACLE_SERVICE, SPAWN_OBSTACLE_TYPE)
         self._remove_obstacle = roslibpy.Service(self._ros, REMOVE_OBSTACLE_SERVICE, REMOVE_OBSTACLE_TYPE)
 
     @property
-    def robot_ids(self):
+    def robot_ids(self) -> RobotIds:
+        """Return the ordered list of configured robot identifiers."""
         return list(self._robots)
 
-    def robots(self):
+    def robots(self) -> list[dict[str, Any]]:
+        """Return a snapshot of every robot's latest state, battery, and home distance."""
         with self._status_lock:
             return [{"id": robot_id, **status} for robot_id, status in self._status.items()]
 
-    def positions(self):
+    def positions(self) -> list[dict[str, Any]]:
+        """Return a snapshot of every robot's latest map pose."""
         with self._status_lock:
             return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
-    def mission_distance(self, robot_id):
+    def mission_distance(self, robot_id: RobotId) -> float | None:
+        """Return the latest mission distance reported by `robot_id`, if any."""
         with self._status_lock:
             return self._mission_distances.get(robot_id)
-    def trajectories(self):
-        with self._status_lock:
-            return [trajectory for trajectory in self._trajectories.values()
-                    if trajectory["status"] != TrajectoryStatus.IDLE]
 
-    def semantic_objects(self):
+    def trajectories(self) -> list[dict[str, Any]]:
+        """Return all non-idle robot trajectory states."""
+        with self._status_lock:
+            return [
+                trajectory
+                for trajectory in self._trajectories.values()
+                if trajectory["status"] != TrajectoryStatus.IDLE
+            ]
+
+    def semantic_objects(self) -> list[dict[str, Any]]:
+        """Return a copy of the merged semantic object list."""
         with self._status_lock:
             return list(self._semantic_objects)
 
-    def record_semantic_objects(self, robot_id, message):
+    def record_semantic_objects(
+        self, robot_id: RobotId, message: dict[str, Any]
+    ) -> list[dict[str, Any]] | None:
         """Merge semantic detections across robots; return list if changed, else None."""
         incoming = [
             {
@@ -131,7 +156,7 @@ class RobotClient:
             self._semantic_objects = merged
         return list(merged)
 
-    def record_trajectory(self, robot_id, message):
+    def record_trajectory(self, robot_id: RobotId, message: dict[str, Any]) -> dict[str, Any] | None:
         """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
         trajectory = {
             "id": robot_id,
@@ -145,11 +170,17 @@ class RobotClient:
             if self._trajectories.get(robot_id) == trajectory:
                 return None
             self._trajectories[robot_id] = trajectory
-        logger.info("Robot '%s' trajectory: %s at waypoint %s/%s (%s)", robot_id, trajectory["status"],
-                    trajectory["waypointIndex"] + 1, trajectory["waypointCount"], trajectory["message"])
+        logger.info(
+            "Robot '%s' trajectory: %s at waypoint %s/%s (%s)",
+            robot_id,
+            trajectory["status"],
+            trajectory["waypointIndex"] + 1,
+            trajectory["waypointCount"],
+            trajectory["message"],
+        )
         return trajectory
 
-    def record_state(self, robot_id, message):
+    def record_state(self, robot_id: RobotId, message: dict[str, Any]) -> str | None:
         """Store a robot_state message; return its state name, or None if it did not change."""
         state = self._state_name(message)
         raw_battery = message.get("battery_percent")
@@ -174,22 +205,31 @@ class RobotClient:
         if changed:
             logger.info(
                 "Robot '%s' state changed: %s -> %s (raw state: %s, battery: %s, position: %s)",
-                robot_id, previous_state, state, message.get("state"),
-                raw_battery, (message.get("pose") or {}).get("position")
+                robot_id,
+                previous_state,
+                state,
+                message.get("state"),
+                raw_battery,
+                (message.get("pose") or {}).get("position"),
             )
             if state == RobotState.ERROR:
                 logger.warning(
                     "Robot '%s' entered ERROR state (Erreur in dashboard)! Raw message: %s",
-                    robot_id, message
+                    robot_id,
+                    message,
                 )
         else:
             logger.debug(
                 "Robot '%s' state heartbeat: state=%s (raw: %s), battery=%s, pose=%s",
-                robot_id, state, message.get("state"), raw_battery, message.get("pose")
+                robot_id,
+                state,
+                message.get("state"),
+                raw_battery,
+                message.get("pose"),
             )
         return state if changed else None
 
-    def record_battery(self, robot_id, message):
+    def record_battery(self, robot_id: RobotId, message: dict[str, Any]) -> float | None:
         """Return the battery percentage if changed, or None."""
         raw_battery = message.get("battery_percent")
         if raw_battery is None:
@@ -202,10 +242,10 @@ class RobotClient:
                 return rounded
         return None
 
-    def mark_silent_robots_offline(self):
+    def mark_silent_robots_offline(self) -> RobotIds:
         """Mark OFFLINE every robot silent for OFFLINE_TIMEOUT_SEC; return their ids."""
         now = time.monotonic()
-        silenced = []
+        silenced: RobotIds = []
         with self._status_lock:
             for robot_id, last_seen in self._last_seen.items():
                 status = self._status[robot_id]
@@ -219,13 +259,19 @@ class RobotClient:
                     self._last_emitted_battery.pop(robot_id, None)
                     silenced.append(robot_id)
         for robot_id in silenced:
-            logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE",
-                           robot_id, OFFLINE_TIMEOUT_SEC)
+            logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE", robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(self, on_state, on_map=None, on_battery=None, on_trajectory=None,
-                on_semantic_objects=None):
-        def on_message(robot_id, message):
+    def connect(
+        self,
+        on_state: Callable[[RobotId, str], None],
+        on_map: Callable[[dict[str, Any]], None] | None = None,
+        on_battery: Callable[[RobotId, float | None], None] | None = None,
+        on_trajectory: Callable[[dict[str, Any]], None] | None = None,
+        on_semantic_objects: Callable[[list[dict[str, Any]]], None] | None = None,
+    ) -> None:
+        """Subscribe to robot topics and initiate the rosbridge connection."""
+        def on_message(robot_id: RobotId, message: dict[str, Any]) -> None:
             state = self.record_state(robot_id, message)
             if state is not None:
                 on_state(robot_id, state)
@@ -235,15 +281,17 @@ class RobotClient:
                     on_battery(robot_id, battery)
 
         for robot_id, robot in self._robots.items():
-            robot.state.subscribe(
-                lambda message, robot_id=robot_id: on_message(robot_id, message))
+            robot.state.subscribe(lambda message, robot_id=robot_id: on_message(robot_id, message))
             if on_trajectory is not None:
                 robot.trajectory.subscribe(
-                    lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory))
+                    lambda message, robot_id=robot_id: self._on_trajectory(robot_id, message, on_trajectory)
+                )
             if on_semantic_objects is not None:
                 robot.semantic_objects.subscribe(
                     lambda message, robot_id=robot_id: self._on_semantic_objects(
-                        robot_id, message, on_semantic_objects))
+                        robot_id, message, on_semantic_objects
+                    )
+                )
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -252,36 +300,53 @@ class RobotClient:
         except Exception:
             logger.warning(
                 "Robots' rosbridge not reachable at %s:%s yet, retrying in the background",
-                self._host, self._port)
+                self._host,
+                self._port,
+            )
 
-    def start_mission(self, robot_id, algorithm_id):
-        return self._call(self._robot(robot_id).start,
-                          {"robot_id": robot_id, "algorithm_id": algorithm_id},
-                          START_SERVICE_TIMEOUT_SEC)
+    def start_mission(self, robot_id: RobotId, algorithm_id: str) -> tuple[bool, str]:
+        """Start an exploration mission on `robot_id`."""
+        return self._call(
+            self._robot(robot_id).start,
+            {"robot_id": robot_id, "algorithm_id": algorithm_id},
+            START_SERVICE_TIMEOUT_SEC,
+        )
 
-    def stop_mission(self, robot_id):
+    def stop_mission(self, robot_id: RobotId) -> tuple[bool, str]:
+        """Stop the active mission or trajectory on `robot_id`."""
         return self._call(self._robot(robot_id).stop, {"robot_id": robot_id}, SERVICE_TIMEOUT_SEC)
 
-    def identify(self, robot_id):
-        return self._call(self._robot(robot_id).identify, {"robot_id": robot_id},
-                          SERVICE_TIMEOUT_SEC)
+    def identify(self, robot_id: RobotId) -> tuple[bool, str]:
+        """Trigger the identification gesture on `robot_id`."""
+        return self._call(self._robot(robot_id).identify, {"robot_id": robot_id}, SERVICE_TIMEOUT_SEC)
 
-    def return_home(self, robot_id):
-        return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
-                          SERVICE_TIMEOUT_SEC)
+    def return_home(self, robot_id: RobotId) -> tuple[bool, str]:
+        """Command `robot_id` to return to its starting pose."""
+        return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id}, SERVICE_TIMEOUT_SEC)
 
-    def follow_trajectory(self, robot_id, waypoints):
-        return self._call(self._robot(robot_id).follow_trajectory,
-                          {"robot_id": robot_id,
-                           "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
-                          SERVICE_TIMEOUT_SEC)
+    def follow_trajectory(self, robot_id: RobotId, waypoints: list[dict[str, float]]) -> tuple[bool, str]:
+        """Send a sequence of 2D waypoints to `robot_id`."""
+        return self._call(
+            self._robot(robot_id).follow_trajectory,
+            {
+                "robot_id": robot_id,
+                "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints],
+            },
+            SERVICE_TIMEOUT_SEC,
+        )
 
-    def set_battery_threshold(self, robot_id, threshold):
+    def set_battery_threshold(self, robot_id: RobotId, threshold: float) -> tuple[bool, str]:
         """Update low_battery_threshold on the robot's state_manager node."""
         response = self._request(
             self._robot(robot_id).set_battery_threshold,
-            {"parameters": [{"name": "low_battery_threshold",
-                             "value": {"type": 3, "double_value": float(threshold)}}]},
+            {
+                "parameters": [
+                    {
+                        "name": "low_battery_threshold",
+                        "value": {"type": ROS_PARAM_DOUBLE_TYPE, "double_value": float(threshold)},
+                    }
+                ]
+            },
             SERVICE_TIMEOUT_SEC,
         )
         results = response.get("results") or []
@@ -290,62 +355,96 @@ class RobotClient:
         reason = results[0].get("reason", "Rejected") if results else "No response"
         return False, reason
 
-    def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
+    def spawn_obstacle(
+        self,
+        shape: str,
+        color: str,
+        size: float,
+        height: float,
+        x: float,
+        y: float,
+        force: bool = False,
+    ) -> dict[str, Any]:
         """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
         return self._request(
             self._spawn_obstacle,
-            {"at_position": True, "x": x, "y": y, "shape": shape, "color": color,
-             "size": size, "height": height, "force": force},
-            OBSTACLE_SERVICE_TIMEOUT_SEC)
+            {
+                "at_position": True,
+                "x": x,
+                "y": y,
+                "shape": shape,
+                "color": color,
+                "size": size,
+                "height": height,
+                "force": force,
+            },
+            OBSTACLE_SERVICE_TIMEOUT_SEC,
+        )
 
-    def remove_obstacle(self, name=""):
+    def remove_obstacle(self, name: str = "") -> tuple[bool, str]:
+        """Remove a named obstacle or all bridge obstacles from Gazebo."""
         response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
         return response["success"], response["message"]
 
-    def _interface(self, robot_id):
+    def _interface(self, robot_id: RobotId) -> _RobotInterface:
         return _RobotInterface(
-            start=roslibpy.Service(
-                self._ros, f"/{robot_id}/start_mission", "go2_msgs/srv/StartMission"),
-            stop=roslibpy.Service(
-                self._ros, f"/{robot_id}/stop_mission", "go2_msgs/srv/StopMission"),
-            identify=roslibpy.Service(
-                self._ros, f"/{robot_id}/identify", "go2_msgs/srv/SelfIdentify"),
-            return_home=roslibpy.Service(
-                self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
+            start=roslibpy.Service(self._ros, f"/{robot_id}/start_mission", START_MISSION_TYPE),
+            stop=roslibpy.Service(self._ros, f"/{robot_id}/stop_mission", STOP_MISSION_TYPE),
+            identify=roslibpy.Service(self._ros, f"/{robot_id}/identify", IDENTIFY_TYPE),
+            return_home=roslibpy.Service(self._ros, f"/{robot_id}/return_home", RETURN_HOME_TYPE),
             follow_trajectory=roslibpy.Service(
-                self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
+                self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE
+            ),
             set_battery_threshold=roslibpy.Service(
-                self._ros, f"/{robot_id}/state_manager/set_parameters",
-                "rcl_interfaces/srv/SetParameters"),
-            state=roslibpy.Topic(
-                self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
-            trajectory=roslibpy.Topic(
-                self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+                self._ros, f"/{robot_id}/state_manager/set_parameters", SET_PARAMETERS_TYPE
+            ),
+            state=roslibpy.Topic(self._ros, f"/{robot_id}/robot_state", ROBOT_STATE_TYPE),
+            trajectory=roslibpy.Topic(self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
             semantic_objects=roslibpy.Topic(
-                self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE),
+                self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE
+            ),
         )
 
-    def _on_trajectory(self, robot_id, message, on_trajectory):
+    def _on_trajectory(
+        self,
+        robot_id: RobotId,
+        message: dict[str, Any],
+        on_trajectory: Callable[[dict[str, Any]], None],
+    ) -> None:
         trajectory = self.record_trajectory(robot_id, message)
         if trajectory is not None:
             on_trajectory(trajectory)
 
-    def _on_semantic_objects(self, robot_id, message, on_semantic_objects):
+    def _on_semantic_objects(
+        self,
+        robot_id: RobotId,
+        message: dict[str, Any],
+        on_semantic_objects: Callable[[list[dict[str, Any]]], None],
+    ) -> None:
         objects = self.record_semantic_objects(robot_id, message)
         if objects is not None:
             on_semantic_objects(objects)
 
     @staticmethod
-    def _merge_semantic_objects(by_robot):
-        clusters = []
+    def _find_matching_cluster(
+        clusters: list[dict[str, Any]], obj: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        for cluster in clusters:
+            if (
+                cluster["category"] == obj["category"]
+                and math.hypot(cluster["x"] - obj["x"], cluster["y"] - obj["y"]) <= SEMANTIC_MERGE_RADIUS_M
+            ):
+                return cluster
+        return None
+
+    @staticmethod
+    def _merge_semantic_objects(
+        by_robot: dict[RobotId, list[dict[str, Any]]]
+    ) -> list[dict[str, Any]]:
+        clusters: list[dict[str, Any]] = []
         for robot_id in sorted(by_robot):
             for obj in by_robot[robot_id]:
-                matched = None
-                for cluster in clusters:
-                    if (cluster["category"] == obj["category"] and
-                            math.hypot(cluster["x"] - obj["x"], cluster["y"] - obj["y"]) <= SEMANTIC_MERGE_RADIUS_M):
-                        matched = cluster
-                        break
+                matched = RobotClient._find_matching_cluster(clusters, obj)
                 if matched is not None:
                     count = matched["count"]
                     matched["x"] = (matched["x"] * count + obj["x"]) / (count + 1)
@@ -355,39 +454,47 @@ class RobotClient:
                     if obj["detectedBy"] not in matched["robots"]:
                         matched["robots"].append(obj["detectedBy"])
                 else:
-                    clusters.append({
-                        "category": obj["category"],
-                        "x": obj["x"],
-                        "y": obj["y"],
-                        "confidence": obj["confidence"],
-                        "count": 1,
-                        "robots": [obj["detectedBy"]],
-                    })
-        counts = {}
-        result = []
+                    clusters.append(
+                        {
+                            "category": obj["category"],
+                            "x": obj["x"],
+                            "y": obj["y"],
+                            "confidence": obj["confidence"],
+                            "count": 1,
+                            "robots": [obj["detectedBy"]],
+                        }
+                    )
+        counts: dict[str, int] = {}
+        result: list[dict[str, Any]] = []
         for cluster in clusters:
             category = cluster["category"]
             counts[category] = counts.get(category, 0) + 1
-            result.append({
-                "id": f"{category}-{counts[category]}",
-                "category": category,
-                "x": round(cluster["x"], 2),
-                "y": round(cluster["y"], 2),
-                "confidence": round(cluster["confidence"], 2),
-                "detectedBy": ", ".join(sorted(cluster["robots"])),
-            })
+            result.append(
+                {
+                    "id": f"{category}-{counts[category]}",
+                    "category": category,
+                    "x": round(cluster["x"], 2),
+                    "y": round(cluster["y"], 2),
+                    "confidence": round(cluster["confidence"], 2),
+                    "detectedBy": ", ".join(sorted(cluster["robots"])),
+                }
+            )
         return result
 
-    def _robot(self, robot_id):
+    def _robot(self, robot_id: RobotId) -> _RobotInterface:
         if robot_id not in self._robots:
             raise UnknownRobot(f"Unknown robot '{robot_id}'. Known: {self.robot_ids}")
         return self._robots[robot_id]
 
-    def _call(self, service, request, timeout):
+    def _call(
+        self, service: roslibpy.Service, request: dict[str, Any], timeout: float
+    ) -> tuple[bool, str]:
         response = self._request(service, request, timeout)
         return response["success"], response["message"]
 
-    def _request(self, service, request, timeout):
+    def _request(
+        self, service: roslibpy.Service, request: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
         if not self._ros.is_connected:
             raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
         try:
@@ -396,13 +503,14 @@ class RobotClient:
             raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
 
     @staticmethod
-    def _position(pose):
+    def _position(pose: dict[str, Any]) -> dict[str, float]:
         orientation = pose["orientation"]
         yaw = math.atan2(
             2.0 * (orientation["w"] * orientation["z"] + orientation["x"] * orientation["y"]),
-            1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2))
+            1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2),
+        )
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
 
     @staticmethod
-    def _state_name(message):
+    def _state_name(message: dict[str, Any]) -> str:
         return STATE_NAMES.get(message.get("state"), RobotState.ERROR)

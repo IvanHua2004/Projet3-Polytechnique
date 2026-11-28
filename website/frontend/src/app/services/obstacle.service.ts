@@ -3,13 +3,12 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, map, of } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { DEFAULT_OBSTACLE_DRAFT } from '@app/constants/const/obstacle.const';
+import { ActionResult } from '@app/constants/interfaces/action-result.interface';
 import { Obstacle, ObstacleDraft } from '@app/constants/interfaces/obstacle.interface';
+import { formatHttpError } from '@app/utils/http-error';
 import { environment } from '@environments/environment';
 
-export interface ObstacleResult {
-  ok: boolean;
-  message: string;
-}
+export type ObstacleResult = ActionResult;
 
 // The list itself comes from the socket, on connect and after every change.
 @Injectable({ providedIn: 'root' })
@@ -57,13 +56,12 @@ export class ObstacleService {
     request
       .pipe(
         map((answer): ObstacleResult => ({ ok: true, message: describe(answer) })),
-        catchError((error: HttpErrorResponse) => {
-          const reason = (error.error as { message?: string } | null)?.message;
-          return of({
+        catchError((error: HttpErrorResponse) =>
+          of({
             ok: false,
-            message: reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas',
-          });
-        }),
+            message: formatHttpError(error, 'Refusé', 'Le serveur ne répond pas'),
+          }),
+        ),
       )
       .subscribe((result) => {
         this.busy.set(false);

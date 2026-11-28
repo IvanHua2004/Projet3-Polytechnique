@@ -1,16 +1,17 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { MissionControlService } from '@app/services/mission-control.service';
 import { RobotDataService } from '@app/services/robot-data.service';
-import { environment } from '@environments/environment';
+import { formatHttpError } from '@app/utils/http-error';
 
 @Component({
   selector: 'app-robot-stats-page',
@@ -24,7 +25,8 @@ export class RobotStatsPage {
   private static readonly maxBatteryThreshold = 100;
   private static readonly defaultBatteryThreshold = 30;
   private readonly robotData = inject(RobotDataService);
-  private readonly http = inject(HttpClient);
+  private readonly missionControl = inject(MissionControlService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // Covers the start request; afterwards the robots' states say whether a mission is on.
   private readonly startRequested = signal(false);
@@ -95,7 +97,9 @@ export class RobotStatsPage {
 
   protected canReturnMissionHome(): boolean {
     const missionRobotIds = new Set(this.targetRobotIds());
-    return this.robots().some((robot) => missionRobotIds.has(robot.id) && this.canReturnHome(robot));
+    return this.robots().some(
+      (robot) => missionRobotIds.has(robot.id) && this.canReturnHome(robot),
+    );
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -112,34 +116,40 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.startRequested.set(false);
-        this.actionStatus.set(MissionActionStatus.Moving);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.startRequested.set(false);
-        // A stop during start makes the start fail on purpose.
-        if (this.actionStatus() === MissionActionStatus.Starting) {
-          this.actionError.set(this.refusalReason(error));
-          this.actionStatus.set(MissionActionStatus.Error);
-        }
-      },
-    });
+    this.missionControl
+      .startMission(robotIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.startRequested.set(false);
+          this.actionStatus.set(MissionActionStatus.Moving);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.startRequested.set(false);
+          // A stop during start makes the start fail on purpose.
+          if (this.actionStatus() === MissionActionStatus.Starting) {
+            this.actionError.set(this.refusalReason(error));
+            this.actionStatus.set(MissionActionStatus.Error);
+          }
+        },
+      });
   }
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.targetRobotIds();
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.actionStatus.set(MissionActionStatus.Stopped);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
+    this.missionControl
+      .stopMission(robotIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.actionStatus.set(MissionActionStatus.Stopped);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        },
+      });
   }
 
   protected returnToHome(): void {
@@ -150,15 +160,18 @@ export class RobotStatsPage {
     this.actionStatus.set(MissionActionStatus.Returning);
     const robotIds = this.targetRobotIds();
     const previousStatuses = this.markReturning(robotIds);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Returning),
-      error: () => {
-        this.returnHomeRequested.set(false);
-        this.restoreStatuses(previousStatuses);
-        this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
+    this.missionControl
+      .returnMissionHome(robotIds)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.actionStatus.set(MissionActionStatus.Returning),
+        error: () => {
+          this.returnHomeRequested.set(false);
+          this.restoreStatuses(previousStatuses);
+          this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
+          this.actionStatus.set(MissionActionStatus.Error);
+        },
+      });
   }
 
   private targetRobotIds(): string[] {
@@ -193,12 +206,15 @@ export class RobotStatsPage {
     const previousStatus = robot.status;
     this.setIdentifyError(robot.id, undefined);
     this.robotData.setStatus(robot.id, RobotStatus.Identifying);
-    this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
-      error: (error: HttpErrorResponse) => {
-        this.robotData.setStatus(robot.id, previousStatus);
-        this.setIdentifyError(robot.id, error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE);
-      },
-    });
+    this.missionControl
+      .identifyRobot(robot.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (error: HttpErrorResponse) => {
+          this.robotData.setStatus(robot.id, previousStatus);
+          this.setIdentifyError(robot.id, formatHttpError(error));
+        },
+      });
   }
 
   private setIdentifyError(id: string, message: string | undefined): void {
@@ -221,14 +237,17 @@ export class RobotStatsPage {
     this.actionStatus.set(MissionActionStatus.Returning);
     const previousStatus = robot.status;
     this.robotData.setStatus(robot.id, RobotStatus.Returning);
-    this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Returning),
-      error: (error: HttpErrorResponse) => {
-        this.robotData.setStatus(robot.id, previousStatus);
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
+    this.missionControl
+      .returnRobotHome(robot.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.actionStatus.set(MissionActionStatus.Returning),
+        error: (error: HttpErrorResponse) => {
+          this.robotData.setStatus(robot.id, previousStatus);
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        },
+      });
   }
 
   private markReturning(robotIds: string[]): Map<string, RobotStatus> {
@@ -249,8 +268,9 @@ export class RobotStatsPage {
     }
   }
 
-  protected onThresholdInput(value: string): void {
-    this.thresholdInput.set(value);
+  protected onThresholdInput(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    this.thresholdInput.set(input?.value ?? '');
     this.thresholdError.set('');
     this.thresholdSaved.set('');
   }
@@ -270,10 +290,9 @@ export class RobotStatsPage {
     this.thresholdSaving.set(true);
     this.thresholdError.set('');
     this.thresholdSaved.set('');
-    this.http
-      .put<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`, {
-        threshold: parsed,
-      })
+    this.missionControl
+      .setBatteryThreshold(parsed)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ threshold }) => {
           this.batteryThreshold.set(threshold);
@@ -283,22 +302,25 @@ export class RobotStatsPage {
         },
         error: (error: HttpErrorResponse) => {
           this.thresholdSaving.set(false);
-          this.thresholdError.set(error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE);
+          this.thresholdError.set(formatHttpError(error));
         },
       });
   }
 
   private loadBatteryThreshold(): void {
-    this.http.get<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`).subscribe({
-      next: ({ threshold }) => {
-        if (Number.isFinite(threshold)) {
-          this.batteryThreshold.set(threshold);
-          this.thresholdInput.set(String(threshold));
-        }
-      },
-      error: () => {
-        // Keep the default 30% display if the backend is unreachable at startup.
-      },
-    });
+    this.missionControl
+      .getBatteryThreshold()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ threshold }) => {
+          if (Number.isFinite(threshold)) {
+            this.batteryThreshold.set(threshold);
+            this.thresholdInput.set(String(threshold));
+          }
+        },
+        error: () => {
+          // Keep the default 30% display if the backend is unreachable at startup.
+        },
+      });
   }
 }

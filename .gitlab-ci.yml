@@ -19,6 +19,7 @@ frontend:lint:
     - cd website/frontend
     - npm ci
     - npm run lint
+    - npm run format:check
   cache:
     key:
       files:

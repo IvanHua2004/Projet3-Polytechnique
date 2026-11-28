@@ -35,7 +35,10 @@ export class MissionDetail {
       return [];
     }
     const robots = [...new Set([...entry.robots, ...entry.events.map((event) => event.robot)])];
-    return robots.map((robot) => ({ robot, events: entry.events.filter((event) => event.robot === robot) }));
+    return robots.map((robot) => ({
+      robot,
+      events: entry.events.filter((event) => event.robot === robot),
+    }));
   });
 
   protected readonly savedMap = computed(() => {

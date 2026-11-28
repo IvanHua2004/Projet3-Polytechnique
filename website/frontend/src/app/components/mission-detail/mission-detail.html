@@ -27,7 +27,10 @@
             <li>
               <span class="event-robot">{{ distance.key }}</span>
               <span class="distance-bar" aria-hidden="true">
-                <span class="distance-fill" [style.width.%]="distanceShare(entry.distances, distance.value)"></span>
+                <span
+                  class="distance-fill"
+                  [style.width.%]="distanceShare(entry.distances, distance.value)"
+                ></span>
               </span>
               <span class="distance-value">{{ distance.value | number: distanceFormat }} m</span>
             </li>
@@ -48,8 +51,12 @@
                     [class.is-current]="last"
                     [class.is-live]="last && isRunning(entry.status)"
                   >
-                    <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
-                    <span [class]="'event-state status-' + statusForState.get(event.event)">{{ event.event }}</span>
+                    <time class="event-time" [attr.datetime]="event.at">{{
+                      event.at | date: eventTimeFormat
+                    }}</time>
+                    <span [class]="'event-state status-' + statusForState.get(event.event)">{{
+                      event.event
+                    }}</span>
                   </li>
                 } @empty {
                   <li class="message">Aucun événement pour ce robot.</li>
@@ -74,7 +81,11 @@
     <figcaption class="panel-title">Carte finale</figcaption>
     @if (map().hasValue()) {
       @if (savedMap(); as savedMap) {
-        <img class="mission-map-image" [src]="savedMap.image" alt="Carte des zones explorées à la fin de la mission" />
+        <img
+          class="mission-map-image"
+          [src]="savedMap.image"
+          alt="Carte des zones explorées à la fin de la mission"
+        />
       } @else {
         <p class="message map-empty">Aucune carte enregistrée pour cette mission.</p>
       }

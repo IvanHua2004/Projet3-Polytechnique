@@ -7,8 +7,8 @@ from go2_bringup.semantic_detector import (
     DEFAULT_HORIZONTAL_FOV,
     DEFAULT_MERGE_RADIUS_M,
     DEFAULT_MIN_OBSERVATIONS,
-    SemanticTracker,
     process_camera_frame,
+    SemanticTracker,
     yaw_from_quaternion,
 )
 from go2_msgs.msg import SemanticObject, SemanticObjectArray

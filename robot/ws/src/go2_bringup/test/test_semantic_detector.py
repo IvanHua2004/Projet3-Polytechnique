@@ -3,12 +3,12 @@
 import math
 
 from go2_bringup.semantic_detector import (
-    SemanticTracker,
     classify_rgb,
     detect_blobs,
     estimate_range_from_scan,
     process_camera_frame,
     project_to_map,
+    SemanticTracker,
 )
 
 

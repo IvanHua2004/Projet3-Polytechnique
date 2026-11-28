@@ -11,6 +11,8 @@ export enum SocketEvent {
 
 export enum ApiEndpoint {
   Robots = '/robots',
+  RobotIdentifySuffix = '/identify',
+  RobotReturnHomeSuffix = '/return_home',
   MissionStart = '/mission/start',
   MissionStop = '/mission/stop',
   Missions = '/missions',

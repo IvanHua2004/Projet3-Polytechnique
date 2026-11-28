@@ -53,7 +53,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -66,29 +66,77 @@ body {
 
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
-.status-not-ready { color: var(--yellow); }
-.status-online { color: var(--green); }
-.status-starting { color: var(--violet); }
-.status-mission { color: var(--blue); }
-.status-returning { color: rgb(136, 0, 255); }
-.status-trajectory { color: var(--teal); }
-.status-maintenance { color: var(--amber); }
-.status-offline { color: var(--red); }
-.status-identifying { color: var(--pink); }
-.status-error { color: var(--orange); }
+.status-not-ready {
+  color: var(--yellow);
+}
+.status-online {
+  color: var(--green);
+}
+.status-starting {
+  color: var(--violet);
+}
+.status-mission {
+  color: var(--blue);
+}
+.status-returning {
+  color: rgb(136, 0, 255);
+}
+.status-trajectory {
+  color: var(--teal);
+}
+.status-maintenance {
+  color: var(--amber);
+}
+.status-offline {
+  color: var(--red);
+}
+.status-identifying {
+  color: var(--pink);
+}
+.status-error {
+  color: var(--orange);
+}
 
-.status-inProgress { color: var(--cyan); }
-.status-finished { color: var(--green); }
-.status-failed { color: var(--red); }
-.status-interrupted { color: var(--amber); }
+.status-inProgress {
+  color: var(--cyan);
+}
+.status-finished {
+  color: var(--green);
+}
+.status-failed {
+  color: var(--red);
+}
+.status-interrupted {
+  color: var(--amber);
+}
 
-.status-not-ready-bg { background: var(--yellow); }
-.status-online-bg { background: var(--green); }
-.status-starting-bg { background: var(--violet); }
-.status-mission-bg { background: var(--blue); }
-.status-returning-bg { background: var(--blue); }
-.status-trajectory-bg { background: var(--teal); }
-.status-maintenance-bg { background: var(--amber); }
-.status-offline-bg { background: var(--red); }
-.status-identifying-bg { background: var(--pink); }
-.status-error-bg { background: var(--orange); }
+.status-not-ready-bg {
+  background: var(--yellow);
+}
+.status-online-bg {
+  background: var(--green);
+}
+.status-starting-bg {
+  background: var(--violet);
+}
+.status-mission-bg {
+  background: var(--blue);
+}
+.status-returning-bg {
+  background: var(--blue);
+}
+.status-trajectory-bg {
+  background: var(--teal);
+}
+.status-maintenance-bg {
+  background: var(--amber);
+}
+.status-offline-bg {
+  background: var(--red);
+}
+.status-identifying-bg {
+  background: var(--pink);
+}
+.status-error-bg {
+  background: var(--orange);
+}

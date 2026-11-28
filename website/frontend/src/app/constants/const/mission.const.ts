@@ -33,4 +33,3 @@ export const EVENT_TIME_FORMAT = 'h:mm:ss a';
 export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const DISTANCE_FORMAT = '1.1-1';
-

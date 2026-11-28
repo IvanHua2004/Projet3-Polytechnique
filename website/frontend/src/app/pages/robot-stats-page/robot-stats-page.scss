@@ -78,7 +78,9 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .threshold-save-btn:hover:not(:disabled) {
@@ -108,7 +110,10 @@
   --gap: clamp(1rem, 2.5vw, 1.75rem);
   display: grid;
   // Three cards a row at most, each a third wide however many robots there are; fewer on a narrow screen.
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr)
+  );
   align-content: start;
   align-items: start;
   gap: var(--gap);
@@ -126,7 +131,10 @@
   color: inherit;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
 }
 
 @media (hover: hover) {
@@ -136,15 +144,33 @@
   }
 }
 
-.robot-card.status-not-ready { border-color: rgba(250, 204, 21, 0.45); }
-.robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
-.robot-card.status-starting { border-color: rgba(167, 139, 250, 0.45); }
-.robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
-.robot-card.status-returning { border-color: rgb(136, 0, 255); }
-.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
-.robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
-.robot-card.status-identifying { border-color: rgba(244, 114, 182, 0.6); }
-.robot-card.status-error { border-color: rgba(249, 115, 22, 0.45); }
+.robot-card.status-not-ready {
+  border-color: rgba(250, 204, 21, 0.45);
+}
+.robot-card.status-online {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+.robot-card.status-starting {
+  border-color: rgba(167, 139, 250, 0.45);
+}
+.robot-card.status-mission {
+  border-color: rgba(59, 130, 246, 0.45);
+}
+.robot-card.status-returning {
+  border-color: rgb(136, 0, 255);
+}
+.robot-card.status-maintenance {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.robot-card.status-offline {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.robot-card.status-identifying {
+  border-color: rgba(244, 114, 182, 0.6);
+}
+.robot-card.status-error {
+  border-color: rgba(249, 115, 22, 0.45);
+}
 
 .card-top {
   display: flex;
@@ -166,7 +192,9 @@
   flex-shrink: 0;
   border: 2px solid var(--border);
   border-radius: 4px;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .robot-card.selected {
@@ -205,15 +233,33 @@
   flex-shrink: 0;
 }
 
-.status-not-ready .dot { background: var(--yellow); }
-.status-online .dot { background: var(--green); }
-.status-starting .dot { background: var(--violet); }
-.status-mission .dot { background: var(--blue); }
-.status-returning .dot { background: var(--blue); }
-.status-maintenance .dot { background: var(--amber); }
-.status-offline .dot { background: var(--red); }
-.status-identifying .dot { background: var(--pink); }
-.status-error .dot { background: var(--orange); }
+.status-not-ready .dot {
+  background: var(--yellow);
+}
+.status-online .dot {
+  background: var(--green);
+}
+.status-starting .dot {
+  background: var(--violet);
+}
+.status-mission .dot {
+  background: var(--blue);
+}
+.status-returning .dot {
+  background: var(--blue);
+}
+.status-maintenance .dot {
+  background: var(--amber);
+}
+.status-offline .dot {
+  background: var(--red);
+}
+.status-identifying .dot {
+  background: var(--pink);
+}
+.status-error .dot {
+  background: var(--orange);
+}
 
 .robot-status {
   margin: 0;
@@ -239,11 +285,21 @@
   font-variant-numeric: tabular-nums;
 }
 
-.status-online .battery-value { color: var(--green); }
-.status-starting .battery-value { color: var(--violet); }
-.status-mission .battery-value { color: var(--blue); }
-.status-returning .battery-value { color: var(--blue); }
-.status-maintenance .battery-value { color: var(--amber); }
+.status-online .battery-value {
+  color: var(--green);
+}
+.status-starting .battery-value {
+  color: var(--violet);
+}
+.status-mission .battery-value {
+  color: var(--blue);
+}
+.status-returning .battery-value {
+  color: var(--blue);
+}
+.status-maintenance .battery-value {
+  color: var(--amber);
+}
 
 .battery-bar {
   position: relative;
@@ -267,15 +323,33 @@
   transform: translateX(-1px);
 }
 
-.status-not-ready .battery-fill { background: var(--text-muted); }
-.status-online .battery-fill { background: var(--green); }
-.status-starting .battery-fill { background: var(--violet); }
-.status-mission .battery-fill { background: var(--blue); }
-.status-returning .battery-fill { background: var(--blue); }
-.status-maintenance .battery-fill { background: var(--amber); }
-.status-offline .battery-fill { background: var(--text-muted); }
-.status-identifying .battery-fill { background: var(--pink); }
-.status-error .battery-fill { background: var(--text-muted); }
+.status-not-ready .battery-fill {
+  background: var(--text-muted);
+}
+.status-online .battery-fill {
+  background: var(--green);
+}
+.status-starting .battery-fill {
+  background: var(--violet);
+}
+.status-mission .battery-fill {
+  background: var(--blue);
+}
+.status-returning .battery-fill {
+  background: var(--blue);
+}
+.status-maintenance .battery-fill {
+  background: var(--amber);
+}
+.status-offline .battery-fill {
+  background: var(--text-muted);
+}
+.status-identifying .battery-fill {
+  background: var(--pink);
+}
+.status-error .battery-fill {
+  background: var(--text-muted);
+}
 
 .mission-line {
   margin: 0.4rem 0 0;
@@ -333,7 +407,9 @@
   padding: 0.6em 1.6em;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .start-mission-btn {
@@ -370,7 +446,9 @@
   border: 2px solid var(--amber);
   color: var(--amber);
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .rth-mission-btn:hover:not(:disabled) {
@@ -401,7 +479,9 @@
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .identify-button {

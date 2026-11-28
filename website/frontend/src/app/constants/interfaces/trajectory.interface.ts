@@ -1,3 +1,5 @@
+import { ActionResult } from '@app/constants/interfaces/action-result.interface';
+
 export enum TrajectoryStatus {
   Idle = 'IDLE',
   Running = 'RUNNING',
@@ -20,7 +22,4 @@ export interface TrajectoryUpdate {
   message: string;
 }
 
-export interface TrajectoryResult {
-  ok: boolean;
-  message: string;
-}
+export type TrajectoryResult = ActionResult;

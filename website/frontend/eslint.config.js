@@ -44,7 +44,7 @@ module.exports = tseslint.config(
       'max-len': ['error', { code: 150, ignoreComments: true, ignoreTrailingComments: true }],
       'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }],
       'max-params': ['error', 5],
-      'max-classes-per-file': ['error', 3],
+      'max-classes-per-file': ['error', 1],
       'no-bitwise': 'error',
       'no-caller': 'error',
       'no-cond-assign': 'error',
@@ -74,7 +74,6 @@ module.exports = tseslint.config(
       parser: tseslint.parser,
       parserOptions: {
         project: ['./tsconfig.app.json', './tsconfig.spec.json'],
-        createDefaultProgram: true,
       },
     },
     plugins: {

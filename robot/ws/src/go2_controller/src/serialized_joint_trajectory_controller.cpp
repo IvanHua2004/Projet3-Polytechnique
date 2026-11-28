@@ -25,7 +25,11 @@ public:
   {
     static std::mutex update_mutex;
     const std::lock_guard<std::mutex> lock(update_mutex);
-    const auto period = rclcpp::Duration::from_seconds(1.0 / get_update_rate());
+    const auto rate = get_update_rate();
+    if (rate == 0U) {
+      return controller_interface::return_type::ERROR;
+    }
+    const auto period = rclcpp::Duration::from_seconds(1.0 / static_cast<double>(rate));
     sim_time_ = sim_time_ ? *sim_time_ + period : time;
     return JointTrajectoryController::update(*sim_time_, period);
   }

@@ -32,10 +32,12 @@ export class MissionHistoryService {
 
   // null: no map saved, because the mission is still running or ended before the robots sent one.
   map(id: number): Observable<MapUpdate | null> {
-    return this.http.get<MapUpdate>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map`).pipe(
-      catchError((error: HttpErrorResponse) =>
-        error.status === HttpStatusCode.NotFound ? of(null) : throwError(() => error),
-      ),
-    );
+    return this.http
+      .get<MapUpdate>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map`)
+      .pipe(
+        catchError((error: HttpErrorResponse) =>
+          error.status === HttpStatusCode.NotFound ? of(null) : throwError(() => error),
+        ),
+      );
   }
 }

@@ -1,10 +1,14 @@
+"""HTTP REST API routes for fleet control, missions, obstacles, and configuration."""
+
 import logging
 import math
 import re
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
 
 from constants.http_status import (
@@ -33,102 +37,105 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
+from constants.robot_types import RobotId, RobotIds
 from constants.server import MAX_BATTERY_THRESHOLD, MIN_BATTERY_THRESHOLD
-from extensions import mission_logger, obstacles, robot_client
+from extensions import mission_logger, obstacles, obstacles_lock, robot_client
 from robot_client import RobotUnavailable, UnknownRobot
-from socket_events import emit_missions_update, emit_obstacles_update
 from schemas import TrajectorySchema, validation_message
+from socket_events import emit_missions_update, emit_obstacles_update
 
 api = Blueprint("api", __name__)
 
 logger = logging.getLogger(__name__)
 
+HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
+ApiResponse = Response | tuple[Response, int]
 
-def _not_implemented():
+
+def _not_implemented() -> tuple[Response, int]:
     return jsonify(status=MissionStatus.ERROR, message=NOT_IMPLEMENTED_MESSAGE), NOT_IMPLEMENTED_CODE
+
+
+def _run_robot_command(
+    robot_id: RobotId,
+    action: Callable[[], tuple[bool, str]],
+    log_label: str,
+) -> tuple[Response, int]:
+    """Execute a single-robot RPC action and map exceptions to HTTP responses."""
+    try:
+        accepted, message = action()
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except UnknownRobot as error:
+        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    logger.info("%s %s: %s", log_label, robot_id, message)
+    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
 
 
 # --- Robots ---
 
 
 @api.route("/api/robots", methods=["GET"])
-def list_robots():
+def list_robots() -> Response:
+    """Return the latest known state and telemetry of every configured robot."""
     return jsonify(robots=robot_client.robots())
 
 
 @api.route("/api/robots/<robot_id>/identify", methods=["POST"])
-def identify_robot(robot_id):
-    try:
-        accepted, message = robot_client.identify(robot_id)
-        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
-    except UnknownRobot as error:
-        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
-    except RobotUnavailable as error:
-        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
-    logger.info("Identify %s: %s", robot_id, message)
-    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+def identify_robot(robot_id: RobotId) -> tuple[Response, int]:
+    """Trigger the physical identification gesture on a single robot."""
+    return _run_robot_command(robot_id, lambda: robot_client.identify(robot_id), "Identify")
 
 
 @api.route("/api/robots/<robot_id>/return_home", methods=["POST"])
 @api.route("/api/robots/<robot_id>/return-to-base", methods=["POST"])
-def return_home_robot(robot_id):
-    try:
-        accepted, message = robot_client.return_home(robot_id)
-        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
-    except UnknownRobot as error:
-        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
-    except RobotUnavailable as error:
-        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
-    logger.info("Return-to-base %s: %s", robot_id, message)
-    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+def return_home_robot(robot_id: RobotId) -> tuple[Response, int]:
+    """Command a single robot to return to its home position."""
+    return _run_robot_command(robot_id, lambda: robot_client.return_home(robot_id), "Return-to-base")
 
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
-def follow_trajectory(robot_id):
+def follow_trajectory(robot_id: RobotId) -> tuple[Response, int]:
+    """Validate and send a manual waypoint trajectory to a single robot."""
     try:
         waypoints = _waypoints_from(request.get_json(silent=True))
     except ValidationError as error:
         return jsonify(id=robot_id, accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
-    try:
-        accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
-        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
-    except UnknownRobot as error:
-        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
-    except RobotUnavailable as error:
-        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
-    logger.info("Trajectory of %d waypoint(s) for %s: %s", len(waypoints), robot_id, message)
-    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+    return _run_robot_command(
+        robot_id,
+        lambda: robot_client.follow_trajectory(robot_id, waypoints),
+        f"Trajectory of {len(waypoints)} waypoint(s) for",
+    )
 
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["DELETE"])
-def cancel_trajectory(robot_id):
-    try:
-        accepted, message = robot_client.stop_mission(robot_id)
-        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
-    except UnknownRobot as error:
-        accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
-    except RobotUnavailable as error:
-        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
-    logger.info("Cancel trajectory of %s: %s", robot_id, message)
-    return jsonify(id=robot_id, accepted=accepted, message=message), status_code
+def cancel_trajectory(robot_id: RobotId) -> tuple[Response, int]:
+    """Cancel the active manual trajectory on a single robot."""
+    return _run_robot_command(
+        robot_id, lambda: robot_client.stop_mission(robot_id), "Cancel trajectory of"
+    )
 
 
-def _waypoints_from(body):
+def _waypoints_from(body: Any) -> list[dict[str, float]]:
     return TrajectorySchema.model_validate(body).model_dump()["waypoints"]
 
 
 @api.route("/api/robots/<robot_id>/goto", methods=["POST"])
-def goto_robot(robot_id):
+def goto_robot(robot_id: RobotId) -> tuple[Response, int]:
+    """Placeholder endpoint for direct single-point navigation."""
     return _not_implemented()
 
 
 @api.route("/api/robots/<robot_id>/paths", methods=["GET"])
-def get_robot_paths(robot_id):
+def get_robot_paths(robot_id: RobotId) -> tuple[Response, int]:
+    """Placeholder endpoint for querying robot path history."""
     return _not_implemented()
 
 
 @api.route("/api/robots/<robot_id>/geofence", methods=["POST"])
-def set_robot_geofence(robot_id):
+def set_robot_geofence(robot_id: RobotId) -> tuple[Response, int]:
+    """Placeholder endpoint for per-robot geofence configuration."""
     return _not_implemented()
 
 
@@ -136,19 +143,22 @@ def set_robot_geofence(robot_id):
 
 
 @api.route("/api/missions/start", methods=["POST"])
-def start_mission_contract():
+def start_mission_contract() -> tuple[Response, int]:
+    """Placeholder endpoint for contract-versioned mission start."""
     return _not_implemented()
 
 
 @api.route("/api/missions/end", methods=["POST"])
-def end_mission():
+def end_mission() -> tuple[Response, int]:
+    """Placeholder endpoint for contract-versioned mission end."""
     return _not_implemented()
 
 
 @api.route("/api/missions/return-to-base", methods=["POST"])
 @api.route("/api/mission/return-to-base", methods=["POST"])
 @api.route("/api/mission/return_home", methods=["POST"])
-def return_to_base():
+def return_to_base() -> tuple[Response, int]:
+    """Command the selected robots (or entire fleet) to return to base."""
     robot_ids, results, status_code = _send_to_robots(robot_client.return_home)
     logger.info("Return to base: %s", results)
     status = MissionStatus.RETURNING if status_code == OK_CODE else MissionStatus.ERROR
@@ -156,39 +166,50 @@ def return_to_base():
 
 
 @api.route("/api/missions/save", methods=["POST"])
-def save_mission():
+def save_mission() -> tuple[Response, int]:
+    """Placeholder endpoint for manual mission persistence."""
     return _not_implemented()
 
 
 @api.route("/api/missions", methods=["GET"])
-def list_missions():
+def list_missions() -> ApiResponse:
+    """List persisted missions with optional limit, sort field, and order."""
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
     sort = request.args.get("sort", DEFAULT_MISSION_SORT)
     if sort not in MISSION_SORT_ATTRIBUTES:
-        return jsonify(status=MissionStatus.ERROR,
-                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+        return (
+            jsonify(status=MissionStatus.ERROR, message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"),
+            BAD_REQUEST_CODE,
+        )
     order = request.args.get("order", DESCENDING_ORDER)
     if order not in MISSION_SORT_ORDERS:
-        return jsonify(status=MissionStatus.ERROR,
-                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
-                   total=mission_logger.count())
+        return (
+            jsonify(status=MissionStatus.ERROR, message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"),
+            BAD_REQUEST_CODE,
+        )
+    return jsonify(
+        missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+        total=mission_logger.count(),
+    )
 
 
 @api.route("/api/missions/analysis", methods=["GET"])
-def missions_analysis():
+def missions_analysis() -> tuple[Response, int]:
+    """Placeholder endpoint for mission analytics."""
     return _not_implemented()
 
 
 @api.route("/api/missions/<mission_id>", methods=["GET"])
-def get_mission(mission_id):
+def get_mission(mission_id: str) -> tuple[Response, int]:
+    """Placeholder endpoint for mission summary lookup."""
     return _not_implemented()
 
 
 @api.route("/api/missions/<int:mission_id>/logs", methods=["GET"])
-def get_mission_logs(mission_id):
+def get_mission_logs(mission_id: int) -> ApiResponse:
+    """Return the full event log for a recorded mission."""
     mission = mission_logger.mission(mission_id)
     if mission is None:
         return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
@@ -196,7 +217,8 @@ def get_mission_logs(mission_id):
 
 
 @api.route("/api/missions/<int:mission_id>/map", methods=["GET"])
-def get_mission_map(mission_id):
+def get_mission_map(mission_id: int) -> ApiResponse:
+    """Return the saved occupancy map image for a recorded mission."""
     mission_map = mission_logger.mission_map(mission_id)
     if mission_map is None:
         return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
@@ -207,15 +229,19 @@ def get_mission_map(mission_id):
 
 
 @api.route("/api/obstacles", methods=["GET"])
-def list_obstacles():
-    return jsonify(obstacles=list(obstacles.values()))
+def list_obstacles() -> Response:
+    """List all simulation obstacles currently tracked by the backend."""
+    with obstacles_lock:
+        current = list(obstacles.values())
+    return jsonify(obstacles=current)
 
 
 @api.route("/api/obstacles", methods=["POST"])
-def add_obstacle():
+def add_obstacle() -> tuple[Response, int]:
+    """Validate and spawn a new obstacle in Gazebo via the obstacle bridge."""
     body = request.get_json(silent=True) or {}
     obstacle, invalid = _obstacle_from(body)
-    if invalid:
+    if invalid or obstacle is None:
         return jsonify(status=MissionStatus.ERROR, message=invalid), BAD_REQUEST_CODE
     try:
         answer = robot_client.spawn_obstacle(**obstacle, force=bool(body.get("force", False)))
@@ -225,15 +251,16 @@ def add_obstacle():
     if not answer["success"]:
         return jsonify(status=MissionStatus.ERROR, message=answer["message"]), MISSION_REFUSED_CODE
     placed = {**obstacle, "name": answer["name"], "x": answer["x"], "y": answer["y"]}
-    obstacles[placed["name"]] = placed
+    with obstacles_lock:
+        obstacles[placed["name"]] = placed
     emit_obstacles_update()
     return jsonify(obstacle=placed, message=answer["message"]), OK_CODE
 
 
 @api.route("/api/obstacles", methods=["DELETE"])
 @api.route("/api/obstacles/<name>", methods=["DELETE"])
-def remove_obstacles(name=""):
-    """Without a name, removes every obstacle the bridge added, not only the dashboard's."""
+def remove_obstacles(name: str = "") -> tuple[Response, int]:
+    """Remove one obstacle by name, or all bridge-spawned obstacles if empty."""
     try:
         removed, message = robot_client.remove_obstacle(name)
     except RobotUnavailable as error:
@@ -241,20 +268,28 @@ def remove_obstacles(name=""):
     logger.info("Remove obstacle %s: %s", name or "(all)", message)
     if not removed:
         return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
-    if name:
-        obstacles.pop(name, None)
-    else:
-        obstacles.clear()
+    with obstacles_lock:
+        if name:
+            obstacles.pop(name, None)
+        else:
+            obstacles.clear()
     emit_obstacles_update()
     return jsonify(message=message), OK_CODE
 
 
-def _number(value):
+def _number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
-def _obstacle_from(body):
-    """Return the requested obstacle and None, or None and why it is refused."""
+def _obstacle_from(body: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate an obstacle payload.
+
+    Args:
+        body: Parsed JSON request body.
+
+    Returns:
+        Tuple of ``(obstacle_dict, None)`` when valid, or ``(None, error_message)``.
+    """
     shape = body.get("shape", DEFAULT_SHAPE)
     color = body.get("color", DEFAULT_COLOR)
     size = body.get("size", DEFAULT_SIZE_M)
@@ -262,34 +297,44 @@ def _obstacle_from(body):
     x, y = body.get("x"), body.get("y")
     if shape not in SHAPES:
         return None, f"shape must be one of {', '.join(SHAPES)}"
-    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+    if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
         return None, "color must be #rrggbb"
     for field, value, (low, high) in (("size", size, SIZE_RANGE_M), ("height", height, HEIGHT_RANGE_M)):
         if not _number(value) or not low <= value <= high:
             return None, f"{field} must be a number from {low} to {high} m"
     if not _number(x) or not _number(y):
         return None, "x and y must be numbers"
-    return {"shape": shape, "color": color, "size": float(size), "height": float(height),
-            "x": float(x), "y": float(y)}, None
+    return {
+        "shape": shape,
+        "color": color,
+        "size": float(size),
+        "height": float(height),
+        "x": float(x),
+        "y": float(y),
+    }, None
 
 
 # --- Config ---
 
 
 @api.route("/api/config/battery-threshold", methods=["GET", "PUT"])
-def battery_threshold():
+def battery_threshold() -> ApiResponse:
+    """Get or update the automatic return-to-home battery threshold."""
     if request.method == "GET":
         return jsonify(threshold=robot_client.battery_threshold)
     body = request.get_json(silent=True) or {}
     threshold = body.get("threshold")
     if not _number(threshold) or not MIN_BATTERY_THRESHOLD <= threshold <= MAX_BATTERY_THRESHOLD:
-        return jsonify(
-            status=MissionStatus.ERROR,
-            message=f"threshold must be a number from {int(MIN_BATTERY_THRESHOLD)} to {int(MAX_BATTERY_THRESHOLD)}",
-        ), BAD_REQUEST_CODE
+        return (
+            jsonify(
+                status=MissionStatus.ERROR,
+                message=f"threshold must be a number from {int(MIN_BATTERY_THRESHOLD)} to {int(MAX_BATTERY_THRESHOLD)}",
+            ),
+            BAD_REQUEST_CODE,
+        )
     value = float(threshold)
     robot_client.battery_threshold = value
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     for robot_id in robot_client.robot_ids:
         try:
             accepted, message = robot_client.set_battery_threshold(robot_id, value)
@@ -300,10 +345,13 @@ def battery_threshold():
     return jsonify(threshold=value, results=results), OK_CODE
 
 
-def _send_to_robots(command):
-    robot_ids = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
+def _send_to_robots(
+    command: Callable[[RobotId], tuple[bool, str]],
+) -> tuple[RobotIds, dict[RobotId, dict[str, Any]], int]:
+    """Dispatch a robot command concurrently across the requested robots."""
+    robot_ids: RobotIds = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
 
-    def send(robot_id):
+    def send(robot_id: RobotId) -> tuple[bool, str, bool]:
         try:
             return (*command(robot_id), False)
         except UnknownRobot as error:
@@ -315,8 +363,10 @@ def _send_to_robots(command):
     with ThreadPoolExecutor(max_workers=len(robot_ids)) as executor:
         answers = dict(zip(robot_ids, executor.map(send, robot_ids)))
 
-    results = {robot_id: {"accepted": accepted, "message": message}
-               for robot_id, (accepted, message, _) in answers.items()}
+    results = {
+        robot_id: {"accepted": accepted, "message": message}
+        for robot_id, (accepted, message, _) in answers.items()
+    }
     unavailable = sum(1 for _, _, was_unavailable in answers.values() if was_unavailable)
 
     if any(result["accepted"] for result in results.values()):
@@ -329,24 +379,37 @@ def _send_to_robots(command):
 
 
 @api.route("/api/mission/start", methods=["POST"])
-def start_mission():
+def start_mission() -> tuple[Response, int]:
+    """Start an autonomous exploration mission on the selected robots."""
     requested_at = time.monotonic()
     robot_ids, results, status_code = _send_to_robots(
-        lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
+        lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID)
+    )
     logger.info("Mission start: %s", results)
     mission_id = None
     if status_code == OK_CODE:
         mission_id = mission_logger.start(
-            [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
+            [robot_id for robot_id, result in results.items() if result["accepted"]],
+            requested_at,
+        )
         emit_missions_update()
 
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
-    return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
-                   results=results, missionId=mission_id), status_code
+    return (
+        jsonify(
+            status=status,
+            robots=robot_ids,
+            algorithmId=DEFAULT_ALGORITHM_ID,
+            results=results,
+            missionId=mission_id,
+        ),
+        status_code,
+    )
 
 
 @api.route("/api/mission/stop", methods=["POST"])
-def stop_mission():
+def stop_mission() -> tuple[Response, int]:
+    """Stop the active mission on the selected robots."""
     robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission)
     logger.info("Mission stop: %s", results)
 
@@ -355,5 +418,6 @@ def stop_mission():
 
 
 @api.route("/api/semantic-objects", methods=["GET"])
-def list_semantic_objects():
+def list_semantic_objects() -> Response:
+    """Return all merged semantic objects detected by the fleet."""
     return jsonify(objects=robot_client.semantic_objects())

@@ -34,7 +34,10 @@ describe('map geometry', () => {
   });
 
   it('should place the far corner of the map at the top right corner', () => {
-    expect(toMapPercent(MAP, LEFT_M + WIDTH_M, BOTTOM_M + HEIGHT_M)).toEqual({ left: FULL_PERCENT, top: 0 });
+    expect(toMapPercent(MAP, LEFT_M + WIDTH_M, BOTTOM_M + HEIGHT_M)).toEqual({
+      left: FULL_PERCENT,
+      top: 0,
+    });
   });
 
   it('should place a point in the middle of the map at the middle', () => {

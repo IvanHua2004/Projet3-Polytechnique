@@ -6,16 +6,20 @@ Holding it in a module neither side owns is what keeps that import from being a
 cycle. main.py binds it to the app with init_app at startup.
 """
 
+import threading
+from typing import Any
+
 from flask_socketio import SocketIO
 
 from constants.server import ROBOT_IDS, ROSBRIDGE_HOST, ROSBRIDGE_PORT
 from mission_logger import MissionLogger
 from robot_client import RobotClient
 
-socketio = SocketIO()
+socketio: SocketIO = SocketIO()
 
-robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
+robot_client: RobotClient = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
 
-mission_logger = MissionLogger()
+mission_logger: MissionLogger = MissionLogger()
 
-obstacles = {}
+obstacles: dict[str, dict[str, Any]] = {}
+obstacles_lock: threading.Lock = threading.Lock()

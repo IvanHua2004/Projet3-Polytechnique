@@ -43,12 +43,16 @@ export class RobotSocketService {
       }
     });
     this.socket.on(SocketEvent.MapUpdate, (map: MapUpdate) => this.mapData.setMap(map));
-    this.socket.on(SocketEvent.RobotPositions, (positions: RobotPosition[]) => this.robotData.setPositions(positions));
+    this.socket.on(SocketEvent.RobotPositions, (positions: RobotPosition[]) =>
+      this.robotData.setPositions(positions),
+    );
 
     this.socket.on(SocketEvent.BatteryUpdate, (update: BatteryUpdate) => {
       this.robotData.setBattery(update.id, update.battery);
     });
-    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
+    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) =>
+      this.obstacleData.set(obstacles),
+    );
     this.socket.on(SocketEvent.MissionsUpdate, () => this.missionHistory.notifyChanged());
     this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
       this.trajectoryData.update(trajectory),

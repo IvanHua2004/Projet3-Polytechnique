@@ -156,7 +156,7 @@ export class CartePage {
       }))
       .filter((marker) => isInsideMap(marker.point));
   });
-  
+
   protected toggleEditing(): void {
     this.editing.update((editing) => !editing);
     this.obstacleData.clearResult();
