@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <iomanip>
@@ -20,6 +21,7 @@
 #include <sdf/Geometry.hh>
 #include <sdf/Link.hh>
 #include <sdf/Model.hh>
+#include <sdf/ParserConfig.hh>
 #include <sdf/Root.hh>
 #include <sdf/World.hh>
 
@@ -133,6 +135,33 @@ bool overlaps(const Shape & shape, const Shape & other, double pad)
     [&](const Point & p) {return other.hits(p.first, p.second, pad);});
 }
 
+namespace
+{
+
+std::string find_model_file(const std::string & uri)
+{
+  const std::string prefix = "model://";
+  const char * paths = std::getenv("GZ_SIM_RESOURCE_PATH");
+  if (paths == nullptr || uri.rfind(prefix, 0) != 0) {
+    return "";
+  }
+  const std::string relative = uri.substr(prefix.size());
+  std::stringstream directories(paths);
+  std::string directory;
+  while (std::getline(directories, directory, ':')) {
+    if (directory.empty()) {
+      continue;
+    }
+    const std::filesystem::path candidate = std::filesystem::path(directory) / relative;
+    if (std::filesystem::exists(candidate)) {
+      return candidate.string();
+    }
+  }
+  return "";
+}
+
+}  // namespace
+
 bool is_wall(const Shape & shape)
 {
   return shape.name.rfind("wall", 0) == 0;
@@ -146,8 +175,10 @@ World read_world(const std::string & path)
   if (!std::filesystem::is_regular_file(path)) {
     throw std::runtime_error("no world file at " + path);
   }
+  sdf::ParserConfig config;
+  config.SetFindCallback(find_model_file);
   sdf::Root root;
-  const sdf::Errors errors = root.Load(path);
+  const sdf::Errors errors = root.Load(path, config);
   if (!errors.empty()) {
     throw std::runtime_error(path + ": " + errors.front().Message());
   }
