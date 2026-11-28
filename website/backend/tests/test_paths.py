@@ -148,3 +148,33 @@ def test_the_route_refuses_a_robot_without_position(client, planner, monkeypatch
 
 def test_the_route_refuses_an_unknown_robot(client, planner):
     assert client.get("/api/robots/go2_9/paths?x=10&y=6").status_code == MISSION_REFUSED_CODE
+
+
+ZONE = {"min": {"x": 0.5, "y": 4.0}, "max": {"x": 11.5, "y": 11.5}}
+
+
+def test_the_paths_stay_inside_the_safety_zone(planner):
+    paths = planner.candidates((2.0, 6.0), (10.0, 6.0), zone=ZONE)
+
+    margin = ROBOT_RADIUS_M - 0.1
+    assert len(paths) == CANDIDATE_COUNT
+    for path in paths:
+        assert all(ZONE["min"]["y"] + margin <= point["y"] <= ZONE["max"]["y"] - margin
+                   and ZONE["min"]["x"] + margin <= point["x"] <= ZONE["max"]["x"] - margin
+                   for point in path["waypoints"])
+        assert max(point["y"] for point in path["waypoints"]) > BLOCK[1]
+
+
+def test_a_destination_outside_the_safety_zone_is_refused(planner):
+    with pytest.raises(PlanningError, match="zone de sécurité"):
+        planner.candidates((2.0, 6.0), (10.0, 2.0), zone=ZONE)
+
+
+def test_the_route_keeps_the_paths_inside_the_fleet_safety_zone(client, planner, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "position", lambda robot_id: {"x": 2.0, "y": 6.0, "yaw": 0.0})
+    monkeypatch.setattr(extensions.geofence, "_zone", ZONE)
+
+    response = client.get("/api/robots/go2_1/paths?x=10&y=2")
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert "zone de sécurité" in response.get_json()["message"]

@@ -67,7 +67,8 @@ the frontend receives.
 // → 200 { "id": "go2_1", "accepted": true, "message": "Following 2 waypoint(s)" }
 
 // GET paths?x=1&y=2: 200, 400 bad destination, 409 no map, no robot position,
-// destination outside the navigable space or no path
+// destination outside the navigable space or the safety zone, or no path.
+// The paths stay inside the safety zone, at least 0.35 m from its edge.
 // → 200 { "id": "go2_1", "destination": { "x": 1, "y": 2 }, "paths": [
 //   { "id": "path-1", "length": 4.2, "waypoints": [{ "x": 1, "y": 2 }] }, ...] }
 // The chosen path's waypoints are then sent with POST trajectory.

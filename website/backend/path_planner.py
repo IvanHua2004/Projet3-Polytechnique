@@ -40,6 +40,7 @@ Point = tuple[float, float]
 Cell = tuple[int, int]
 GridPath = list[int]
 Obstacle = dict
+Zone = dict
 Waypoint = dict[str, float]
 Candidate = dict
 
@@ -57,7 +58,7 @@ def _disk(radius_cells: float) -> list[tuple[int, int, float]]:
 
 class _NavGrid:
 
-    def __init__(self, grid: dict, obstacles: Iterable[Obstacle]) -> None:
+    def __init__(self, grid: dict, obstacles: Iterable[Obstacle], zone: Zone | None) -> None:
         info = grid["info"]
         width, height, fine_resolution = info["width"], info["height"], info["resolution"]
         origin = info["origin"]["position"]
@@ -86,6 +87,8 @@ class _NavGrid:
             states[target + 1:target + self.cols - 1] = coarse[source + 1:source + self.cols - 1]
         for obstacle in obstacles:
             self._stamp_obstacle(states, obstacle)
+        if zone is not None:
+            self._stamp_outside(states, zone)
 
         self.clearance = self._clearance(states)
         self.blocked = [clearance < ROBOT_RADIUS_M for clearance in self.clearance]
@@ -129,6 +132,11 @@ class _NavGrid:
                           else dx <= half + margin and dy <= half + margin)
                 if inside:
                     states[row * self.cols + col] = OCCUPIED
+
+    def _stamp_outside(self, states: list[int], zone: Zone) -> None:
+        for index in range(len(states)):
+            if not inside_zone(zone, self.centre_of(index)):
+                states[index] = OCCUPIED
 
     def _clearance(self, states: list[int]) -> list[float]:
         cols = self.cols
@@ -259,8 +267,12 @@ class PathPlanner:
         with self._lock:
             self._grid = grid
 
-    def candidates(self, start: Point, goal: Point, obstacles: Iterable[Obstacle] = ()) -> list[Candidate]:
-        nav = self._nav_grid(obstacles)
+    def candidates(self, start: Point, goal: Point, obstacles: Iterable[Obstacle] = (),
+                   zone: Zone | None = None) -> list[Candidate]:
+        if zone is not None and not inside_zone(zone, goal, ROBOT_RADIUS_M):
+            margin = f"{ROBOT_RADIUS_M:g}".replace(".", ",")
+            raise PlanningError(f"La destination est hors de la zone de sécurité, ou à moins de {margin} m de son bord")
+        nav = self._nav_grid(obstacles, zone)
         start_cell = nav.navigable_near(*start)
         if start_cell is None:
             raise PlanningError("La position du robot n'est pas dans l'espace navigable de la carte")
@@ -278,14 +290,15 @@ class PathPlanner:
         return [self._describe(nav, number, path, start, goal_point)
                 for number, path in enumerate(chosen, start=1)]
 
-    def _nav_grid(self, obstacles: Iterable[Obstacle]) -> _NavGrid:
+    def _nav_grid(self, obstacles: Iterable[Obstacle], zone: Zone | None) -> _NavGrid:
         with self._lock:
             grid = self._grid
-            key = (id(grid), tuple(sorted((o["x"], o["y"], o["size"], o.get("shape")) for o in obstacles)))
+            key = (id(grid), tuple(sorted((o["x"], o["y"], o["size"], o.get("shape")) for o in obstacles)),
+                   None if zone is None else (zone["min"]["x"], zone["min"]["y"], zone["max"]["x"], zone["max"]["y"]))
             if grid is None:
                 raise PlanningError("Aucune carte n'a encore été reçue des robots")
             if key != self._cached_key:
-                self._cached_nav = _NavGrid(grid, obstacles)
+                self._cached_nav = _NavGrid(grid, obstacles, zone)
                 self._cached_key = key
             return self._cached_nav
 
@@ -361,6 +374,12 @@ def _resample(points: list[Point]) -> list[Waypoint]:
 
 def _waypoint(point: Point) -> Waypoint:
     return {"x": round(point[0], WAYPOINT_DECIMALS), "y": round(point[1], WAYPOINT_DECIMALS)}
+
+
+def inside_zone(zone: Zone, point: Point, margin: float = 0.0) -> bool:
+    x, y = point
+    return (zone["min"]["x"] + margin <= x <= zone["max"]["x"] - margin
+            and zone["min"]["y"] + margin <= y <= zone["max"]["y"] - margin)
 
 
 def robot_obstacles(positions: Iterable[dict], robot_id: str) -> list[Obstacle]:

@@ -128,7 +128,7 @@ def goto_robot(robot_id):
 def get_robot_paths(robot_id: str) -> tuple[Response, int]:
     destination = {"x": request.args.get("x", type=float), "y": request.args.get("y", type=float)}
     if not all(_number(value) for value in destination.values()):
-        return jsonify(id=robot_id, message="x and y must be numbers"), BAD_REQUEST_CODE
+        return jsonify(id=robot_id, message="x et y doivent être des nombres"), BAD_REQUEST_CODE
     try:
         position = robot_client.position(robot_id)
     except UnknownRobot as error:
@@ -137,7 +137,8 @@ def get_robot_paths(robot_id: str) -> tuple[Response, int]:
         return jsonify(id=robot_id, message="La position du robot est inconnue"), MISSION_REFUSED_CODE
     try:
         paths = path_planner.candidates((position["x"], position["y"]), (destination["x"], destination["y"]),
-                                        list(obstacles.values()) + robot_obstacles(robot_client.positions(), robot_id))
+                                        list(obstacles.values()) + robot_obstacles(robot_client.positions(), robot_id),
+                                        geofence.zone)
     except PlanningError as error:
         return jsonify(id=robot_id, message=str(error)), MISSION_REFUSED_CODE
     logger.info("%d candidate path(s) for %s to (%.2f, %.2f)", len(paths), robot_id,
