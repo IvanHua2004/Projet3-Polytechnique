@@ -277,11 +277,11 @@ def delete_mission(mission_id):
 def delete_finished_missions():
     """Every mission that is over, or those of ?ids=1,2,3; the ones running stay."""
     ids = request.args.get("ids")
-    try:
-        chosen = None if ids is None else [int(mission_id) for mission_id in ids.split(",")]
-    except ValueError:
-        message = f"Identifiants de mission invalides : {ids}"
+    # Digits and commas only: an empty or malformed list must never read as "every mission".
+    if ids is not None and not re.fullmatch(r"\d+(,\d+)*", ids):
+        message = f"Identifiants de mission invalides : « {ids} »"
         return jsonify(status=MissionStatus.ERROR, message=message), BAD_REQUEST_CODE
+    chosen = None if ids is None else [int(mission_id) for mission_id in ids.split(",")]
     deleted = mission_logger.delete_finished(chosen)
     logger.info("%d finished mission(s) deleted", deleted)
     emit_missions_update()

@@ -86,6 +86,14 @@ def test_only_the_missions_chosen_are_deleted(client, missions):
     assert sorted(mission["id"] for mission in client.get("/api/missions").get_json()["missions"]) == [2, 3]
 
 
-def test_mission_ids_that_are_not_numbers_are_refused(client, missions):
-    assert client.delete("/api/missions?ids=1,x").status_code == BAD_REQUEST_CODE
+@pytest.mark.parametrize("ids", ["1,x", "", "1,,2", "-1", " 1", "1_0"])
+def test_mission_ids_that_are_not_a_list_of_numbers_are_refused(client, missions, ids):
+    assert client.delete(f"/api/missions?ids={ids}").status_code == BAD_REQUEST_CODE
     assert missions.mission(1) is not None
+
+
+def test_a_running_mission_chosen_is_kept(client, missions):
+    response = client.delete("/api/missions?ids=2,2")
+
+    assert response.get_json()["deleted"] == 0
+    assert missions.mission(2) is not None

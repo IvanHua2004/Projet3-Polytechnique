@@ -97,6 +97,23 @@ export class MissionHistoryPage {
   );
 
   constructor() {
+    // Only what is shown stays checked: a mission sorted out of the list, deleted elsewhere or now
+    // running is dropped, and a confirmation left with nothing to delete closes.
+    effect(() => {
+      if (!this.missionList.hasValue()) {
+        return;
+      }
+      const shown = new Set(this.deletableIds());
+      untracked(() => {
+        const kept = [...this.checked()].filter((id) => shown.has(id));
+        if (kept.length !== this.checked().size) {
+          this.checked.set(new Set(kept));
+        }
+        if (kept.length === 0) {
+          this.confirmingSelection.set(false);
+        }
+      });
+    });
     // The opened mission deleted from another dashboard: close it.
     effect(() => {
       const error = this.openedLog.error() as HttpErrorResponse | undefined;
@@ -178,6 +195,10 @@ export class MissionHistoryPage {
   protected confirmDelete(): void {
     const id = this.confirmingId();
     const chosen = this.confirmingSelection() ? this.selection() : null;
+    if (chosen?.length === 0) {
+      this.cancelDelete();
+      return;
+    }
     this.deleting.set(true);
     // Closed first: its log and map are about to be gone.
     const opened = this.openedId();
@@ -194,7 +215,7 @@ export class MissionHistoryPage {
     request.subscribe({
       next: (answer) => {
         if (chosen !== null) {
-          this.checked.set(new Set());
+          this.checked.update((current) => new Set([...current].filter((checkedId) => !chosen.includes(checkedId))));
         }
         this.finishDelete({ accepted: true, message: answer.message });
         this.missionList.reload();

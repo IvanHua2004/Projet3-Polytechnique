@@ -560,7 +560,7 @@ describe('MissionHistoryPage', () => {
     await check(checkbox(1));
     expect(findButton('.delete-selection').textContent).toContain('Supprimer la sélection (1)');
     await click(findButton('.delete-selection'));
-    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et leur journal ?');
+    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et son journal ?');
     await click(findButton('.delete-tools .danger-btn:not(.outline)'));
     const request = http.expectOne(`${MISSIONS_URL}?ids=1`);
     expect(request.request.method).toBe('DELETE');
@@ -583,5 +583,22 @@ describe('MissionHistoryPage', () => {
 
     expect(checkbox(1).checked).toBe(true);
     expect(findButton('.delete-selection').textContent).toContain('(1)');
+  });
+
+  it('should forget a checked mission that starts running, and close its confirmation', async () => {
+    await answerList();
+    await check(checkbox(1));
+    await click(findButton('.delete-selection'));
+
+    TestBed.inject(MissionHistoryService).notifyChanged();
+    TestBed.tick();
+    await answer(listUrl(), {
+      missions: [MISSIONS[0], { ...MISSIONS[1], status: MissionStatus.InProgress }],
+      total: 2,
+    });
+
+    expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+    expect(checkbox(1).checked).toBe(false);
   });
 });
