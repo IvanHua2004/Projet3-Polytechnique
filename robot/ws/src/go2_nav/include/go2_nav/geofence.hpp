@@ -58,15 +58,24 @@ private:
   };
 
   explicit Geofence(std::vector<ZonePoint> vertices);
+  // The point of the zone nearest point: point itself if inside.
+  ZonePoint nearest_point(const ZonePoint & point) const;
 
   std::vector<ZonePoint> vertices_;
   std::vector<Edge> edges_;
 };
 
-// Where a robot outside the zone walks in when others may too, worked out alike by each robot
-// from the same positions: the one nearest the zone picks first, every one keeps clearance from
-// the points picked and from the robots already inside (body_margin deep).
+struct NamedPoint
+{
+  std::string name;
+  ZonePoint point;
+};
+
+// Where robot me walks into the zone when the others may too, worked out alike by each robot:
+// in the order of their names, each takes the point nearest it that keeps clearance from the
+// points taken and from the robots already inside (body_margin deep). Names, not distances, set
+// the order, so two robots reading each other's positions a moment apart still agree on it.
 std::optional<ZonePoint> shared_entry_point(
-  const Geofence & zone, const ZonePoint & robot, const std::vector<ZonePoint> & others,
+  const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
   double body_margin, double depth, double clearance);
 }  // namespace go2_nav

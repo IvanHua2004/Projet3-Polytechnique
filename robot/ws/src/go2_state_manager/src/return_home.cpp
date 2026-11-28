@@ -101,6 +101,10 @@ bool StateManager::return_home()
     apply_geofence(std::nullopt);
   }
   reset_return_home();
+  // Whoever started it, a return under the threshold is the one the battery calls for.
+  if (battery_percent_ <= low_battery_threshold_) {
+    low_battery_return_sent_ = true;
+  }
   rth_abort_count_ = 0;
   rth_abort_distance_ = std::numeric_limits<double>::infinity();
   reentry_pending_ = false;
@@ -143,6 +147,9 @@ void StateManager::send_return_home_goal()
     return;
   }
 
+  // Nav2 republishes a finished goal's status: until this goal is accepted, none may end the return
+  // (an earlier goal's success would read as this return's end).
+  rth_goal_id_.clear();
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
   goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
@@ -215,8 +222,13 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
   }
 
   const double dist = distance_to_home();
-  const bool retry =
-    result.code == rclcpp_action::ResultCode::ABORTED && rth_abort_count_ < abort_limit_;
+  const bool aborted = result.code == rclcpp_action::ResultCode::ABORTED;
+  // Any 1 m gained on the best so far, not on the last try, starts the count again.
+  if (aborted && dist < rth_abort_distance_ - RTH_PROGRESS_RESET_DISTANCE) {
+    rth_abort_distance_ = dist;
+    rth_abort_count_ = 0;
+  }
+  const bool retry = aborted && rth_abort_count_ < abort_limit_;
   if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
     RCLCPP_INFO(
       get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
@@ -224,10 +236,6 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     complete_return_home();
   } else if (retry) {
     // Nav2 also aborts on a passing hiccup, such as a late transform under load.
-    if (dist < rth_abort_distance_ - RTH_PROGRESS_RESET_DISTANCE) {
-      rth_abort_count_ = 0;
-    }
-    rth_abort_distance_ = dist;
     ++rth_abort_count_;
     RCLCPP_WARN(
       get_logger(),

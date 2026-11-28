@@ -3,9 +3,9 @@
 // goal off that map fails at once ("outside bounds") though the other robot mapped it.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 #include "go2_nav/geofence.hpp"
 
@@ -17,10 +17,12 @@ inline constexpr double MAP_EDGE_MARGIN = 0.5;
 inline constexpr double STEP_CLEARANCE = 0.5;
 
 // A robot's own occupancy grid, its cells in rows from origin, unrotated in its frame, which
-// lies at (frame_x, frame_y, frame_yaw) in the shared map frame.
+// lies at (frame_x, frame_y, frame_yaw) in the shared map frame. The cells are not copied: the
+// caller keeps them alive for the call.
 struct OwnMap
 {
-  std::vector<int8_t> cells;
+  const int8_t * cells{nullptr};
+  std::size_t size{0};
   int width{0};
   int height{0};
   double resolution{0.0};

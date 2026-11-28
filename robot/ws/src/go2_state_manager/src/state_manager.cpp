@@ -154,6 +154,9 @@ void StateManager::create_interfaces()
   timer_ = create_wall_timer(
     timing::STATE_PUBLISH_PERIOD, [this]() {
       publish_state(true);
+      // Here, not in publish_state: a transition publishes too, and starting a return home in
+      // the middle of one would leave its caller thinking the robot is where it put it.
+      return_home_on_low_battery();
       enter_geofence_if_outside();
     });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
@@ -166,6 +169,7 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::exploration_status_callback, this, _1));
   if (wait_for_nav2_) {
     nav2_active_client_ = create_client<std_srvs::srv::Trigger>(services::NAV2_IS_ACTIVE);
+    nav2_wait_started_ = std::chrono::steady_clock::now();
     nav2_timer_ = create_wall_timer(
       timing::NAV2_CHECK_PERIOD, std::bind(&StateManager::check_nav2_active, this));
   }
@@ -178,13 +182,20 @@ bool StateManager::ready() const
 
 void StateManager::check_nav2_active()
 {
-  // The lifecycle manager answers only once its bringup is over.
-  // A ready NavigateToPose action server is the authoritative fallback when
-  // the lifecycle manager service is unavailable or delayed.
-  if (!nav2_active_ && nav_client_ && nav_client_->action_server_is_ready()) {
-    nav2_active_ = true;
-    nav2_timer_->cancel();
-    RCLCPP_INFO(get_logger(), "Nav2 action server is active, the robot is ready");
+  // Nav2's NavigateToPose server is up from its configure on, a few seconds before Nav2 takes
+  // goals: one sent then is refused. The lifecycle manager's is_active says when, answering once
+  // its bringup is over. Only where none answers, after NAV2_SERVICE_GRACE, does the action
+  // server alone do.
+  if (!nav2_active_ && !nav2_active_client_->service_is_ready()) {
+    if (nav_client_ && nav_client_->action_server_is_ready() &&
+      std::chrono::steady_clock::now() - nav2_wait_started_ > timing::NAV2_SERVICE_GRACE)
+    {
+      nav2_active_ = true;
+      nav2_timer_->cancel();
+      RCLCPP_WARN(
+        get_logger(), "No Nav2 lifecycle manager answers; its action server is up, the robot is "
+        "taken as ready");
+    }
     return;
   }
   if (nav2_check_pending_ &&
@@ -260,7 +271,6 @@ void StateManager::stop_robot()
 void StateManager::publish_state(bool from_timer)
 {
   update_battery(from_timer);
-  return_home_on_low_battery();
 
   if (state_ == RobotState::RETURNING) {
     RCLCPP_INFO_THROTTLE(
@@ -305,6 +315,7 @@ void StateManager::nav_status_callback(const action_msgs::msg::GoalStatusArray::
     }
     if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
       if (state_ == RobotState::RETURNING) {
+        // A step toward a return off the robot's map is not the return; its result says what next.
         if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
           consecutive_aborts_ = 0;
           complete_return_home();

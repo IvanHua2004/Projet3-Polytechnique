@@ -171,11 +171,18 @@ void StateManager::enter_geofence_if_outside()
     format_point(*entry), true);
 }
 
-std::vector<go2_nav::ZonePoint> StateManager::other_robot_frames(const std::string & name) const
+std::string StateManager::robot_name() const
+{
+  const auto slash = robot_frame_.rfind('/');
+  return slash == std::string::npos ? std::string() : robot_frame_.substr(0, slash);
+}
+
+std::vector<go2_nav::NamedPoint> StateManager::other_robot_frames(
+  const std::string & name, bool recent) const
 {
   const std::string suffix = "/" + name;
-  const std::string own = robot_frame_.substr(0, robot_frame_.rfind('/') + 1) + name;
-  std::vector<go2_nav::ZonePoint> positions;
+  const std::string own = robot_name() + suffix;
+  std::vector<go2_nav::NamedPoint> robots;
   for (const std::string & frame : tf_buffer_->getAllFrameNames()) {
     if (frame == own || frame.size() <= suffix.size() ||
       frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
@@ -183,21 +190,31 @@ std::vector<go2_nav::ZonePoint> StateManager::other_robot_frames(const std::stri
       continue;
     }
     try {
-      const auto t = tf_buffer_->lookupTransform(MAP_FRAME, frame, tf2::TimePointZero).transform;
-      positions.push_back({t.translation.x, t.translation.y});
+      const auto t = tf_buffer_->lookupTransform(MAP_FRAME, frame, tf2::TimePointZero);
+      // A robot that stopped publishing (shut down, never restarted) is not standing there.
+      if (recent && now() - rclcpp::Time(t.header.stamp, now().get_clock_type()) >
+        rclcpp::Duration::from_seconds(OTHER_ROBOT_MAX_AGE_SEC))
+      {
+        continue;
+      }
+      robots.push_back(
+        {frame.substr(0, frame.size() - suffix.size()),
+          {t.transform.translation.x, t.transform.translation.y}});
     } catch (const tf2::TransformException &) {
       continue;  // a robot not placed yet
     }
   }
-  return positions;
+  return robots;
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   const go2_nav::ZonePoint & position) const
 {
+  std::vector<go2_nav::NamedPoint> robots = other_robot_frames("base_footprint", true);
+  robots.push_back({robot_name(), position});
   return go2_nav::shared_entry_point(
-    *geofence_, position, other_robot_frames("base_footprint"), robot_radius_,
-    go2_nav::GEOFENCE_ENTRY_DEPTH, 2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
+    *geofence_, robots, robot_name(), robot_radius_, go2_nav::GEOFENCE_ENTRY_DEPTH,
+    2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
@@ -226,7 +243,8 @@ go2_nav::ZonePoint StateManager::nav_step(const go2_nav::ZonePoint & goal) const
   } catch (const tf2::TransformException &) {
     return goal;
   }
-  map.cells = own_map_->data;
+  map.cells = own_map_->data.data();
+  map.size = own_map_->data.size();
   map.width = static_cast<int>(own_map_->info.width);
   map.height = static_cast<int>(own_map_->info.height);
   map.resolution = own_map_->info.resolution;

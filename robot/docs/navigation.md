@@ -439,7 +439,11 @@ shared `map` frame. It also:
   of its remaining waypoints outside;
 - sends a robot that is IDLE and not wholly inside the zone to its nearest
   point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entrée
-  dans la zone de sécurité". It does so once per new zone: a robot stopped by the
+  dans la zone de sécurité". Two robots walking in get points at least 1.2 m
+  apart (`go2_nav::shared_entry_point`): each works the sharing out alike, from
+  the robots' positions in TF, in the order of their names, which a reading a
+  moment late cannot swap; a robot already inside is kept clear of, and one
+  whose pose is over 5 s old is taken as gone. It does so once per new zone: a robot stopped by the
   operator on the way stays where it is, and a mission started outside the
   zone leaves the way in to the explorer. The same zone sent again (the backend
   does so to a robot back online) changes nothing, and a low battery does not

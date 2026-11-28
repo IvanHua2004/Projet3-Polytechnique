@@ -393,6 +393,12 @@ TEST_F(FrontierExplorerNodeTest, WalksToTheEdgeOfItsMapTowardAZoneOffIt)
     finishGoal(lastGoal(), rclcpp_action::ResultCode::SUCCEEDED);
   }
   EXPECT_NE(node->get_current_status(), ExplorationStatus::FAILED);
+  // Stuck at the edge, getting no closer: that still runs out.
+  for (int attempt = 0; attempt < maxFailures(); ++attempt) {
+    ASSERT_TRUE(enterZoneFrom({11.6, 0.0}));
+    finishGoal(lastGoal(), rclcpp_action::ResultCode::SUCCEEDED);
+  }
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::FAILED);
 }
 
 // An entry goal claims no frontier: another robot's goal nearby does not cancel it.

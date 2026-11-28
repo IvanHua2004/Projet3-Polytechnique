@@ -60,6 +60,7 @@ void StateManager::start_trajectory(
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
   trajectory_step_misses_ = 0;
+  trajectory_rejections_ = 0;
   trajectory_step_distance_ = std::numeric_limits<double>::infinity();
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ =
@@ -98,11 +99,18 @@ void StateManager::send_trajectory_goal()
         return;
       }
       if (!goal_handle) {
+        // Nav2 takes goals only once active, a few seconds after its action server is up; a
+        // zone the backend sends a robot coming online is walked into then. Tried again.
+        if (entering_geofence_ && ++trajectory_rejections_ <= timing::ENTRY_REJECTION_LIMIT) {
+          resend_trajectory_goal_after(timing::ENTRY_REJECTION_RETRY_DELAY);
+          return;
+        }
         end_trajectory(
           TrajectoryStatus::BLOCKED,
           "Nav2 a refusé le point " + std::to_string(trajectory_index_ + 1));
         return;
       }
+      trajectory_rejections_ = 0;
       trajectory_goal_handle_ = goal_handle;
     };
   options.result_callback =
@@ -147,8 +155,18 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
 
 void StateManager::step_trajectory()
 {
-  // At the edge of its map: aim again once SLAM has drawn what it now sees.
+  // At the edge of its map: aim again once SLAM has drawn what it now sees. A waypoint just past
+  // that edge may never get onto the map: near enough, it is reached.
   const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (position &&
+    std::hypot(position->x - waypoint.x, position->y - waypoint.y) <= go2_nav::MAP_EDGE_MARGIN)
+  {
+    advance_trajectory();
+    return;
+  }
+  // Steps get nav_abort_limit tries, not trajectory_abort_limit: an edge reached is no failure,
+  // only one that brings it no closer, and a slowly mapped tunnel needs a few of those.
   if (closer_to({waypoint.x, waypoint.y}, trajectory_step_distance_)) {
     trajectory_step_misses_ = 0;
   } else if (++trajectory_step_misses_ > abort_limit_) {
@@ -158,9 +176,15 @@ void StateManager::step_trajectory()
       "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
     return;
   }
+  resend_trajectory_goal_after(timing::RTH_ABORT_RETRY_DELAY);
+}
+
+void StateManager::resend_trajectory_goal_after(std::chrono::milliseconds delay)
+{
+  // Only if the trajectory is still the one this goal belongs to.
   const uint64_t sequence = trajectory_goal_sequence_;
   trajectory_step_timer_ = create_wall_timer(
-    timing::RTH_ABORT_RETRY_DELAY, [this, sequence]() {
+    delay, [this, sequence]() {
       trajectory_step_timer_->cancel();
       if (sequence == trajectory_goal_sequence_ && state_ == RobotState::NAVIGATING) {
         send_trajectory_goal();

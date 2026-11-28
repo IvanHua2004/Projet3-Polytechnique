@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -69,11 +70,13 @@ protected:
   {
     geometry_msgs::msg::TransformStamped transform;
     transform.header.frame_id = parent;
+    transform.header.stamp = manager->now();
     transform.child_frame_id = child;
     transform.transform.translation.x = x;
     transform.transform.translation.y = y;
     transform.transform.rotation.w = 1.0;
-    manager->tf_buffer_->setTransform(transform, "test", true);
+    // Not static: a static transform has no stamp, and a robot's pose that old is taken as gone.
+    manager->tf_buffer_->setTransform(transform, "test", false);
   }
 
   void place_robot(double x, double y)
@@ -116,7 +119,8 @@ protected:
   {
     spin_nodes();
     EXPECT_FALSE(goals.empty());
-    return goals.empty() ? geometry_msgs::msg::Point() : goals.back()->get_goal()->pose.pose.position;
+    return goals.empty() ? geometry_msgs::msg::Point() :
+           goals.back()->get_goal()->pose.pose.position;
   }
 
   rclcpp_action::Server<NavigateToPose>::SharedPtr navigation_server;
@@ -433,4 +437,56 @@ TEST_F(GeofenceTest, AnEdgeReachedAgainWithoutGettingCloserBlocksTheWalk)
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
   EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité est inaccessible");
+}
+
+TEST_F(GeofenceTest, AWaypointJustPastTheMapsEdgeIsReachedBesideIt)
+{
+  serve_navigation();
+  own_map(10.0);
+  place_robot(9.0, 0.0);
+  ASSERT_TRUE(manager->follow_trajectory({point(9.8, 0.0)}));
+  last_goal();
+  ASSERT_TRUE(manager->trajectory_step_);
+  place_robot(9.6, 0.0);
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_EQ(manager->state_, RobotState::IDLE);
+  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::SUCCEEDED);
+}
+
+TEST_F(GeofenceTest, AGoneRobotIsNotKeptClearOf)
+{
+  serve_navigation();
+  geometry_msgs::msg::TransformStamped gone;
+  gone.header.frame_id = "map";
+  gone.header.stamp = manager->now() - rclcpp::Duration::from_seconds(60.0);
+  gone.child_frame_id = "go2_2/base_footprint";
+  gone.transform.translation.x = 2.3;
+  gone.transform.rotation.w = 1.0;
+  manager->tf_buffer_->setTransform(gone, "test", false);
+  place_robot(5.0, 0.0);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  manager->enter_geofence_if_outside();
+  ASSERT_EQ(manager->trajectory_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+}
+
+TEST_F(GeofenceTest, AWalkInNav2RefusesBeforeItIsActiveIsTriedAgain)
+{
+  navigation_server = rclcpp_action::create_server<NavigateToPose>(
+    exploration_node, "navigate_to_pose",
+    [](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal>) {
+      return rclcpp_action::GoalResponse::REJECT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {
+      return rclcpp_action::CancelResponse::ACCEPT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {});
+  ASSERT_TRUE(manager->nav_client_->wait_for_action_server(5s));
+  place_robot(5.0, 0.0);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  manager->enter_geofence_if_outside();
+  spin_nodes();
+  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
+  EXPECT_GE(manager->trajectory_rejections_, 1);
 }

@@ -94,12 +94,18 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+// How long a Nav2 without a lifecycle manager to ask is waited for before its action server alone
+// makes the robot ready.
+inline constexpr seconds NAV2_SERVICE_GRACE{60};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};
 // Resent at once after an abort, the goal was refused by the same planner
 // state and the robot went to ERROR within a second.
 inline constexpr seconds RTH_ABORT_RETRY_DELAY{3};
+// A walk into the zone Nav2 refuses (not active yet) is sent again this often, this many times.
+inline constexpr milliseconds ENTRY_REJECTION_RETRY_DELAY{1000};
+inline constexpr int ENTRY_REJECTION_LIMIT = 30;
 inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
@@ -116,6 +122,8 @@ inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
 // Between two robots' entry points, beyond their two bodies (m).
 inline constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
+// A robot whose pose is older than this (s) is taken as gone, not standing where it was last seen.
+inline constexpr double OTHER_ROBOT_MAX_AGE_SEC = 5.0;
 // min_x, min_y, max_x, max_y
 inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 

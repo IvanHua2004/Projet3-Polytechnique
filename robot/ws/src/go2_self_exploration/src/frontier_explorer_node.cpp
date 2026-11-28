@@ -136,6 +136,7 @@ void FrontierExplorerNode::startExploration(
   consecutive_goal_failures_ = 0;
   entry_attempts_ = 0;
   entry_distance_ = std::numeric_limits<double>::infinity();
+  last_entry_.reset();
   drops_.clear();
   visited_goals_.clear();
   setStatus(go2_msgs::msg::ExplorationStatus::RUNNING);
@@ -292,15 +293,25 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   if (!zone_ || zone_->contains(robot, FrontierExplorer::ROBOT_RADIUS)) {
     entry_attempts_ = 0;
     entry_distance_ = std::numeric_limits<double>::infinity();
+    last_entry_.reset();
     return false;
   }
   // Clear of where the other robots walk in, or the second one cannot get there.
+  std::vector<go2_nav::NamedPoint> robots = otherRobots();
+  robots.push_back({robotName(), robot});
   const auto entry = go2_nav::shared_entry_point(
-    *zone_, robot, otherRobotPositions(), FrontierExplorer::ROBOT_RADIUS,
+    *zone_, robots, robotName(), FrontierExplorer::ROBOT_RADIUS,
     go2_nav::GEOFENCE_ENTRY_DEPTH, 2.0 * FrontierExplorer::ROBOT_RADIUS + ENTRY_CLEARANCE_MARGIN);
   if (!entry) {
     return false;
   }
+  // The entry moves when the other robot does: progress is measured toward where it is now.
+  if (!last_entry_ ||
+    std::hypot(entry->x - last_entry_->x, entry->y - last_entry_->y) > PROGRESS_DISTANCE)
+  {
+    entry_distance_ = std::numeric_limits<double>::infinity();
+  }
+  last_entry_ = entry;
   // However the last one ended (Nav2 may succeed short of a blocked entry), the robot is still out;
   // but one that got it closer, such as a step to the edge of its map, was no failure.
   const double distance = std::hypot(entry->x - robot.x, entry->y - robot.y);
@@ -481,7 +492,8 @@ go2_nav::ZonePoint FrontierExplorerNode::stepToward(const go2_nav::ZonePoint & g
   } catch (const tf2::TransformException &) {
     return goal;
   }
-  map.cells = own_map_->data;
+  map.cells = own_map_->data.data();
+  map.size = own_map_->data.size();
   map.width = static_cast<int>(own_map_->info.width);
   map.height = static_cast<int>(own_map_->info.height);
   map.resolution = own_map_->info.resolution;
@@ -490,10 +502,16 @@ go2_nav::ZonePoint FrontierExplorerNode::stepToward(const go2_nav::ZonePoint & g
   return go2_nav::step_toward(map, goal).value_or(goal);
 }
 
-std::vector<go2_nav::ZonePoint> FrontierExplorerNode::otherRobotPositions()
+std::string FrontierExplorerNode::robotName() const
+{
+  const auto slash = robot_frame_.rfind('/');
+  return slash == std::string::npos ? std::string() : robot_frame_.substr(0, slash);
+}
+
+std::vector<go2_nav::NamedPoint> FrontierExplorerNode::otherRobots()
 {
   const std::string suffix = "/base_footprint";
-  std::vector<go2_nav::ZonePoint> positions;
+  std::vector<go2_nav::NamedPoint> robots;
   for (const std::string & frame : tf_buffer_.getAllFrameNames()) {
     if (frame == robot_frame_ || frame.size() <= suffix.size() ||
       frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
@@ -501,13 +519,22 @@ std::vector<go2_nav::ZonePoint> FrontierExplorerNode::otherRobotPositions()
       continue;
     }
     try {
-      const auto t = tf_buffer_.lookupTransform(map_frame_, frame, tf2::TimePointZero).transform;
-      positions.push_back({t.translation.x, t.translation.y});
+      const auto t = tf_buffer_.lookupTransform(map_frame_, frame, tf2::TimePointZero);
+      // A robot that stopped publishing is not standing where it was last seen.
+      const auto now = this->get_clock()->now();
+      if (now - rclcpp::Time(t.header.stamp, now.get_clock_type()) >
+        rclcpp::Duration::from_seconds(OTHER_ROBOT_MAX_AGE_SEC))
+      {
+        continue;
+      }
+      robots.push_back(
+        {frame.substr(0, frame.size() - suffix.size()),
+          {t.transform.translation.x, t.transform.translation.y}});
     } catch (const tf2::TransformException &) {
       continue;  // a robot not placed yet
     }
   }
-  return positions;
+  return robots;
 }
 
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)

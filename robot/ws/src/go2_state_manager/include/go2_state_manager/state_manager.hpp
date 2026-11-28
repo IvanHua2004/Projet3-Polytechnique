@@ -120,6 +120,7 @@ STATE_MANAGER_INTERNALS:
   void send_trajectory_goal();
   void trajectory_result(rclcpp_action::ResultCode code);
   void step_trajectory();
+  void resend_trajectory_goal_after(std::chrono::milliseconds delay);
   void advance_trajectory();
   void abandon_trajectory(uint8_t status, const std::string & message);
   void end_trajectory(uint8_t status, const std::string & message);
@@ -139,8 +140,12 @@ STATE_MANAGER_INTERNALS:
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
-  // In "map", from TF: every other robot's <ns>/<name>; its <ns>/map is where it started.
-  std::vector<go2_nav::ZonePoint> other_robot_frames(const std::string & name) const;
+  // This robot's namespace, which the others see as the prefix of its frames.
+  std::string robot_name() const;
+  // In "map", from TF: every other robot's <ns>/<name> (recent: updated lately), named by its
+  // namespace; its <ns>/map is where it started.
+  std::vector<go2_nav::NamedPoint> other_robot_frames(
+    const std::string & name, bool recent = false) const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
   // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
@@ -211,6 +216,7 @@ STATE_MANAGER_INTERNALS:
   bool nav2_active_{false};
   bool nav2_check_pending_{false};
   std::chrono::steady_clock::time_point nav2_check_sent_;
+  std::chrono::steady_clock::time_point nav2_wait_started_;
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
@@ -230,6 +236,8 @@ STATE_MANAGER_INTERNALS:
   double trajectory_step_distance_{std::numeric_limits<double>::infinity()};
   // Edges reached in a row without getting closer, up to nav_abort_limit.
   int trajectory_step_misses_{0};
+  // Goals of the walk into the zone Nav2 refused in a row, before it was active.
+  int trajectory_rejections_{0};
   rclcpp::TimerBase::SharedPtr trajectory_step_timer_;
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   uint8_t previous_state_{RobotState::IDLE};

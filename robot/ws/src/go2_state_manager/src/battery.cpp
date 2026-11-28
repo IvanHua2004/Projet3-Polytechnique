@@ -57,6 +57,11 @@ void StateManager::return_home_on_low_battery()
     low_battery_return_sent_ = false;
     return;
   }
+  // Crossing the threshold on the way home: that return is the one the battery calls for.
+  if (state_ == RobotState::RETURNING) {
+    low_battery_return_sent_ = true;
+    return;
+  }
   // The short walk into the safety zone is not a mission.
   const bool on_mission = state_ == RobotState::EXPLORING ||
     (state_ == RobotState::NAVIGATING && !entering_geofence_);
@@ -71,9 +76,7 @@ void StateManager::return_home_on_low_battery()
     get_logger(),
     "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
     battery_percent_, low_battery_threshold_);
-  if (return_home()) {
-    low_battery_return_sent_ = true;
-  }
+  return_home();
 }
 
 bool StateManager::away_from_home()
