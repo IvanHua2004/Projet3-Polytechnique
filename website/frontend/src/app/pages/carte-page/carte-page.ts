@@ -1,11 +1,14 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
+import { GeofencePanel } from '@app/components/geofence-panel/geofence-panel';
 import { ObstaclePalette } from '@app/components/obstacle-palette/obstacle-palette';
 import { TrajectoryPlanner } from '@app/components/trajectory-planner/trajectory-planner';
 import { PageShell } from '@app/components/page-shell/page-shell';
+import { GEOFENCE_WAYPOINT_MARGIN_M } from '@app/constants/const/geofence.const';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
 import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
 import { LEGEND_STATUSES, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { Geofence } from '@app/constants/interfaces/geofence.interface';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import {
@@ -13,6 +16,7 @@ import {
   TrajectoryStatus,
   Waypoint,
 } from '@app/constants/interfaces/trajectory.interface';
+import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
@@ -20,16 +24,20 @@ import { RobotSocketService } from '@app/services/robot-socket.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import {
   MapPoint,
+  MapRect,
+  clampRectToMap,
+  clampToMap,
   fromMapPercent,
   gridLines,
   isInsideMap,
   lengthOnMap,
   toMapPercent,
+  zoneOnMap,
 } from '@app/utils/map-geometry';
 
 @Component({
   selector: 'app-carte-page',
-  imports: [DashboardHeader, ObstaclePalette, PageShell, TrajectoryPlanner],
+  imports: [DashboardHeader, GeofencePanel, ObstaclePalette, PageShell, TrajectoryPlanner],
   templateUrl: './carte-page.html',
   styleUrl: './carte-page.scss',
 })
@@ -38,6 +46,7 @@ export class CartePage {
   private readonly robotSocket = inject(RobotSocketService);
   private readonly obstacleData = inject(ObstacleService);
   private readonly trajectoryData = inject(TrajectoryService);
+  private readonly geofenceData = inject(GeofenceService);
 
   protected readonly map = inject(MapDataService).current;
   protected readonly robots = this.robotData.all;
@@ -55,6 +64,18 @@ export class CartePage {
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
   protected readonly mode = this.trajectoryData.mode;
   protected readonly trajectoryMode = TrajectoryMode;
+
+  protected readonly drawingZone = this.geofenceData.drawing;
+
+  protected readonly zoneRect = computed(() => this.onMap(this.geofenceData.current()));
+  protected readonly draftZoneRect = computed(() => this.onMap(this.geofenceData.draft()));
+  // The whole map minus the zone (evenodd), to shade the outside.
+  protected readonly outsideZone = computed(() => {
+    const zone = this.zoneRect();
+    return zone
+      ? `M0 0H${FULL_PERCENT}V${FULL_PERCENT}H0Z M${zone.left} ${zone.top}v${zone.height}h${zone.width}v${-zone.height}Z`
+      : null;
+  });
 
   protected readonly canPlaceWaypoints = computed(() => {
     const robotId = this.plannedRobotId();
@@ -183,11 +204,22 @@ export class CartePage {
       .filter((marker) => isInsideMap(marker.point));
   });
 
+  constructor() {
+    // The header's « Nouvelle trajectoire » turns planning on from outside: keep the tools exclusive.
+    effect(() => {
+      if (this.planning()) {
+        this.editing.set(false);
+        this.geofenceData.setDrawing(false);
+      }
+    });
+  }
+
   protected toggleEditing(): void {
     this.editing.update((editing) => !editing);
     this.obstacleData.clearResult();
     if (this.editing()) {
       this.trajectoryData.setPlanning(false);
+      this.geofenceData.setDrawing(false);
     }
   }
 
@@ -197,7 +229,56 @@ export class CartePage {
     } else {
       this.trajectoryData.setPlanning(true);
       this.editing.set(false);
+      this.geofenceData.setDrawing(false);
     }
+  }
+
+  protected toggleZone(): void {
+    const drawing = !this.drawingZone();
+    this.geofenceData.setDrawing(drawing);
+    if (drawing) {
+      this.editing.set(false);
+      this.trajectoryData.setPlanning(false);
+    }
+  }
+
+  protected startZone(event: PointerEvent, frame: HTMLElement): void {
+    const target = event.target as HTMLElement;
+    if (
+      !this.drawingZone() ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      target.closest('.robot-marker')
+    ) {
+      return;
+    }
+    const point = this.worldPointAt(event, frame);
+    if (point) {
+      event.preventDefault();
+      frame.setPointerCapture?.(event.pointerId);
+      this.geofenceData.startDraft(point);
+    }
+  }
+
+  protected dragZone(event: PointerEvent, frame: HTMLElement): void {
+    const point =
+      event.isPrimary && this.geofenceData.dragging()
+        ? this.worldPointAt(event, frame, true)
+        : null;
+    if (point) {
+      this.geofenceData.extendDraft(point);
+    }
+  }
+
+  protected endZone(event: PointerEvent, frame: HTMLElement): void {
+    if (event.isPrimary && this.geofenceData.dragging()) {
+      this.geofenceData.endDraft(this.worldPointAt(event, frame, true));
+    }
+  }
+
+  // Cancelled by the browser: the rectangle stays as the last move left it.
+  protected stopZone(): void {
+    this.geofenceData.endDraft(null);
   }
 
   protected clickRobot(robot: RobotStat): void {
@@ -245,7 +326,13 @@ export class CartePage {
       if (!point) {
         return;
       }
-      if (this.mode() === TrajectoryMode.Destination) {
+      const destination = this.mode() === TrajectoryMode.Destination;
+      if (!this.geofenceData.allows(point)) {
+        const refused = destination ? 'Destination refusée' : 'Point refusé';
+        this.trajectoryData.refuse(
+          `${refused} : hors de la zone de sécurité, ou à moins de ${GEOFENCE_WAYPOINT_MARGIN_M} m de son bord`,
+        );
+      } else if (destination) {
         this.trajectoryData.chooseDestination(point);
       } else {
         this.trajectoryData.addWaypoint(point);
@@ -260,7 +347,8 @@ export class CartePage {
     }
   }
 
-  private worldPointAt(event: MouseEvent, frame: HTMLElement): Waypoint | null {
+  // Off the map: nothing, or with clamp the nearest edge.
+  private worldPointAt(event: MouseEvent, frame: HTMLElement, clamp = false): Waypoint | null {
     const map = this.map();
     if (!map) {
       return null;
@@ -270,7 +358,15 @@ export class CartePage {
       left: ((event.clientX - rect.left) / rect.width) * FULL_PERCENT,
       top: ((event.clientY - rect.top) / rect.height) * FULL_PERCENT,
     };
+    if (clamp) {
+      return fromMapPercent(map, clampToMap(point));
+    }
     return isInsideMap(point) ? fromMapPercent(map, point) : null;
+  }
+
+  private onMap(zone: Geofence | null): MapRect | null {
+    const map = this.map();
+    return map && zone ? clampRectToMap(zoneOnMap(map, zone)) : null;
   }
 
   private polyline(start: Waypoint | null, map: MapUpdate, points: MapPoint[]): string {

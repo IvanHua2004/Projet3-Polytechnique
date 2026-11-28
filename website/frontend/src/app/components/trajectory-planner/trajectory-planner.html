@@ -79,7 +79,7 @@
                 <li>
                   <span class="waypoint-index">{{ $index + 1 }}</span>
                   <span class="waypoint-coords"
-                    >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
+                    >({{ decimal(point.x, 2) }} ; {{ decimal(point.y, 2) }})</span
                   >
                   <button
                     type="button"
@@ -112,7 +112,9 @@
           </p>
           <div class="planner-subtitle">Destination</div>
           @if (destination(); as point) {
-            <p class="destination-coords">({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</p>
+            <p class="destination-coords">
+              ({{ decimal(point.x, 2) }} ; {{ decimal(point.y, 2) }})
+            </p>
           } @else {
             <p class="empty">Aucune destination.</p>
           }
@@ -133,7 +135,7 @@
                 >
                   <span class="candidate-swatch"></span>
                   <span class="candidate-name">Trajectoire {{ pathNumber(path) }}</span>
-                  <span class="candidate-length">{{ path.length.toFixed(1) }} m</span>
+                  <span class="candidate-length">{{ decimal(path.length, 1) }} m</span>
                   @if (chosenPathId() === path.id) {
                     <span class="candidate-chosen">Retenue</span>
                   }

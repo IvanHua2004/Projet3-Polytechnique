@@ -35,7 +35,7 @@ TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentify
   ASSERT_TRUE(manager->self_identify());
   manager->self_identify_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "Already identifying");
+  EXPECT_EQ(response->message, "Identification déjà en cours");
 
   EXPECT_TRUE(manager->stop_mission());
 
@@ -47,7 +47,7 @@ TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentify
   manager->transition_to(go2_msgs::msg::RobotState::ERROR);
   manager->self_identify_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "Robot is in error");
+  EXPECT_EQ(response->message, "Le robot est en erreur");
 }
 
 TEST_F(StateManagerTest, DirectIdentifyServiceExposedForRobotId)

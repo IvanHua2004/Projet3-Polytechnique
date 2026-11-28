@@ -4,6 +4,7 @@ import { Observable, catchError, map, of } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { DEFAULT_OBSTACLE_DRAFT } from '@app/constants/const/obstacle.const';
 import { Obstacle, ObstacleDraft } from '@app/constants/interfaces/obstacle.interface';
+import { frenchDecimal } from '@app/utils/decimal';
 import { environment } from '@environments/environment';
 
 export interface ObstacleResult {
@@ -41,7 +42,7 @@ export class ObstacleService {
     this.send(
       this.http.post<{ obstacle: Obstacle }>(this.url, { ...this.draft(), x, y }),
       ({ obstacle }) =>
-        `${obstacle.name} ajouté en (${obstacle.x.toFixed(2)}, ${obstacle.y.toFixed(2)})`,
+        `${obstacle.name} ajouté en (${frenchDecimal(obstacle.x, 2)} ; ${frenchDecimal(obstacle.y, 2)})`,
     );
   }
 

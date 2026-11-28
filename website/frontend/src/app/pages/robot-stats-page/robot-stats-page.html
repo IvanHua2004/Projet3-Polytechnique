@@ -116,7 +116,7 @@
       } @else if (selectedCount() < 1) {
         Sélectionnez au moins 1 robot pour lancer une mission.
       } @else {
-        {{ selectedCount() }} robots sélectionnés &nbsp;: {{ selectedNames().join(', ') }}
+        {{ selectedCount() }} robot{{ selectedCount() > 1 ? 's' : '' }} sélectionné{{ selectedCount() > 1 ? 's' : '' }}&nbsp;: {{ selectedNames().join(', ') }}
       }
       @switch (actionStatus()) {
         @case (missionActionStatus.Starting) { <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span> }

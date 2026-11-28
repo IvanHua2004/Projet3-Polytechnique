@@ -81,7 +81,7 @@ void NodeController::handle_start_mission(
     !manager_start_client_->wait_for_service(std::chrono::seconds(5)))
   {
     response->success = false;
-    response->message = "Mission manager is unavailable";
+    response->message = "Le gestionnaire de mission ne répond pas";
     return;
   }
 
@@ -102,7 +102,7 @@ void NodeController::handle_start_mission(
     });
 
   response->success = true;
-  response->message = "Mission forwarded to state manager";
+  response->message = "Mission transmise au gestionnaire d'états";
 }
 
 void NodeController::handle_stop_mission(
@@ -111,14 +111,14 @@ void NodeController::handle_stop_mission(
 {
   if (!request->robot_id.empty() && request->robot_id != robot_id_) {
     response->success = false;
-    response->message = "This is robot '" + robot_id_ + "', not '" + request->robot_id + "'";
+    response->message = "Ce robot est " + robot_id_ + ", pas " + request->robot_id;
     return;
   }
   if (!manager_stop_client_->service_is_ready() &&
     !manager_stop_client_->wait_for_service(std::chrono::seconds(5)))
   {
     response->success = false;
-    response->message = "Mission manager is unavailable";
+    response->message = "Le gestionnaire de mission ne répond pas";
     return;
   }
 
@@ -138,7 +138,7 @@ void NodeController::handle_stop_mission(
     });
 
   response->success = true;
-  response->message = "Stop forwarded to state manager";
+  response->message = "Arrêt transmis au gestionnaire d'états";
 }
 
 std::optional<std::string> NodeController::refusal_reason(
@@ -146,16 +146,16 @@ std::optional<std::string> NodeController::refusal_reason(
 {
   (void)algorithm_id;
   if (!request.robot_id.empty() && request.robot_id != robot_id_) {
-    return "This is robot '" + robot_id_ + "', not '" + request.robot_id + "'";
+    return "Ce robot est " + robot_id_ + ", pas " + request.robot_id;
   }
   if (manager_state_ == RobotState::NOT_READY) {
-    return "The robot is not ready: its Nav2 is not active yet";
+    return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
   if (mission_in_progress() || manager_start_pending_ || manager_stop_pending_) {
-    return "A mission is already running";
+    return "Une mission est déjà en cours";
   }
   if (is_identifying()) {
-    return "The robot is identifying itself";
+    return "Le robot est en train de s'identifier";
   }
   return std::nullopt;
 }

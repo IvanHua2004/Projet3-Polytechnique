@@ -13,6 +13,7 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/point.hpp"
+#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
@@ -22,10 +23,12 @@
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/set_geofence.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
+#include "go2_nav/geofence.hpp"
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
@@ -36,6 +39,8 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "std_srvs/srv/trigger.hpp"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
 
 #ifndef STATE_MANAGER_INTERNALS
 #define STATE_MANAGER_INTERNALS private
@@ -70,6 +75,7 @@ STATE_MANAGER_INTERNALS:
   void update_battery(bool from_timer);
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
+  bool away_from_home();
 
   bool start_mission(const std::string & algorithm_id);
   bool stop_mission();
@@ -89,6 +95,11 @@ STATE_MANAGER_INTERNALS:
   void complete_return_home();
   void abort_return_home(const std::string & reason);
   double distance_to_home() const;
+  // To the safety zone's point nearest the base when the base is outside the zone, else home.
+  void aim_return_home();
+  double distance_to_rth_target() const;
+  // Near enough the target, and with the body inside the safety zone if there is one.
+  bool rth_arrived() const;
   double current_home_frame_x() const;
   double current_home_frame_y() const;
   bool return_home();
@@ -101,6 +112,9 @@ STATE_MANAGER_INTERNALS:
 
   std::string trajectory_refusal(const std::vector<geometry_msgs::msg::Point> & waypoints) const;
   bool follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints);
+  void start_trajectory(
+    const std::vector<geometry_msgs::msg::Point> & waypoints, const std::string & reason,
+    bool entering_geofence = false);
   void send_trajectory_goal();
   void trajectory_result(rclcpp_action::ResultCode code);
   void advance_trajectory();
@@ -111,6 +125,25 @@ STATE_MANAGER_INTERNALS:
   void follow_trajectory_callback(
     const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
     std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
+
+  // Empty, with the zone in zone (none for no vertex), or why this robot refuses it.
+  std::string geofence_refusal(
+    const std::vector<geometry_msgs::msg::Point> & vertices,
+    std::optional<go2_nav::Geofence> & zone) const;
+  void apply_geofence(std::optional<go2_nav::Geofence> zone);
+  void publish_geofence();
+  std::optional<std::size_t> first_waypoint_outside(
+    const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
+  void enter_geofence_if_outside();
+  std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
+  // In "map", from TF: every other <ns>/base_footprint.
+  std::vector<go2_nav::ZonePoint> other_robot_positions() const;
+  // Where this robot walks into the zone, clear of where the other robots walk in or stand.
+  std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
+  std::optional<go2_nav::ZonePoint> base_in_map() const;
+  void set_geofence_callback(
+    const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
+    std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
 
   bool self_identify();
   void play_identify();
@@ -187,6 +220,23 @@ STATE_MANAGER_INTERNALS:
   uint64_t trajectory_goal_sequence_{0};
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   uint8_t previous_state_{RobotState::IDLE};
+  double robot_radius_{defaults::ROBOT_RADIUS};
+  std::optional<go2_nav::Geofence> geofence_;
+  // The lab's floor on the physical robot (R.O.2); none in simulation.
+  std::optional<go2_nav::Geofence> operating_area_;
+  // A new zone was set: an IDLE robot outside it walks in, once.
+  bool reentry_pending_{false};
+  bool entering_geofence_{false};
+  // The automatic return home under the battery threshold was sent; cleared above it.
+  bool low_battery_return_sent_{false};
+  // Where a return home stops when the base is outside the safety zone (map frame).
+  std::optional<go2_nav::ZonePoint> rth_entry_;
+  // Only the latest return-home goal's answers count; a stop still pending sends it itself.
+  uint64_t rth_send_sequence_{0};
+  bool rth_stop_pending_{false};
+  std::string robot_frame_;
+  std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   std::optional<rclcpp::Time> tilted_since_;
   bool fall_reported_{false};
   IdentifyGesture identify_gesture_;
@@ -198,6 +248,7 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
+  rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
@@ -210,6 +261,7 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
+  rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;

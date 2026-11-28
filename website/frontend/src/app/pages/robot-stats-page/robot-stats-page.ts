@@ -178,7 +178,7 @@ export class RobotStatsPage {
       return error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE;
     }
     return Object.entries(results)
-      .map(([robotId, result]) => `${robotId}: ${result.message}`)
+      .map(([robotId, result]) => `${robotId} : ${result.message}`)
       .join(' ; ');
   }
 

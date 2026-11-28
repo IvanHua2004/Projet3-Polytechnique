@@ -45,7 +45,7 @@ TEST_F(StateManagerTest, FollowTrajectoryCallbackRejectsInvalidRequests)
   request->waypoints.clear();
   manager->follow_trajectory_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "The trajectory has no waypoint");
+  EXPECT_EQ(response->message, "La trajectoire n'a aucun point");
 
   request->waypoints = {waypoint(std::nan(""), 1.0)};
   manager->follow_trajectory_callback(request, response);
@@ -54,13 +54,13 @@ TEST_F(StateManagerTest, FollowTrajectoryCallbackRejectsInvalidRequests)
   request->waypoints = {waypoint(1.0, 1.0)};
   manager->follow_trajectory_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "Nav2 is not available");
+  EXPECT_EQ(response->message, "Nav2 n'est pas disponible");
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   manager->follow_trajectory_callback(request, response);
   EXPECT_FALSE(response->success);
-  EXPECT_EQ(response->message, "The robot is busy");
+  EXPECT_EQ(response->message, "Le robot est occupé");
 }
 
 TEST_F(StateManagerTest, DirectFollowTrajectoryServiceExposedForRobotId)
@@ -93,7 +93,7 @@ TEST_F(StateManagerTest, AbortedWaypointBlocksTrajectoryOnceRetriesAreSpent)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
   EXPECT_EQ(manager->trajectory_index_, 0u);
-  EXPECT_EQ(manager->trajectory_message_, "Waypoint 1 cannot be reached");
+  EXPECT_EQ(manager->trajectory_message_, "Le point 1 est inaccessible");
 }
 
 TEST_F(StateManagerTest, StopMissionClearsBlockedTrajectory)
