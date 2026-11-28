@@ -327,7 +327,7 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
-                             "/*/follow_trajectory, /*/set_geofence]'",
+                             "/*/set_battery_threshold, /*/follow_trajectory, /*/set_geofence]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",

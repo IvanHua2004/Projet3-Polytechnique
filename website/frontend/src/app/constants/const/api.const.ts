@@ -17,6 +17,7 @@ export enum ApiEndpoint {
   Missions = '/missions',
   MissionAnalysis = '/missions/analysis',
   MissionReturnHome = '/mission/return-to-base',
+  BatteryThreshold = '/config/battery-threshold',
   Obstacles = '/obstacles',
   Alerts = '/alerts',
   Geofence = '/geofence',

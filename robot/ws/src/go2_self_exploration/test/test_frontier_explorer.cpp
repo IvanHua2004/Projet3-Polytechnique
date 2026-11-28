@@ -426,3 +426,22 @@ TEST(FrontierExplorerTest, DoesNotReachThroughOutsideTheZone)
     map, robot_position, {}, {}, {}, {}, zoneOf(-0.5, -0.5, 3.5, 1.2));
   EXPECT_TRUE(!goal.has_value() || goal->pose.position.x < 1.5);
 }
+
+TEST(FrontierExplorerTest, IsolatedSpecklesDoNotBlockReachableFrontier)
+{
+  constexpr int FIRST_SPECKLE_ROW = 5;
+  constexpr int SPECKLE_ROW_STEP = 10;
+  constexpr int SPECKLE_COLUMN = 25;
+  constexpr int OCCUPIED_CELL = 100;
+
+  FrontierExplorer explorer;
+  auto map = splitRoom(false);
+  // Line of isolated 1-cell speckles across column 25 (every 10 rows = 0.5 m apart,
+  // narrower than 2 * ROBOT_RADIUS = 0.70 m if inflated, but passable noise).
+  for (int row = FIRST_SPECKLE_ROW; row < ROOM_HEIGHT - 1; row += SPECKLE_ROW_STEP) {
+    map.data[row * ROOM_WIDTH + SPECKLE_COLUMN] = OCCUPIED_CELL;
+  }
+  const auto goal = explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5});
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_GT(goal->pose.position.x, 1.5);
+}
