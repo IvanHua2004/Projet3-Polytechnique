@@ -2,9 +2,13 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
 
+#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
@@ -79,7 +83,65 @@ protected:
   static constexpr int goalsBeforeDone() {return FrontierExplorerNode::EMPTY_GOALS_BEFORE_DONE;}
 
   std::size_t bans() const {return node->banned_goals_.size();}
+  std::size_t visited() const {return node->visited_goals_.size();}
+  void announceDrop(const geometry_msgs::msg::Pose & drop) {node->onDropAnnounced(drop);}
+  const std::vector<go2_self_exploration::FrontierExplorer::Drop> & drops() const
+  {
+    return node->drops_;
+  }
   int failures() const {return node->consecutive_goal_failures_;}
+
+  // A goal under way, sent age seconds ago.
+  void goalUnderWay(robot_utils::Point2D goal, double age)
+  {
+    node->goal_active_ = true;
+    node->last_goal_position_ = goal;
+    node->last_goal_sent_at_ = node->get_clock()->now() - rclcpp::Duration::from_seconds(age);
+  }
+
+  void cliffStop(uint8_t cause = go2_msgs::msg::SafetyAlert::CLIFF)
+  {
+    go2_msgs::msg::SafetyAlert stop;
+    stop.cause = cause;
+    node->onCliffStop(stop);
+  }
+
+  bool givingWay() const {return node->giving_way_;}
+
+  // The state manager's zone; no vertex removes it.
+  void setZone(const std::vector<std::pair<float, float>> & vertices)
+  {
+    geometry_msgs::msg::PolygonStamped zone;
+    zone.header.frame_id = "map";
+    for (const auto & [x, y] : vertices) {
+      geometry_msgs::msg::Point32 point;
+      point.x = x;
+      point.y = y;
+      zone.polygon.points.push_back(point);
+    }
+    node->onZone(zone);
+  }
+
+  // x from -1 to 3, y from -1 to 1.
+  void setRectangle() {setZone({{-1.0F, -1.0F}, {3.0F, -1.0F}, {3.0F, 1.0F}, {-1.0F, 1.0F}});}
+  bool hasZone() const {return node->zone_.has_value();}
+  bool enterZoneFrom(robot_utils::Point2D robot) {return node->sendZoneEntryGoal(robot);}
+  robot_utils::Point2D lastGoal() const {return node->last_goal_position_;}
+  static constexpr int maxFailures() {return FrontierExplorerNode::MAX_CONSECUTIVE_GOAL_FAILURES;}
+  void otherRobotGoesTo(const std::string & robot_id, robot_utils::Point2D goal)
+  {
+    node->other_robot_goals_[robot_id] = {goal, node->get_clock()->now()};
+  }
+  void giveWayIfTaken() {node->giveWayIfGoalTaken();}
+  bool stuck(double distance_remaining, double seconds)
+  {
+    return node->noProgress(
+      distance_remaining,
+      rclcpp::Time(0, 0, RCL_ROS_TIME) + rclcpp::Duration::from_seconds(seconds));
+  }
+  void abandoning() {node->abandoning_ = true;}
+  void givingWayNow() {node->giving_way_ = true;}
+  bool isAbandoning() const {return node->abandoning_;}
 
   std::shared_ptr<FrontierExplorerNode> node;
 };
@@ -167,11 +229,73 @@ TEST_F(FrontierExplorerNodeTest, RejectsRequestsForAnotherRobot)
 TEST_F(FrontierExplorerNodeTest, SetsAReachedGoalAsideWithoutCountingAFailure)
 {
   finishGoal({1.0, 2.0}, rclcpp_action::ResultCode::SUCCEEDED);
-  EXPECT_EQ(bans(), 1u);
+  EXPECT_EQ(visited(), 1u);
+  EXPECT_EQ(bans(), 0u);
   EXPECT_EQ(failures(), 0);
   finishGoal({3.0, 4.0}, rclcpp_action::ResultCode::ABORTED);
-  EXPECT_EQ(bans(), 2u);
+  EXPECT_EQ(visited(), 1u);
+  EXPECT_EQ(bans(), 1u);
   EXPECT_EQ(failures(), 1);
+}
+
+// A drop one robot was stopped at is on the shared map for the other too.
+TEST_F(FrontierExplorerNodeTest, LearnsADropAnotherRobotFound)
+{
+  geometry_msgs::msg::Pose drop;
+  drop.position.x = 68.8;
+  drop.orientation.w = 1.0;
+  announceDrop(drop);
+  // Its own announcement comes back on the topic.
+  announceDrop(drop);
+  ASSERT_EQ(drops().size(), 1u);
+  EXPECT_TRUE(go2_self_exploration::FrontierExplorer::isPastDrop({72.0, 0.5}, drops()));
+}
+
+// The other robot found the edge first: no walking there to be stopped too.
+TEST_F(FrontierExplorerNodeTest, LeavesAGoalPastADropAnotherRobotFound)
+{
+  geometry_msgs::msg::Pose drop;
+  drop.position.x = 68.8;
+  drop.orientation.w = 1.0;
+
+  goalUnderWay({40.0, 0.0}, 60.0);
+  announceDrop(drop);
+  EXPECT_FALSE(givingWay());
+
+  drop.position.y = 3.0;
+  goalUnderWay({70.3, -0.3}, 60.0);
+  announceDrop(drop);
+  EXPECT_TRUE(givingWay());
+}
+
+// cliff_guard holds the robot short of a drop on the way to the goal.
+TEST_F(FrontierExplorerNodeTest, SetsAGoalPastADropAsideAtOnce)
+{
+  // Just sent: the robot may still be turning away from an edge behind it.
+  goalUnderWay({5.0, 1.0}, 0.0);
+  cliffStop();
+  EXPECT_EQ(bans(), 0u);
+
+  goalUnderWay({5.0, 1.0}, 5.0);
+  cliffStop();
+  EXPECT_EQ(bans(), 1u);
+  EXPECT_TRUE(givingWay());
+  // Once is enough: the stops that follow until the cancel lands change nothing.
+  cliffStop();
+  EXPECT_EQ(bans(), 1u);
+
+  // And the cancel's result counts no failure.
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(failures(), 0);
+}
+
+TEST_F(FrontierExplorerNodeTest, IgnoresAStopWithNoGoalOrForAnotherCause)
+{
+  cliffStop();
+  EXPECT_EQ(bans(), 0u);
+  goalUnderWay({5.0, 1.0}, 5.0);
+  cliffStop(go2_msgs::msg::SafetyAlert::SENSOR_SILENT);
+  EXPECT_EQ(bans(), 0u);
 }
 
 TEST_F(FrontierExplorerNodeTest, WaitsWhenAFrontierIsLeftOnlyForAnotherRobot)
@@ -187,4 +311,108 @@ TEST_F(FrontierExplorerNodeTest, FinishesWhenNoFrontierIsLeftAtAll)
   setMap(false);
   findNoGoal(goalsBeforeDone());
   EXPECT_TRUE(node->is_exploration_finished());
+}
+
+TEST_F(FrontierExplorerNodeTest, DropsAGoalOutsideANewSafetyZone)
+{
+  goalUnderWay({0.5, 0.0}, 5.0);
+  setRectangle();
+  EXPECT_FALSE(givingWay());
+
+  goalUnderWay({5.0, 0.0}, 5.0);
+  setRectangle();
+  EXPECT_TRUE(givingWay());
+  // The cancel's result is neither a failure nor a reason to ban the goal.
+  finishGoal({5.0, 0.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(failures(), 0);
+  EXPECT_EQ(bans(), 0u);
+}
+
+TEST_F(FrontierExplorerNodeTest, EntersTheSafetyZoneBeforeAnyFrontier)
+{
+  setRectangle();
+  EXPECT_FALSE(enterZoneFrom({0.5, 0.0}));
+  EXPECT_TRUE(enterZoneFrom({5.0, 0.0}));
+  EXPECT_NEAR(lastGoal().x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, 1e-6);
+  EXPECT_NEAR(lastGoal().y, 0.0, 1e-6);
+  // Reaching it explores nothing: no frontier's goal to set aside.
+  finishGoal(lastGoal(), rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_EQ(visited(), 0u);
+}
+
+TEST_F(FrontierExplorerNodeTest, ARemovedZoneLeavesTheRobotFree)
+{
+  setRectangle();
+  setZone({});
+  EXPECT_FALSE(hasZone());
+  EXPECT_FALSE(enterZoneFrom({5.0, 0.0}));
+}
+
+// Nav2 may report success short of an entry it cannot reach: it is not retried forever.
+TEST_F(FrontierExplorerNodeTest, GivesUpAnEntryThatNeverGetsIn)
+{
+  setRectangle();
+  for (int attempt = 0; attempt < maxFailures(); ++attempt) {
+    ASSERT_TRUE(enterZoneFrom({5.0, 0.0}));
+    finishGoal(lastGoal(), rclcpp_action::ResultCode::SUCCEEDED);
+  }
+  EXPECT_NE(node->get_current_status(), ExplorationStatus::FAILED);
+  EXPECT_TRUE(enterZoneFrom({5.0, 0.0}));
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::FAILED);
+}
+
+// An entry goal claims no frontier: another robot's goal nearby does not cancel it.
+TEST_F(FrontierExplorerNodeTest, AnEntryGoalIsNotGivenAway)
+{
+  setRectangle();
+  ASSERT_TRUE(enterZoneFrom({5.0, 0.0}));
+  otherRobotGoesTo("go2_0", lastGoal());
+  giveWayIfTaken();
+  EXPECT_FALSE(givingWay());
+}
+
+// Nav2 retried one goal for 17 minutes, the robot wriggling in place.
+TEST_F(FrontierExplorerNodeTest, GivesUpAGoalWhosePathStopsShortening)
+{
+  EXPECT_FALSE(stuck(10.0, 0.0));
+  EXPECT_FALSE(stuck(8.0, 60.0));
+  EXPECT_FALSE(stuck(7.8, 140.0));
+  EXPECT_TRUE(stuck(7.8, 151.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, AGoalGivenUpIsAFailure)
+{
+  goalUnderWay({5.0, 1.0}, 5.0);
+  abandoning();
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(bans(), 1u);
+  EXPECT_EQ(failures(), 1);
+}
+
+// A corridor found blocked: the longer route is a new one, not a lack of progress.
+TEST_F(FrontierExplorerNodeTest, RestartsTheClockOnALongerRoute)
+{
+  EXPECT_FALSE(stuck(8.0, 0.0));
+  EXPECT_FALSE(stuck(30.0, 80.0));
+  EXPECT_FALSE(stuck(25.0, 150.0));
+  EXPECT_TRUE(stuck(25.0, 241.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, AllowsOnlyAFewRouteChangesPerGoal)
+{
+  EXPECT_FALSE(stuck(5.0, 0.0));
+  EXPECT_FALSE(stuck(9.0, 10.0));
+  EXPECT_FALSE(stuck(13.0, 20.0));
+  EXPECT_FALSE(stuck(17.0, 30.0));
+  EXPECT_TRUE(stuck(21.0, 121.0));
+}
+
+TEST_F(FrontierExplorerNodeTest, GivingWayClearsAGoalBeingGivenUp)
+{
+  goalUnderWay({5.0, 1.0}, 5.0);
+  abandoning();
+  givingWayNow();
+  finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_EQ(bans(), 0u);
+  EXPECT_FALSE(isAbandoning());
 }

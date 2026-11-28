@@ -29,11 +29,10 @@ SPAWNER_RETRIES = 3
 
 CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
 
+# Only the cloud, read by cliff_guard: the bridge converts every topic it is
+# given, read or not.
 D455_BRIDGES = (
-    "d455/image@sensor_msgs/msg/Image[gz.msgs.Image",
-    "d455/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
     "d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
-    "d455/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
 )
 
 LIDAR_L1_BRIDGES = (
@@ -118,6 +117,8 @@ def launch_setup(context, *args, **kwargs):
     robot_name = LaunchConfiguration("robot_name").perform(context)
     if not robot_name:
         robot_name = namespace or "go2"
+    guarded = LaunchConfiguration("disable_d455").perform(context).lower() not in (
+        "true", "1")
 
     description_command = Command([
         "xacro ", model_path,
@@ -158,7 +159,21 @@ def launch_setup(context, *args, **kwargs):
             {"close_loop_odom": True},
         ],
         # All its topics are relative, so it follows the namespace on its own.
-        remappings=[("cmd_vel/smooth", "cmd_vel")],
+        # With the D455, commands reach the gait only through cliff_guard.
+        remappings=[("cmd_vel/smooth", "cmd_vel_safe" if guarded else "cmd_vel")],
+    )
+
+    # Stops the robot before a drop: cmd_vel in, cmd_vel_safe out to the gait.
+    cliff_guard_node = Node(
+        package="go2_nav",
+        executable="cliff_guard",
+        output="screen",
+        parameters=[{
+            "robot_id": robot_name,
+            "target_frame": prefix + "base_footprint",
+            "odom_frame": prefix + "odom",
+        }],
+        remappings=[("cloud", "d455/points")],
     )
 
     foot_contacts_bridge_node = Node(
@@ -231,6 +246,15 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom/local")],
     )
 
+    lidar_odometry = LaunchConfiguration(
+        "disable_velodyne_lidar").perform(context).lower() not in ("true", "1")
+    # x, y and yaw from the lidar odometry, besides the legs' velocities.
+    lidar_odometry_inputs = {
+        "odom1": "lidar_odometry/odom",
+        "odom1_config": [True, True, False, False, False, True,
+                         False, False, False, False, False, False, False, False, False],
+    } if lidar_odometry else {}
+
     footprint_to_odom_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -242,9 +266,35 @@ def launch_setup(context, *args, **kwargs):
                 "odom_frame": prefix + "odom",
                 "base_link_frame": prefix + "base_footprint",
                 "world_frame": prefix + "odom",
+                **lidar_odometry_inputs,
             },
         ],
         remappings=[("odometry/filtered", "odom")],
+    )
+
+    # Lidar-inertial odometry: leg odometry alone gave 0.65 to 1.05 of the
+    # distance walked and bent the maps (docs/mapping.md). Its own base frame
+    # keeps its TF from conflicting with the EKF's.
+    lidar_odometry_node = Node(
+        package="rko_lio",
+        executable="online_node",
+        name="lidar_odometry",
+        output="screen",
+        parameters=[{
+            "imu_topic": "/" + prefix + "imu/data",
+            "lidar_topic": "/" + prefix + "velodyne_points/points",
+            "odom_frame": prefix + "odom",
+            "base_frame": prefix + "lidar_odometry_base",
+            "odom_topic": "lidar_odometry/odom",
+            # base_link to the Velodyne and to the IMU, as in the xacros.
+            "extrinsic_lidar2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.1177],
+            "extrinsic_imu2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            # Gazebo clouds have no per-point time; voxels sized for 3.2 m corridors.
+            "deskew": False,
+            "voxel_size": 0.3,
+            "min_range": 0.5,
+            "max_range": 30.0,
+        }],
     )
 
     # map is shared between robots; only the child frame is per robot.
@@ -322,6 +372,7 @@ def launch_setup(context, *args, **kwargs):
         spawn_robot,
         *bridges,
         quadruped_controller_node,
+        *([cliff_guard_node] if guarded else []),
         foot_contacts_bridge_node,
         state_estimator_node,
         state_manager_node,
@@ -329,6 +380,7 @@ def launch_setup(context, *args, **kwargs):
         semantic_detector_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
+        *([lidar_odometry_node] if lidar_odometry else []),
         map_to_odom_tf_node,
         controller_spawner_js,
         controller_spawner_effort,
@@ -392,9 +444,9 @@ def generate_launch_description():
             description="Leave out the mono camera.",
         ),
         DeclareLaunchArgument(
-            "disable_d455", default_value="true",
-            description="Leave out the RealSense D455. On by default because "
-                        "rendering it is expensive.",
+            "disable_d455", default_value="false",
+            description="Leave out the RealSense D455 and the cliff guard; the "
+                        "gait then takes cmd_vel directly.",
         ),
         DeclareLaunchArgument(
             "disable_lidar_l1", default_value="true",

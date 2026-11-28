@@ -1,18 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// Split a scan in two around the other robots, each a disc of safety radius:
-// its body plus a safety margin.
-//
-// The masked scan is for SLAM: beams ending in a disc read as no return.
-// slam_toolbox keeps every scan in its map, so a robot seen standing somewhere
-// would stay there as an obstacle after it left.
-//
-// The painted scan is for Nav2: every beam crossing a disc stops at its edge.
-// The lidar barely sees a Go2, whose body sits mostly under the scan's height
-// band, so the disc is what makes the robots avoid each other and stop short of
-// each other.
-//
-// Positions are in the scan's own frame, angles as the LaserScan gives them.
+// Split a scan in two around the other robots, each a disc of safety radius.
 #pragma once
 
 #include <utility>

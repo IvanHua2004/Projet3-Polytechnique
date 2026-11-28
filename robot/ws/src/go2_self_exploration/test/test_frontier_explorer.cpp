@@ -288,3 +288,141 @@ TEST(FrontierExplorerTest, NoReachabilityForARobotOffTheMap)
   EXPECT_TRUE(explorer.reachableCells(createTestMap(), Point2D{.x = 1.0, .y = 1.0}).empty());
   EXPECT_FALSE(explorer.reachableCells(splitRoom(true), Point2D{.x = 0.5, .y = 0.5}).empty());
 }
+
+// The floor below a ledge, seen from above: past the edge, within reach.
+TEST(FrontierExplorerTest, APositionPastADropIsRecognised)
+{
+  using go2_self_exploration::FrontierExplorer;
+  // Stopped facing +x at an edge at x = 68.8.
+  const std::vector<FrontierExplorer::Drop> drops{{{68.8, 0.0}, {1.0, 0.0}}};
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({72.5, -1.3}, drops));
+  EXPECT_TRUE(FrontierExplorer::isPastDrop({69.0, 0.9}, drops));
+  // On the robot's side of the edge, and far beyond it.
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({66.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({80.0, 0.0}, drops));
+  EXPECT_FALSE(FrontierExplorer::isPastDrop({72.5, -1.3}, {}));
+}
+
+// Standing there did not clear it; standing there again will not.
+TEST(FrontierExplorerTest, SkipsAFrontierWhoseGoalWasAlreadyReached)
+{
+  FrontierExplorer explorer;
+  const auto map = splitRoom(false);
+  const Point2D robot_position{.x = 0.5, .y = 0.5};
+  const auto first = explorer.findNextGoal(map, robot_position);
+  ASSERT_TRUE(first.has_value());
+  const Point2D reached{.x = first->pose.position.x, .y = first->pose.position.y};
+  const auto second = explorer.findNextGoal(map, robot_position, {}, {}, {}, {reached});
+  if (second.has_value()) {
+    EXPECT_GT(
+      std::hypot(second->pose.position.x - reached.x, second->pose.position.y - reached.y),
+      FrontierExplorer::VISITED_GOAL_RADIUS);
+  }
+}
+
+// Lidar rays slip through a wall and leave free cells against the unknown
+// behind it, a few centimetres from where the robot can stand.
+TEST(FrontierExplorerTest, SkipsAFrontierSeenThroughAWall)
+{
+  FrontierExplorer explorer;
+  auto map = splitRoom(true);
+  for (int row = 1; row < ROOM_HEIGHT - 1; ++row) {
+    for (int column = 1; column < ROOM_WIDTH - 1; ++column) {
+      if (column < 30) {
+        map.data[row * ROOM_WIDTH + column] = 0;
+      } else if (column >= 33) {
+        map.data[row * ROOM_WIDTH + column] = -1;
+      }
+    }
+  }
+  EXPECT_FALSE(explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5}).has_value());
+}
+
+namespace
+{
+go2_nav::Geofence zoneOf(double min_x, double min_y, double max_x, double max_y)
+{
+  const auto zone = go2_nav::Geofence::from(
+    {{min_x, min_y}, {max_x, min_y}, {max_x, max_y}, {min_x, max_y}});
+  EXPECT_TRUE(zone.has_value());
+  return *zone;
+}
+
+constexpr double ZONE_GOAL_DEPTH =
+  FrontierExplorer::ROBOT_RADIUS + FrontierExplorer::ZONE_GOAL_MARGIN;
+}  // namespace
+
+// Only the room's left half is the robot's: the large frontier on the right
+// is out of bounds, however useful.
+TEST(FrontierExplorerTest, KeepsGoalsInsideTheSafetyZone)
+{
+  FrontierExplorer explorer;
+  const auto zone = zoneOf(0.0, 0.0, 1.5, 2.0);
+  const auto goal = explorer.findNextGoal(
+    splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {}, zone);
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_LT(goal->pose.position.x, 1.5);
+  EXPECT_TRUE(zone.contains({goal->pose.position.x, goal->pose.position.y}, ZONE_GOAL_DEPTH));
+}
+
+TEST(FrontierExplorerTest, FindsNoGoalWhenEveryFrontierIsOutsideTheZone)
+{
+  FrontierExplorer explorer;
+  EXPECT_FALSE(
+    explorer.findNextGoal(
+      splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {},
+      zoneOf(0.0, 0.0, 1.2, 1.2)).has_value());
+}
+
+// The zone's line cuts the large frontier: its part inside is still explored,
+// from where the robot's body fits inside the zone.
+TEST(FrontierExplorerTest, AimsAtThePartOfAFrontierInsideTheZone)
+{
+  FrontierExplorer explorer;
+  const auto zone = zoneOf(0.0, 0.0, 2.4, 2.0);
+  const auto goal = explorer.findNextGoal(
+    splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {}, zone);
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_GT(goal->pose.position.x, 1.0);
+  EXPECT_TRUE(zone.contains({goal->pose.position.x, goal->pose.position.y}, ZONE_GOAL_DEPTH));
+}
+
+// Row by row, the same cells as testing each one.
+TEST(FrontierExplorerTest, KeepsTheCellsWhereTheBodyFitsInsideTheZone)
+{
+  FrontierExplorer explorer;
+  const auto map = splitRoom(false);
+  const auto zone = go2_nav::Geofence::from({{1.5, 0.1}, {2.8, 1.0}, {1.5, 1.9}, {0.2, 1.0}});
+  ASSERT_TRUE(zone.has_value());
+  std::vector<bool> cells(map.data.size(), true);
+  FrontierExplorer::keepInsideZone(map, *zone, ZONE_GOAL_DEPTH, cells);
+  int kept = 0;
+  for (int row = 0; row < ROOM_HEIGHT; ++row) {
+    for (int column = 0; column < ROOM_WIDTH; ++column) {
+      const auto world = explorer.cellToWorld(
+        map, Point2D{.x = static_cast<double>(column), .y = static_cast<double>(row)});
+      const bool inside = zone->contains({world.x, world.y}, ZONE_GOAL_DEPTH);
+      EXPECT_EQ(cells[row * ROOM_WIDTH + column], inside) << column << ", " << row;
+      kept += inside;
+    }
+  }
+  EXPECT_GT(kept, 0);
+}
+
+// The right half is reachable only through a door outside the zone: Nav2 would not go there.
+TEST(FrontierExplorerTest, DoesNotReachThroughOutsideTheZone)
+{
+  FrontierExplorer explorer;
+  auto map = splitRoom(true);
+  for (int row = 22; row <= 37; ++row) {
+    map.data[row * ROOM_WIDTH + 30] = 0;
+  }
+  const Point2D robot_position{.x = 0.5, .y = 0.5};
+  const auto through_the_door = explorer.findNextGoal(map, robot_position);
+  ASSERT_TRUE(through_the_door.has_value());
+  EXPECT_GT(through_the_door->pose.position.x, 1.5);
+
+  const auto goal = explorer.findNextGoal(
+    map, robot_position, {}, {}, {}, {}, zoneOf(-0.5, -0.5, 3.5, 1.2));
+  EXPECT_TRUE(!goal.has_value() || goal->pose.position.x < 1.5);
+}

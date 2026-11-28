@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -200,6 +201,18 @@ std::optional<robot_utils::Point2D> FrontierExplorer::findValidGoalCell(
   return std::nullopt;
 }
 
+bool FrontierExplorer::isPastDrop(
+  const robot_utils::Point2D & position, const std::vector<Drop> & drops)
+{
+  return std::any_of(
+    drops.begin(), drops.end(),
+    [&](const Drop & drop) {
+      const double dx = position.x - drop.edge.x;
+      const double dy = position.y - drop.edge.y;
+      return std::hypot(dx, dy) < DROP_REACH && dx * drop.over.x + dy * drop.over.y > 0.0;
+    });
+}
+
 bool FrontierExplorer::isNearAny(
   const robot_utils::Point2D & point,
   const std::vector<robot_utils::Point2D> & centers,
@@ -223,7 +236,8 @@ double FrontierExplorer::computeUtility(double distance, std::size_t cluster_siz
 
 std::vector<bool> FrontierExplorer::reachableCells(
   const nav_msgs::msg::OccupancyGrid & map,
-  const robot_utils::Point2D & robot_position) const
+  const robot_utils::Point2D & robot_position,
+  const std::optional<go2_nav::Geofence> & zone) const
 {
   const int width = static_cast<int>(map.info.width);
   const int height = static_cast<int>(map.info.height);
@@ -262,6 +276,15 @@ std::vector<bool> FrontierExplorer::reachableCells(
           }
         }
       }
+    }
+  }
+
+  // Nav2 plans no path out of the safety zone: neither does this flood.
+  if (zone) {
+    std::vector<bool> inside(blocked.size(), true);
+    keepInsideZone(map, *zone, ROBOT_RADIUS, inside);
+    for (std::size_t index = 0; index < blocked.size(); ++index) {
+      blocked[index] = blocked[index] || !inside[index];
     }
   }
 
@@ -307,6 +330,38 @@ std::vector<bool> FrontierExplorer::reachableCells(
     }
   }
   return reached;
+}
+
+std::vector<bool> FrontierExplorer::openCells(
+  const nav_msgs::msg::OccupancyGrid & map,
+  const std::vector<bool> & reachable) const
+{
+  const int width = static_cast<int>(map.info.width);
+  const int height = static_cast<int>(map.info.height);
+  std::vector<bool> open = reachable;
+  std::vector<int> queue;
+  for (int index = 0; index < width * height; ++index) {
+    if (open[index]) {
+      queue.push_back(index);
+    }
+  }
+  for (std::size_t next = 0; next < queue.size(); ++next) {
+    const int column = queue[next] % width;
+    const int row = queue[next] / width;
+    const int neighbors[4][2] = {
+      {column + 1, row}, {column - 1, row}, {column, row + 1}, {column, row - 1}};
+    for (const auto & neighbor : neighbors) {
+      if (neighbor[0] < 0 || neighbor[0] >= width || neighbor[1] < 0 || neighbor[1] >= height) {
+        continue;
+      }
+      const int index = neighbor[1] * width + neighbor[0];
+      if (!open[index] && robot_utils::isFree(map.data[index])) {
+        open[index] = true;
+        queue.push_back(index);
+      }
+    }
+  }
+  return open;
 }
 
 std::optional<robot_utils::Point2D> FrontierExplorer::findReachableGoalCell(
@@ -363,11 +418,47 @@ robot_utils::Point2D FrontierExplorer::fallbackGoalCell(
   return goal_cell;
 }
 
+void FrontierExplorer::keepInsideZone(
+  const nav_msgs::msg::OccupancyGrid & map, const go2_nav::Geofence & zone, double margin,
+  std::vector<bool> & cells)
+{
+  const auto inner = zone.shrunk(margin);
+  const int width = static_cast<int>(map.info.width);
+  const int height = static_cast<int>(map.info.height);
+  const double resolution = map.info.resolution;
+  const double origin_x = map.info.origin.position.x;
+  if (width <= 0 || height <= 0 || resolution <= 0.0 ||
+    cells.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height))
+  {
+    return;
+  }
+  const auto to_column = [&](double column) {
+      return static_cast<int>(std::clamp(column, 0.0, static_cast<double>(width)));
+    };
+  for (int row = 0; row < height; ++row) {
+    // Cells whose centre is inside, [first, last), keep their value.
+    int first = width;
+    int last = width;
+    const auto span = inner ?
+      inner->row_span(map.info.origin.position.y + (row + 0.5) * resolution) : std::nullopt;
+    if (span) {
+      first = to_column(std::ceil((span->first - origin_x) / resolution - 0.5));
+      last = std::max(first, to_column(std::floor((span->second - origin_x) / resolution + 0.5)));
+    }
+    const auto begin = cells.begin() + static_cast<std::ptrdiff_t>(row) * width;
+    std::fill(begin, begin + first, false);
+    std::fill(begin + last, begin + width, false);
+  }
+}
+
 std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   const nav_msgs::msg::OccupancyGrid & map,
   const robot_utils::Point2D & robot_position,
   const std::vector<robot_utils::Point2D> & banned_goals,
-  const std::vector<robot_utils::Point2D> & other_robot_goals) const
+  const std::vector<robot_utils::Point2D> & other_robot_goals,
+  const std::vector<Drop> & drops,
+  const std::vector<robot_utils::Point2D> & visited_goals,
+  const std::optional<go2_nav::Geofence> & zone) const
 {
   const auto frontier_cells = findFrontierCells(map);
   if (frontier_cells.empty()) {
@@ -380,7 +471,19 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   }
 
   // Empty for a robot off the map; frontiers are then chosen as before.
-  const std::vector<bool> reachable = reachableCells(map, robot_position);
+  std::vector<bool> reachable = reachableCells(map, robot_position, zone);
+  const std::vector<bool> open = reachable.empty() ? reachable : openCells(map, reachable);
+  if (zone && !reachable.empty()) {
+    keepInsideZone(map, *zone, ROBOT_RADIUS + ZONE_GOAL_MARGIN, reachable);
+  }
+  auto is_open = [&](const robot_utils::Point2D & cell) {
+      return open[static_cast<int>(cell.y) * static_cast<int>(map.info.width) +
+               static_cast<int>(cell.x)];
+    };
+  auto in_zone = [&](const robot_utils::Point2D & cell, double margin) {
+      const auto position = cellToWorld(map, cell);
+      return zone->contains({position.x, position.y}, margin);
+    };
   auto is_banned = [&](const robot_utils::Point2D & position) {
       return std::any_of(
         banned_goals.begin(), banned_goals.end(),
@@ -395,20 +498,46 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   double best_utility = -1.0;
 
   for (const auto & cluster : clusters) {
+    // With a zone, only the part of the frontier inside it.
+    robot_utils::FrontierCluster inside{{}, cluster.centroid};
+    if (zone) {
+      std::copy_if(
+        cluster.cells.begin(), cluster.cells.end(), std::back_inserter(inside.cells),
+        [&](const robot_utils::Point2D & cell) {return in_zone(cell, 0.0);});
+      if (inside.cells.empty()) {
+        continue;
+      }
+      inside.centroid = calculateCentroid(inside.cells);
+    }
+    const robot_utils::FrontierCluster & target = zone ? inside : cluster;
+    const robot_utils::Point2D & centroid = target.centroid;
+
     std::optional<robot_utils::Point2D> goal_cell;
     if (reachable.empty()) {
-      goal_cell = fallbackGoalCell(map, cluster);
-    } else {
-      goal_cell = findReachableGoalCell(map, reachable, cluster.centroid);
+      goal_cell = fallbackGoalCell(map, target);
+    } else if (std::any_of(target.cells.begin(), target.cells.end(), is_open)) {
+      goal_cell = findReachableGoalCell(map, reachable, centroid);
     }
     if (!goal_cell) {
       continue;  // nowhere the robot can stand near it
     }
+    if (zone && !in_zone(*goal_cell, ROBOT_RADIUS + ZONE_GOAL_MARGIN)) {
+      continue;
+    }
 
     // The node bans the goal it sent, which can lie up to GOAL_REACH_RADIUS
     // from the frontier's centre; either one matching sets the frontier aside.
-    const auto cluster_world_position = cellToWorld(map, cluster.centroid);
+    const auto cluster_world_position = cellToWorld(map, centroid);
     if (is_banned(cluster_world_position) || is_banned(cellToWorld(map, *goal_cell))) {
+      continue;
+    }
+    if (isPastDrop(cluster_world_position, drops) ||
+      isPastDrop(cellToWorld(map, *goal_cell), drops))
+    {
+      continue;
+    }
+
+    if (isNearAny(cellToWorld(map, *goal_cell), visited_goals, VISITED_GOAL_RADIUS)) {
       continue;
     }
 
@@ -424,7 +553,7 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
       continue;
     }
 
-    const double utility = computeUtility(distance, cluster.cells.size());
+    const double utility = computeUtility(distance, target.cells.size());
     if (utility > best_utility) {
       best_utility = utility;
       best_goal_cell = goal_cell;

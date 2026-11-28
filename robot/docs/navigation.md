@@ -254,7 +254,8 @@ Expected rates:
 | `/plan` | 1 Hz | `planner_server` is producing a path |
 | `/cmd_vel_nav` | 10 Hz | `controller_server`, matches `controller_frequency` |
 | `/cmd_vel_smoothed` | 20 Hz | `velocity_smoother` |
-| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, what CHAMP consumes |
+| `/cmd_vel` | 20 Hz, non-zero while moving | `collision_monitor`, and anyone else driving the robot |
+| `/cmd_vel_safe` | as `/cmd_vel` | `cliff_guard`, what CHAMP consumes: `/cmd_vel` with the translation taken out while it heads for a drop |
 
 Two traps in that table.
 
@@ -345,6 +346,154 @@ hold the step away from it.
   tucked into corners are not. That is why exploration should pick frontier
   centroids in open space, not points hard against a wall.
 
+## Stopping short of a drop
+
+A downward step too deep to take stops the robot before it reaches the edge,
+whatever is driving it: Nav2 exploring or following waypoints, a recovery, a
+person on the keyboard. The detection comes from the depth camera alone, not
+from the map or the world file.
+
+```
+d455/points --> cliff_guard --> cmd_vel_safe --> CHAMP
+cmd_vel -------^      |------> cliff_edges --> both costmaps' cliff_layer
+(from anyone)         `------> safety_alert --> rosbridge --> dashboard
+```
+
+`cliff_guard` (`go2_nav`, started by `robot.launch.py` on every robot that has
+its D455) is the only thing the gait listens to. It does three things.
+
+It finds the edges. Each column of the camera's 160 x 120 cloud is walked up
+from its lowest ray. A ray that passes over an edge lands far beyond and far
+below the ground seen so far; when the gentlest ground that could join the two
+is steeper than 17 degrees and falls more than 0.15 m, the ground is not there.
+That is what tells a ledge from a hill: over a crest a ray also lands low, but
+along a line a walkable slope explains. It also means a ledge is only called
+one from about 1.3 m; further off it reads as a slope, and nothing is lost,
+because the robot stops 0.9 m from it. A ray that returns nothing counts as a
+drop too. The reasoning is in `include/go2_nav/cliff_detector.hpp`.
+
+It stops the robot. A command whose direction of travel leads the robot's
+centre to within 0.9 m of an edge has its translation taken out, for as long as
+it keeps asking; the gait walks on the last command it was given, so a command
+let through earlier is overridden too. Turning on the spot and walking away are
+always let through. The camera looks ahead only, so edges are remembered while
+the robot is within 3 m of them, and backing or stepping sideways into one is
+stopped as well. With the camera silent for a second, no translation gets
+through at all; after three, that is an alert too.
+
+It says so. One `go2_msgs/SafetyAlert` on `safety_alert` as a stop begins,
+which the dashboard shows with the robot, the cause and the time, and which the
+backend logs ([api-contract.md](../../website/docs/api-contract.md#safety-alerts)).
+The remembered edges go to `cliff_edges`, which each costmap marks in a
+`cliff_layer` of its own (`go2_nav::CliffLayer`), so the planner routes round a
+drop it has seen. An edge cliff_guard clears is cleared there too.
+
+To see it, put a robot on `tunnels.sdf`'s gallery, 1.6 m up and 5.8 m from its
+open edge at x = 68.8, and drive it at the edge:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py num_robots:=1 \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
+  world_init_x:=63.0 world_init_y:=0.0 world_init_z:=1.85
+ros2 topic echo /go2_1/safety_alert &
+ros2 topic pub -r 20 /go2_1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.25}}"
+```
+
+Measured that way on 11 November 2026: with one forward command and then
+silence, with the command repeated at 20 Hz for 20 s more, and with a Nav2 goal
+on the floor beyond the edge, the robot stopped 0.96 to 1.07 m short of the
+edge each time and stayed on the gallery; backing away at 0.1 m/s was let
+through; one alert per approach.
+
+What it does not do: a drop shallower than about 0.6 m that is already under
+the camera's lowest ray when the robot starts, 0.7 m ahead of its centre, is
+not seen until the robot has looked at it from further back. And
+`disable_d455:=true` removes the guard with the camera: CHAMP then takes
+`/cmd_vel` directly.
+
+## Staying inside the safety zone (R.F.19)
+
+The operator draws a rectangle on the dashboard's map, of at least 4 m² and
+more than 1.4 m between opposite sides. It holds for the whole fleet: the
+backend sends it to every robot, which navigates only inside it from then on.
+
+```
+dashboard --PUT /api/geofence--> backend --/{id}/set_geofence--> state_manager
+                                                                   |  geofence (latched,
+                                     +-----------------------------+  PolygonStamped, "map")
+                                     v                             v
+                      both costmaps' geofence_layer       frontier_explorer_node
+```
+
+`state_manager` (`go2_state_manager`, `src/geofence.cpp`) owns the zone. It
+refuses a zone that is not a convex polygon, covers less than 4 m², leaves no
+point 0.7 m from every side, or crosses `operating_area` (below). The zone may
+be anywhere else, away from the robots and their bases. `validate_only` checks a zone
+without applying it: the backend asks every robot first, and if one refuses,
+none takes it, so no robot is left without a zone because another one could
+not take it. An accepted zone is published on `geofence`, latched, in the
+shared `map` frame. It also:
+
+- refuses a trajectory waypoint where the robot's body would not fit inside
+  the zone, and ends a running trajectory `BLOCKED` if the new zone leaves one
+  of its remaining waypoints outside;
+- sends a robot that is IDLE and not wholly inside the zone to its nearest
+  point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entrée
+  dans la zone de sécurité". It does so once per new zone: a robot stopped by the
+  operator on the way stays where it is, and a mission started outside the
+  zone leaves the way in to the explorer. The same zone sent again (the backend
+  does so to a robot back online) changes nothing, and a low battery does not
+  turn the walk in into a return home.
+
+A return home goes to the base when the robot's body fits there inside the
+zone, and otherwise to the zone's point nearest the base, 0.7 m inside: it
+never leaves the zone. A new zone during the return aims it again.
+
+`go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
+the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
+While the robot's whole body is inside, a band along the edge is lethal and the
+rest of the outside inscribed: no path leaves the zone. While its centre is
+outside, the outside costs 200 instead, so the robot is not boxed in lethal
+cells and the planner takes the shortest way in. In between (centre in, body
+across the line), the layer keeps what it had, and the escape recovery drives a
+robot caught on the line inwards. The reasons for each setting are in
+[nav2-settings.md](nav2-settings.md#local_costmaplocal_costmapgeofence_layer).
+
+`frontier_explorer_node` reads the same topic. It keeps only the frontiers
+with cells inside the zone, reached without leaving it, aims at the part
+inside, and places each goal where the robot's body fits 0.1 m clear of the
+line. A robot outside the zone is sent in first, to the same point as the state
+manager would choose; that goal is not announced to the other robots, and after
+10 tries that leave the robot outside, the exploration fails. Any goal whose
+path has not shortened by 0.5 m in 90 s is given up as a failure: Nav2 once
+kept a robot 17 minutes on a goal it could not reach. A new
+zone that leaves the current goal outside cancels it, without banning it or
+counting it as a failure. With no frontier left inside the zone, the
+exploration ends as it does on a fully explored map.
+
+0.7 m is `go2_nav::GEOFENCE_ENTRY_DEPTH`: the robot radius (0.35), plus the
+0.25 m short of its goal at which Nav2 may stop, plus 0.1 m, so that the robot
+ends inside whole. A side of 1.4 m or less leaves no such point, which is why
+the dashboard asks for 1.5 m.
+
+On the physical robot the zone must also lie within the lab's delimited floor
+(R.O.2). That floor is the state manager's `operating_area` parameter,
+`[min_x, min_y, max_x, max_y]` in the shared map frame, measured from where the
+robot starts its map, written as floats (`0.0`, not `0`). It is empty, and so unlimited, in simulation. No launch
+for the physical robot sets it yet.
+
+To try it without the dashboard, with one robot whose base is at the origin:
+
+```bash
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence \
+  "{vertices: [{x: -1.0, y: -1.5}, {x: 3.0, y: -1.5}, {x: 3.0, y: 1.5}, {x: -1.0, y: 1.5}]}"
+ros2 topic echo /go2_1/geofence --once       # or /geofence for a robot without a namespace
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence "{vertices: []}"   # removes it
+```
+
+In RViz, the global costmap shows everything outside the rectangle as lethal
+once the robot is inside.
+
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In
@@ -374,9 +523,25 @@ instead of stopping and then turning; their comments there say why:
   locally, 1.5 m globally.
 - **A flat obstacle layer** in the local costmap, instead of a voxel layer.
 
-MPPI's critics are unchanged. A 2 Hz global costmap and `temperature: 0.15`
-were tried and reverted: neither shortened the pause of about 1 s while the
-robot picks a side, and the second made it fall once.
+A 2 Hz global costmap and `temperature: 0.15` were tried and reverted: neither
+shortened the pause of about 1 s while the robot picks a side, and the second
+made it fall once.
+
+Of MPPI's critics only `PathFollowCritic` has changed, its weight from 5 to 15
+with `vx_std` halved to 0.1, on 12 November 2026, for speed: as shipped MPPI
+asked for a median 0.16 m/s whatever `vx_max` allowed, and at that speed the
+robot trots more than it walks up a slope. Measured, on the flat with the
+settings changed on a running controller:
+
+| | as shipped | now |
+|---|---|---|
+| flat floor, mid-leg: asked, made | 0.16, 0.13 to 0.16 m/s | 0.23, 0.20 to 0.23 m/s |
+| over a `tunnels.sdf` hill, 10.8 m in three goals | 98 s | 70 s |
+| up its 7 degree slope, a goal half-way; down it | 0.08; 0.14 m/s | 0.10; 0.19 m/s |
+| `obstacle_trial`, leads 1.0 to 2.0 m: passed, longest stop, leg | 6 of 6, 0.8 s, 45 to 55 s | 5 of 5, 0.5 s, 34 to 43 s |
+
+`wz_std` stays at 0.4: at 0.2 the robot stood still for more than a second
+before picking a side in 2 legs of 11.
 
 ### Measuring it
 

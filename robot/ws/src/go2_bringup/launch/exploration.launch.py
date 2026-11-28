@@ -289,7 +289,7 @@ def generate_launch_description():
             description="Leave out the RGB camera to reduce Gazebo load; "
                         "required for semantic object detection.",
         ),
-        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
         DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
         DeclareLaunchArgument(
@@ -327,9 +327,10 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
-                             "/*/follow_trajectory, /*/state_manager/set_parameters]'",
+                             "/*/follow_trajectory, /*/state_manager/set_parameters, "
+                             "/*/set_geofence]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, "
-                               "/*/semantic_objects, /map]'",
+                               "/*/semantic_objects, /*/safety_alert, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

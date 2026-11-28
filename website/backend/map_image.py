@@ -71,3 +71,12 @@ def map_update(grid: dict[str, Any]) -> dict[str, Any]:
         "resolution": info["resolution"],
         "origin": {"x": info["origin"]["position"]["x"], "y": info["origin"]["position"]["y"]},
     }
+
+
+def explored_area_m2(saved_map):
+    """Return the area of the cells a map_update knows about, free or occupied."""
+    png = base64.b64decode(saved_map["image"].split(",", 1)[1])
+    # Through the alpha channel: optimising the PNG may have reordered its palette.
+    alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
+    known_cells = alpha.width * alpha.height - alpha.histogram()[0]
+    return known_cells * saved_map["resolution"] ** 2

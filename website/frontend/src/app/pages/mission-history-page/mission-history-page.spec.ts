@@ -8,10 +8,14 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/const/mission.const';
+import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
@@ -22,6 +26,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
+    kind: MissionKind.Trajectory,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -31,6 +36,7 @@ const MISSIONS = [
   {
     id: 1,
     startedAt: '2026-10-29T09:00:00+00:00',
+    kind: MissionKind.Exploration,
     eventCount: 1,
     distance: null,
     duration: null,
@@ -39,6 +45,12 @@ const MISSIONS = [
   },
 ];
 const DEFAULT_LIMIT = '10';
+
+// How the log shows a robot state: its dashboard label, in capitals.
+function stateLabel(state: ContractState): string {
+  const status = STATUS_FOR_STATE.get(state);
+  return status === undefined ? state : ROBOT_STATUS_LABEL[status].toUpperCase();
+}
 
 function listUrl(
   limit = DEFAULT_LIMIT,
@@ -157,6 +169,10 @@ describe('MissionHistoryPage', () => {
     TestBed.tick();
   }
 
+  function findButton(selector: string): HTMLButtonElement {
+    return page().querySelector(selector) as HTMLButtonElement;
+  }
+
   it('should list the ten most recent missions by default, without asking for their events', async () => {
     await answerList();
 
@@ -164,6 +180,10 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-total')).toBe('2 sur 37 missions');
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
+    expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
+      'Trajectoire manuelle',
+      'Exploration',
+    ]);
     expect(page().querySelector('.mission-log')).toBeNull();
   });
 
@@ -197,7 +217,10 @@ describe('MissionHistoryPage', () => {
     const states = columns.map((column) =>
       [...column.querySelectorAll('.event-state')].map((state) => state.textContent?.trim()),
     );
-    expect(states).toEqual([[ContractState.Exploring], [ContractState.Returning]]);
+    expect(states).toEqual([
+      [stateLabel(ContractState.Exploring)],
+      [stateLabel(ContractState.Returning)],
+    ]);
     const firstTime = columns[0].querySelector('.event-time')?.textContent?.trim();
     expect(firstTime).toBe(formatDate(EVENT_AT, EVENT_TIME_FORMAT, 'en-US'));
   });
@@ -230,7 +253,47 @@ describe('MissionHistoryPage', () => {
 
     expect(
       page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent,
-    ).toBe(ContractState.Error);
+    ).toBe(stateLabel(ContractState.Error));
+  });
+
+  it('should spell out an alert among the events, with where the hazard is', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [
+      { robot: 'go2_2', event: 'ALERT_CLIFF', at: EVENT_AT, position: { x: 68.77, y: -0.2 } },
+    ]);
+
+    expect(text('.event-state.event-alert')).toBe(
+      SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase(),
+    );
+    expect(text('.event-detail')).toBe('PRÈS DE (68,8 ; -0,2)');
+  });
+
+  it('should show a blocked trajectory among the events', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
+
+    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
+    expect(page().querySelector('.event-detail')).toBeNull();
+  });
+
+  it('should say why a robot went into maintenance', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [
+      {
+        robot: 'go2_1',
+        event: ContractState.Error,
+        at: EVENT_AT,
+        reason: 'Robot fell over (roll 88 deg, pitch 2 deg)',
+      },
+    ]);
+
+    expect(text('.event-detail')).toBe('(ROBOT FELL OVER (ROLL 88 DEG, PITCH 2 DEG))');
   });
 
   it('should close an opened mission, and fetch its events and map again when it is reopened', async () => {
@@ -467,5 +530,106 @@ describe('MissionHistoryPage', () => {
     await fixture.whenStable();
 
     expect(text('.mission-events')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+  });
+
+  it('should delete an opened mission on a second click, and fetch the list again', async () => {
+    await answerList();
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    await click(findButton('.delete-one'));
+    expect(text('.mission-actions .confirm-text')).toBe('Supprimer cette mission et son journal ?');
+    await click(findButton('.mission-actions .danger-btn:not(.outline)'));
+    const request = http.expectOne(`${MISSIONS_URL}/2`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ id: 2, message: 'Mission 2 supprimée' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('Mission 2 supprimée');
+    expect(page().querySelector('.mission-actions')).toBeNull();
+  });
+
+  it('should not offer to delete a mission still running', async () => {
+    await answer(listUrl(), { missions: [{ ...MISSIONS[0], status: MissionStatus.InProgress }], total: 1 });
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(findButton('.delete-one').disabled).toBe(true);
+  });
+
+  it('should delete every finished mission at once', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    const request = http.expectOne(MISSIONS_URL);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ deleted: 2, message: '2 mission(s) supprimée(s)' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('2 mission(s) supprimée(s)');
+  });
+
+  it('should say why a deletion was refused', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    http.expectOne(MISSIONS_URL).flush({ message: 'mission en cours' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+
+    expect(text('.delete-result')).toBe('Refusé : mission en cours');
+  });
+
+  it('should delete nothing when the deletion is cancelled', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .secondary-btn'));
+
+    expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
+  });
+
+  function checkbox(index: number): HTMLInputElement {
+    return page().querySelectorAll<HTMLInputElement>('.mission .mission-select')[index];
+  }
+
+  async function check(box: HTMLInputElement): Promise<void> {
+    box.click();
+    TestBed.tick();
+  }
+
+  it('should delete only the missions checked, on a second click', async () => {
+    await answerList();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+
+    await check(checkbox(1));
+    expect(findButton('.delete-selection').textContent).toContain('Supprimer la sélection (1)');
+    await click(findButton('.delete-selection'));
+    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et leur journal ?');
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    const request = http.expectOne(`${MISSIONS_URL}?ids=1`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ deleted: 1, message: '1 mission(s) supprimée(s)' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('1 mission(s) supprimée(s)');
+    expect(page().querySelector('.delete-selection')).toBeNull();
+  });
+
+  it('should check every finished mission at once, but not one still running', async () => {
+    await answer(listUrl(), {
+      missions: [{ ...MISSIONS[0], status: MissionStatus.InProgress }, MISSIONS[1]],
+      total: 2,
+    });
+
+    expect(checkbox(0).disabled).toBe(true);
+    await check(page().querySelector('.select-all') as HTMLInputElement);
+
+    expect(checkbox(1).checked).toBe(true);
+    expect(findButton('.delete-selection').textContent).toContain('(1)');
   });
 });

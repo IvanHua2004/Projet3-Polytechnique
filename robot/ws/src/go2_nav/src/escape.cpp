@@ -1,8 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// The escape recovery, for a robot whose centre has ended up within
-// robot_radius of an obstacle: it drives the robot out, slowly, one of the
-// ways escape_plan.hpp allows from the local and global costmaps.
+// The escape recovery, for a robot whose centre has ended up within robot_radius of an obstacle.
 
 #include <cmath>
 #include <exception>

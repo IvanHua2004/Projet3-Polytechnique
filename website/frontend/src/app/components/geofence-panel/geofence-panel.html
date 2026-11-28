@@ -1,0 +1,47 @@
+<section class="panel" aria-label="Zone de sécurité">
+  <div class="panel-title">Zone de sécurité</div>
+  <p class="hint">
+    Glissez sur la carte pour tracer un rectangle d'au moins {{ minArea }} m², de {{ decimal(minSide, 1) }} m de
+    côté au moins. Il vaut pour toute la flotte. Un robot qui se trouve dehors y entre aussitôt.
+  </p>
+
+  @if (draft(); as draft) {
+    <div class="panel-subtitle">Nouvelle zone</div>
+    @if (draftSize(); as size) {
+      <p class="size">
+        {{ decimal(size.width, 2) }} × {{ decimal(size.height, 2) }} m, soit
+        {{ decimal(size.area, 2) }} m²
+      </p>
+    }
+    <p class="coords">
+      x de {{ decimal(draft.min.x, 2) }} à {{ decimal(draft.max.x, 2) }}, y de
+      {{ decimal(draft.min.y, 2) }} à {{ decimal(draft.max.y, 2) }}
+    </p>
+    @if (!dragging() && problem(); as problem) {
+      <p class="problem" role="alert">{{ problem }}</p>
+    }
+    <div class="draft-actions">
+      <button type="button" class="secondary" (click)="cancel()">Annuler</button>
+      <button type="button" class="send" [disabled]="!canApply()" (click)="apply()">
+        {{ sending() ? 'Envoi…' : 'Appliquer à la flotte' }}
+      </button>
+    </div>
+  }
+
+  <div class="panel-subtitle">Zone en vigueur</div>
+  @if (current(); as zone) {
+    <p class="coords">
+      x de {{ decimal(zone.min.x, 2) }} à {{ decimal(zone.max.x, 2) }}, y de
+      {{ decimal(zone.min.y, 2) }} à {{ decimal(zone.max.y, 2) }} ({{ decimal(currentArea(), 2) }} m²)
+    </p>
+    <button type="button" class="remove" [disabled]="sending()" (click)="remove()">
+      Supprimer la zone
+    </button>
+  } @else {
+    <p class="empty">Aucune : les robots peuvent aller partout.</p>
+  }
+
+  @if (result(); as result) {
+    <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
+  }
+</section>

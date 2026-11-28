@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, of, throwError } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
+import { MissionAnalysisList } from '@app/constants/interfaces/mission-analysis-list.interface';
 import { MissionList } from '@app/constants/interfaces/mission-list.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
@@ -24,6 +25,32 @@ export class MissionHistoryService {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
       params: { ...(limit === null ? {} : { limit }), sort, order },
     });
+  }
+
+  remove(id: number): Observable<{ id: number; message: string }> {
+    return this.http.delete<{ id: number; message: string }>(
+      `${environment.apiUrl}${ApiEndpoint.Missions}/${id}`,
+    );
+  }
+
+  // Every mission that is over; the running ones stay.
+  removeFinished(): Observable<{ deleted: number; message: string }> {
+    return this.http.delete<{ deleted: number; message: string }>(
+      `${environment.apiUrl}${ApiEndpoint.Missions}`,
+    );
+  }
+
+  // Those of ids that are over; the running and unknown ones are skipped.
+  removeSome(ids: readonly number[]): Observable<{ deleted: number; message: string }> {
+    return this.http.delete<{ deleted: number; message: string }>(
+      `${environment.apiUrl}${ApiEndpoint.Missions}`,
+      { params: { ids: ids.join(',') } },
+    );
+  }
+
+  // The completed missions only, oldest first.
+  analysis(): Observable<MissionAnalysisList> {
+    return this.http.get<MissionAnalysisList>(`${environment.apiUrl}${ApiEndpoint.MissionAnalysis}`);
   }
 
   logs(id: number): Observable<MissionLog> {

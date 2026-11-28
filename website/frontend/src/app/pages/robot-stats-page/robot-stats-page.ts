@@ -1,10 +1,16 @@
+import { DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { BACKEND_UNREACHABLE_MESSAGE } from '@app/constants/const/mission.const';
-import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { ApiEndpoint } from '@app/constants/const/api.const';
+import { BACKEND_UNREACHABLE_MESSAGE, DISTANCE_FORMAT } from '@app/constants/const/mission.const';
+import {
+  DEGREES_PER_RADIAN,
+  POSITION_FORMAT,
+  ROBOT_STATUS_LABEL,
+} from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -15,7 +21,7 @@ import { formatHttpError } from '@app/utils/http-error';
 
 @Component({
   selector: 'app-robot-stats-page',
-  imports: [DashboardHeader, PageShell],
+  imports: [DecimalPipe, DashboardHeader, PageShell],
   templateUrl: './robot-stats-page.html',
   styleUrl: './robot-stats-page.scss',
 })
@@ -47,6 +53,8 @@ export class RobotStatsPage {
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
+  protected readonly positionFormat = POSITION_FORMAT;
+  protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly robots = this.robotData.all;
 
   protected readonly selectedCount = this.robotData.selectedCount;
@@ -80,6 +88,10 @@ export class RobotStatsPage {
     return this.robotData.isSelected(id);
   }
 
+  protected headingDegrees(yaw: number): number {
+    return Math.round(yaw * DEGREES_PER_RADIAN);
+  }
+
   protected isIdentifying(robot: RobotStat): boolean {
     return robot.status === RobotStatus.Identifying;
   }
@@ -89,7 +101,6 @@ export class RobotStatsPage {
       robot.distanceToHome !== null &&
       robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
       (robot.status === RobotStatus.Mission ||
-        robot.status === RobotStatus.Trajectory ||
         robot.status === RobotStatus.Starting ||
         robot.status === RobotStatus.Online)
     );
@@ -190,7 +201,7 @@ export class RobotStatsPage {
       return error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE;
     }
     return Object.entries(results)
-      .map(([robotId, result]) => `${robotId}: ${result.message}`)
+      .map(([robotId, result]) => `${robotId} : ${result.message}`)
       .join(' ; ');
   }
 

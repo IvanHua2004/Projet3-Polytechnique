@@ -98,9 +98,9 @@ def generate_launch_description():
             description="Leave out the mono camera.",
         ),
         DeclareLaunchArgument(
-            "disable_d455", default_value="true",
-            description="Leave out the RealSense D455. On by default because "
-                        "rendering it is expensive under software rendering.",
+            "disable_d455", default_value="false",
+            description="Leave out the RealSense D455, and with it the stop "
+                        "short of a drop, which is found in its cloud.",
         ),
         DeclareLaunchArgument(
             "disable_lidar_l1", default_value="true",
@@ -162,9 +162,10 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
-                             "/*/follow_trajectory, /*/state_manager/set_parameters]'",
+                             "/*/follow_trajectory, /*/state_manager/set_parameters, "
+                             "/*/set_geofence]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, "
-                               "/*/semantic_objects, /map]'",
+                               "/*/semantic_objects, /*/safety_alert, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

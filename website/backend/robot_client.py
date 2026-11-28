@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 import roslibpy
 
+from constants.geofence import SET_GEOFENCE_TYPE
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
 from constants.obstacle import (
     OBSTACLE_SERVICE_TIMEOUT_SEC,
@@ -38,6 +39,7 @@ from constants.trajectory import (
     TRAJECTORY_STATUS_TYPE,
     TrajectoryStatus,
 )
+from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +67,11 @@ class _RobotInterface(NamedTuple):
     return_home: roslibpy.Service
     follow_trajectory: roslibpy.Service
     set_battery_threshold: roslibpy.Service
+    set_geofence: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
     semantic_objects: roslibpy.Topic
+    alert: roslibpy.Topic
 
 
 class RobotClient:
@@ -191,6 +195,7 @@ class RobotClient:
                 "state": state,
                 "battery": raw_battery,
                 "distanceToHome": message.get("distance_to_home"),
+                "reason": message.get("reason") or "",
             }
             self._last_seen[robot_id] = time.monotonic()
             self._mission_distances[robot_id] = message.get("mission_distance")
@@ -262,24 +267,13 @@ class RobotClient:
             logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE", robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def connect(
+    def _subscribe_robots(
         self,
-        on_state: Callable[[RobotId, str], None],
-        on_map: Callable[[dict[str, Any]], None] | None = None,
-        on_battery: Callable[[RobotId, float | None], None] | None = None,
-        on_trajectory: Callable[[dict[str, Any]], None] | None = None,
-        on_semantic_objects: Callable[[list[dict[str, Any]]], None] | None = None,
+        on_message: Callable[[RobotId, dict[str, Any]], None],
+        on_trajectory: Callable[[dict[str, Any]], None] | None,
+        on_semantic_objects: Callable[[list[dict[str, Any]]], None] | None,
+        on_alert: Callable[[RobotId, str, float, dict[str, float] | None], None] | None,
     ) -> None:
-        """Subscribe to robot topics and initiate the rosbridge connection."""
-        def on_message(robot_id: RobotId, message: dict[str, Any]) -> None:
-            state = self.record_state(robot_id, message)
-            if state is not None:
-                on_state(robot_id, state)
-            if on_battery is not None:
-                battery = self.record_battery(robot_id, message)
-                if battery is not None:
-                    on_battery(robot_id, battery)
-
         for robot_id, robot in self._robots.items():
             robot.state.subscribe(lambda message, robot_id=robot_id: on_message(robot_id, message))
             if on_trajectory is not None:
@@ -292,6 +286,44 @@ class RobotClient:
                         robot_id, message, on_semantic_objects
                     )
                 )
+            if on_alert is not None:
+                robot.alert.subscribe(
+                    lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message))
+                )
+
+    def connect(
+        self,
+        on_state: Callable[[RobotId, str], None],
+        on_map: Callable[[dict[str, Any]], None] | None = None,
+        on_battery: Callable[[RobotId, float | None], None] | None = None,
+        on_telemetry: Callable[[RobotId, float | None, tuple[float, float] | None], None] | None = None,
+        on_trajectory: Callable[[dict[str, Any]], None] | None = None,
+        on_semantic_objects: Callable[[list[dict[str, Any]]], None] | None = None,
+        on_alert: Callable[[RobotId, str, float, dict[str, float] | None], None] | None = None,
+        on_online: Callable[[RobotId], None] | None = None,
+    ) -> None:
+        """Subscribe to robot topics and initiate the rosbridge connection."""
+        def on_message(robot_id: RobotId, message: dict[str, Any]) -> None:
+            # Before the state: the message that ends a mission still counts in it.
+            if on_telemetry is not None:
+                position = message["pose"]["position"] if message.get("has_pose") else None
+                on_telemetry(
+                    robot_id,
+                    message.get("battery_percent"),
+                    None if position is None else (position["x"], position["y"]),
+                )
+            was_offline = self.state(robot_id) == RobotState.OFFLINE
+            state = self.record_state(robot_id, message)
+            if state is not None:
+                on_state(robot_id, state)
+            if was_offline and on_online is not None:
+                on_online(robot_id)
+            if on_battery is not None:
+                battery = self.record_battery(robot_id, message)
+                if battery is not None:
+                    on_battery(robot_id, battery)
+
+        self._subscribe_robots(on_message, on_trajectory, on_semantic_objects, on_alert)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -355,6 +387,31 @@ class RobotClient:
         reason = results[0].get("reason", "Rejected") if results else "No response"
         return False, reason
 
+    def set_geofence(self, robot_id: RobotId, zone: dict[str, Any] | None, validate_only: bool = False) -> tuple[bool, str]:
+        """zone: {min, max} in the map frame, or None to remove it."""
+        return self._call(
+            self._robot(robot_id).set_geofence,
+            {
+                "robot_id": robot_id,
+                "vertices": self.zone_vertices(zone),
+                "validate_only": validate_only,
+            },
+            SERVICE_TIMEOUT_SEC,
+        )
+
+    @staticmethod
+    def zone_vertices(zone: dict[str, Any] | None) -> list[dict[str, float]]:
+        """The rectangle's corners, counter-clockwise, as geometry_msgs/Point."""
+        if zone is None:
+            return []
+        low, high = zone["min"], zone["max"]
+        corners = [(low["x"], low["y"]), (high["x"], low["y"]), (high["x"], high["y"]), (low["x"], high["y"])]
+        return [{"x": float(x), "y": float(y), "z": 0.0} for x, y in corners]
+
+    def state(self, robot_id: RobotId) -> str:
+        with self._status_lock:
+            return self._status[robot_id]["state"]
+
     def spawn_obstacle(
         self,
         shape: str,
@@ -398,11 +455,15 @@ class RobotClient:
             set_battery_threshold=roslibpy.Service(
                 self._ros, f"/{robot_id}/state_manager/set_parameters", SET_PARAMETERS_TYPE
             ),
+            set_geofence=roslibpy.Service(
+                self._ros, f"/{robot_id}/set_geofence", SET_GEOFENCE_TYPE
+            ),
             state=roslibpy.Topic(self._ros, f"/{robot_id}/robot_state", ROBOT_STATE_TYPE),
             trajectory=roslibpy.Topic(self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
             semantic_objects=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE
             ),
+            alert=roslibpy.Topic(self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
         )
 
     def _on_trajectory(
@@ -483,7 +544,7 @@ class RobotClient:
 
     def _robot(self, robot_id: RobotId) -> _RobotInterface:
         if robot_id not in self._robots:
-            raise UnknownRobot(f"Unknown robot '{robot_id}'. Known: {self.robot_ids}")
+            raise UnknownRobot(f"Robot inconnu : {robot_id} (connus : {', '.join(self.robot_ids)})")
         return self._robots[robot_id]
 
     def _call(
@@ -496,11 +557,12 @@ class RobotClient:
         self, service: roslibpy.Service, request: dict[str, Any], timeout: float
     ) -> dict[str, Any]:
         if not self._ros.is_connected:
-            raise RobotUnavailable(f"Robots' rosbridge not reachable at {self._host}:{self._port}")
+            raise RobotUnavailable(f"Robots injoignables : rosbridge ne répond pas sur {self._host}:{self._port}")
         try:
             return service.call(roslibpy.ServiceRequest(request), timeout=timeout)
         except Exception as error:
-            raise RobotUnavailable(f"Robot did not answer {service.name}: {error}") from error
+            logger.warning("Robot did not answer %s: %s", service.name, error)
+            raise RobotUnavailable(f"Le robot n'a pas répondu à {service.name}") from error
 
     @staticmethod
     def _position(pose: dict[str, Any]) -> dict[str, float]:
@@ -510,6 +572,27 @@ class RobotClient:
             1.0 - 2.0 * (orientation["y"] ** 2 + orientation["z"] ** 2),
         )
         return {"x": pose["position"]["x"], "y": pose["position"]["y"], "yaw": yaw}
+
+    def alert(self, robot_id, message):
+        """Return the cause, the distance to the hazard in metres, and where it is in the map.
+
+        The position is the robot's own last known one when the message gives none, as a fall's
+        does, or None when there is neither.
+        """
+        cause = CAUSE_NAMES.get(message.get("cause"), SafetyCause.UNKNOWN)
+        distance = round(float(message.get("distance") or 0.0), 2)
+        if message.get("has_position"):
+            position = {"x": round(float(message["x"]), 2), "y": round(float(message["y"]), 2)}
+        else:
+            with self._status_lock:
+                known = self._positions.get(robot_id)
+            position = {"x": round(known["x"], 2), "y": round(known["y"], 2)} if known else None
+        return cause, distance, position
+
+    def reason(self, robot_id):
+        """Why the robot is in its state, as it last said: empty unless it is in ERROR."""
+        with self._status_lock:
+            return self._status.get(robot_id, {}).get("reason", "")
 
     @staticmethod
     def _state_name(message: dict[str, Any]) -> str:

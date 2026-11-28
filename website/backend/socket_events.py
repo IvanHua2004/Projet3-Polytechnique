@@ -6,10 +6,14 @@ from typing import Any
 
 from flask_socketio import emit
 
+from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.robot_state import RobotState
+from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from extensions import mission_logger, obstacles, obstacles_lock, robot_client, socketio
+from constants.trajectory import TrajectoryStatus
+from extensions import alert_logger, geofence, mission_logger, obstacles, obstacles_lock, robot_client, socketio
+from robot_client import RobotUnavailable
 from map_image import map_update
 
 logger = logging.getLogger(__name__)
@@ -26,14 +30,28 @@ def emit_state_update(robot_id: str, state: str) -> None:
         state: New contract state name.
     """
     logger.debug("State update from %s: %s", robot_id, state)
-    if mission_logger.log(robot_id, state, robot_client.mission_distance(robot_id)):
+    reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
+    details = {"reason": reason} if reason else {}
+    if reason:
+        logger.warning("Robot %s in maintenance: %s", robot_id, reason)
+    if mission_logger.log(robot_id, state, robot_client.mission_distance(robot_id), **details):
         emit_missions_update()
-    socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state})
+    socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state, **details})
 
 
 def emit_missions_update() -> None:
     """Notify dashboards that the mission list or active mission log changed."""
     socketio.emit(SocketEvent.MISSIONS_UPDATE)
+
+
+def emit_safety_alert(robot_id: str, cause: str, distance: float, position: dict[str, float] | None = None) -> None:
+    """A robot stopped itself: keep the alert, put it in the running mission's log, tell the dashboard."""
+    logger.warning("Safety alert from %s: %s, %.2f m away, at %s", robot_id, cause, distance, position)
+    alert = alert_logger.log(robot_id, cause, distance, position)
+    details = {} if position is None else {"position": position}
+    if mission_logger.log(robot_id, ALERT_EVENT_PREFIX + cause, **details):
+        emit_missions_update()
+    socketio.emit(SocketEvent.SAFETY_ALERT, alert)
 
 
 def emit_map_update(grid: dict[str, Any]) -> None:
@@ -66,6 +84,40 @@ def send_current_state() -> None:
     emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, robot_client.semantic_objects())
     for trajectory in robot_client.trajectories():
         emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
+    emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+
+
+def emit_geofence_update():
+    socketio.emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+
+
+# Only a robot's newest resend keeps going.
+_resends = {}
+
+
+def resend_geofence(robot_id):
+    """Out of the rosbridge callback, which would wait on its own answer."""
+    _resends[robot_id] = _resends.get(robot_id, 0) + 1
+    socketio.start_background_task(send_geofence, robot_id, _resends[robot_id])
+
+
+def send_geofence(robot_id, resend=None):
+    message = ""
+    for attempt in range(RESEND_ATTEMPTS):
+        if attempt:
+            socketio.sleep(RESEND_PERIOD_SEC)
+        if resend is not None and _resends.get(robot_id) != resend:
+            return
+        with geofence.lock:
+            zone = geofence.zone
+            try:
+                accepted, message = robot_client.set_geofence(robot_id, zone)
+            except RobotUnavailable as error:
+                accepted, message = False, str(error)
+        if accepted:
+            logger.info("Safety zone %s sent again to %s: %s", zone, robot_id, message)
+            return
+    logger.warning("%s did not take the fleet's safety zone: %s", robot_id, message)
 
 
 def emit_obstacles_update() -> None:
@@ -90,6 +142,8 @@ def emit_trajectory_update(trajectory: dict[str, Any]) -> None:
     Args:
         trajectory: Serialized trajectory status payload.
     """
+    if trajectory["status"] == TrajectoryStatus.BLOCKED and mission_logger.log_blocked_trajectory(trajectory["id"]):
+        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 

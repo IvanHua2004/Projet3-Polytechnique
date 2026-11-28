@@ -28,15 +28,16 @@ namespace go2_sim_tools
 namespace
 {
 
-const sdf::Collision * first_collision(const sdf::Model & model)
+std::vector<const sdf::Collision *> collisions_of(const sdf::Model & model)
 {
+  std::vector<const sdf::Collision *> collisions;
   for (uint64_t i = 0; i < model.LinkCount(); ++i) {
     const sdf::Link * link = model.LinkByIndex(i);
-    if (link->CollisionCount() > 0) {
-      return link->CollisionByIndex(0);
+    for (uint64_t j = 0; j < link->CollisionCount(); ++j) {
+      collisions.push_back(link->CollisionByIndex(j));
     }
   }
-  return nullptr;
+  return collisions;
 }
 
 gz::math::Pose3d resolve(
@@ -53,6 +54,20 @@ gz::math::Pose3d resolve(
 std::string at(double x, double y)
 {
   return "(" + fixed(x, 2) + ", " + fixed(y, 2) + ")";
+}
+
+// How far a shape, grown by pad as Shape::hits grows it, reaches from its
+// centre along x and along y.
+std::pair<double, double> reach(const Shape & shape, double pad = 0.0)
+{
+  if (shape.kind == Shape::Kind::CYLINDER) {
+    return {shape.radius + pad, shape.radius + pad};
+  }
+  const double c = std::abs(std::cos(shape.yaw));
+  const double s = std::abs(std::sin(shape.yaw));
+  const double along = shape.size_x / 2 + pad;
+  const double across = shape.size_y / 2 + pad;
+  return {c * along + s * across, s * along + c * across};
 }
 }  // namespace
 
@@ -149,37 +164,67 @@ World read_world(const std::string & path)
     if (name == "ground_plane") {
       continue;
     }
-    const sdf::Collision * collision = first_collision(model);
-    if (collision == nullptr) {
-      throw std::runtime_error("model " + name + " has no collision geometry");
+    // None at all: paint on the floor, or anything else only seen.
+    const std::vector<const sdf::Collision *> collisions = collisions_of(model);
+    if (collisions.empty()) {
+      continue;
     }
-    const gz::math::Pose3d pose = resolve(model.SemanticPose(), "world", name) *
-      resolve(collision->SemanticPose(), "__model__", name);
-    const sdf::Geometry & geometry = *collision->Geom();
-    if (const sdf::Box * box = geometry.BoxShape()) {
-      result.shapes.push_back(
-        Shape::box(
-          name, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
-          pose.Rot().Yaw()));
-    } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
-      result.shapes.push_back(
-        Shape::cylinder(name, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius()));
-    } else {
-      throw std::runtime_error("model " + name + " is neither a box nor a cylinder");
+    const gz::math::Pose3d placed = resolve(model.SemanticPose(), "world", name);
+    for (const sdf::Collision * collision : collisions) {
+      // A model built of several parts, as tunnels.sdf's walls are, names each
+      // after its collision.
+      const std::string & part = collisions.size() > 1 ? collision->Name() : name;
+      const sdf::Geometry & geometry = *collision->Geom();
+      // The ground, and terrain the robot walks over, like tunnels.sdf's hills.
+      if (geometry.MeshShape() || geometry.PlaneShape() || geometry.HeightmapShape()) {
+        continue;
+      }
+      const gz::math::Pose3d pose = placed *
+        resolve(collision->SemanticPose(), "__model__", part);
+      Shape shape;
+      double height = 0.0;
+      if (const sdf::Box * box = geometry.BoxShape()) {
+        shape = Shape::box(
+          part, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
+          pose.Rot().Yaw());
+        height = box->Size().Z();
+      } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
+        shape = Shape::cylinder(part, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius());
+        height = cylinder->Length();
+      } else {
+        throw std::runtime_error("model " + part + " is neither a box nor a cylinder");
+      }
+      if (pose.Pos().Z() + height / 2 <= FLOOR_TOP || pose.Pos().Z() - height / 2 > OVERHEAD) {
+        continue;
+      }
+      result.shapes.push_back(shape);
     }
   }
 
+  // Bounded by the boxes, its walls: cylinders stand inside them.
   bool any_box = false;
+  double min_x = 0.0;
+  double max_x = 0.0;
+  double min_y = 0.0;
+  double max_y = 0.0;
   for (const Shape & shape : result.shapes) {
-    if (shape.kind == Shape::Kind::BOX) {
-      result.half_x = std::max(result.half_x, std::abs(shape.x) + shape.size_x / 2);
-      result.half_y = std::max(result.half_y, std::abs(shape.y) + shape.size_y / 2);
-      any_box = true;
+    if (shape.kind != Shape::Kind::BOX) {
+      continue;
     }
+    const auto [reach_x, reach_y] = reach(shape);
+    min_x = any_box ? std::min(min_x, shape.x - reach_x) : shape.x - reach_x;
+    max_x = any_box ? std::max(max_x, shape.x + reach_x) : shape.x + reach_x;
+    min_y = any_box ? std::min(min_y, shape.y - reach_y) : shape.y - reach_y;
+    max_y = any_box ? std::max(max_y, shape.y + reach_y) : shape.y + reach_y;
+    any_box = true;
   }
   if (!any_box) {
     throw std::runtime_error("no walls: a world needs at least one box to bound it");
   }
+  result.center_x = (min_x + max_x) / 2;
+  result.center_y = (min_y + max_y) / 2;
+  result.half_x = (max_x - min_x) / 2;
+  result.half_y = (max_y - min_y) / 2;
   return result;
 }
 
@@ -194,17 +239,37 @@ Floor::Floor(World world, double pad)
   ny_(static_cast<int>(2 * world_.half_y / GRID_RESOLUTION)),
   grid_(nx_, std::vector<bool>(ny_, false))
 {
-  for (int ix = 0; ix < nx_; ++ix) {
-    for (int iy = 0; iy < ny_; ++iy) {
-      const auto [x, y] = to_world(ix, iy);
-      grid_[ix][iy] = obstructed(x, y, pad_) != nullptr;
+  // Each shape marks only the cells around it, the same cells obstructed()
+  // would find. Testing every shape at every cell is slow on a world the size
+  // of tunnels.sdf, and placing one obstacle builds a floor twice per robot.
+  const double low_x = world_.center_x - world_.half_x;
+  const double low_y = world_.center_y - world_.half_y;
+  for (const Shape & shape : world_.shapes) {
+    const auto [reach_x, reach_y] = reach(shape, pad_);
+    const int from_x = std::max(
+      0, static_cast<int>(std::floor((shape.x - reach_x - low_x) / GRID_RESOLUTION)) - 1);
+    const int to_x = std::min(
+      nx_ - 1, static_cast<int>(std::ceil((shape.x + reach_x - low_x) / GRID_RESOLUTION)) + 1);
+    const int from_y = std::max(
+      0, static_cast<int>(std::floor((shape.y - reach_y - low_y) / GRID_RESOLUTION)) - 1);
+    const int to_y = std::min(
+      ny_ - 1, static_cast<int>(std::ceil((shape.y + reach_y - low_y) / GRID_RESOLUTION)) + 1);
+    for (int ix = from_x; ix <= to_x; ++ix) {
+      for (int iy = from_y; iy <= to_y; ++iy) {
+        if (!grid_[ix][iy]) {
+          const auto [x, y] = to_world(ix, iy);
+          grid_[ix][iy] = shape.hits(x, y, pad_);
+        }
+      }
     }
   }
 }
 
 Point Floor::to_world(int ix, int iy) const
 {
-  return {-world_.half_x + ix * GRID_RESOLUTION, -world_.half_y + iy * GRID_RESOLUTION};
+  return {
+    world_.center_x - world_.half_x + ix * GRID_RESOLUTION,
+    world_.center_y - world_.half_y + iy * GRID_RESOLUTION};
 }
 
 std::pair<int, int> Floor::to_grid(double x, double y) const
@@ -212,8 +277,8 @@ std::pair<int, int> Floor::to_grid(double x, double y) const
   // Truncation toward zero, like Python's int(): a point just outside the low
   // edge still lands in cell 0.
   return {
-    static_cast<int>((x + world_.half_x) / GRID_RESOLUTION),
-    static_cast<int>((y + world_.half_y) / GRID_RESOLUTION)};
+    static_cast<int>((x - world_.center_x + world_.half_x) / GRID_RESOLUTION),
+    static_cast<int>((y - world_.center_y + world_.half_y) / GRID_RESOLUTION)};
 }
 
 bool Floor::inside(double x, double y) const
@@ -294,8 +359,11 @@ std::optional<std::pair<int, int>> Floor::free_cell_near(Point start, double sea
 std::pair<bool, std::string> Floor::status(double x, double y, Point start)
 {
   if (!inside(x, y)) {
-    return {false, at(x, y) + " is outside the world, which spans x +/-" +
-      fixed(world_.half_x, 2) + " m and y +/-" + fixed(world_.half_y, 2) + " m"};
+    return {false, at(x, y) + " is outside the world, which spans x " +
+      fixed(world_.center_x - world_.half_x, 2) + " to " +
+      fixed(world_.center_x + world_.half_x, 2) + " m and y " +
+      fixed(world_.center_y - world_.half_y, 2) + " to " +
+      fixed(world_.center_y + world_.half_y, 2) + " m"};
   }
   if (const Shape * shape = obstructed(x, y, pad_)) {
     return {false, at(x, y) + " is inside " + shape->name + ", or within the " +

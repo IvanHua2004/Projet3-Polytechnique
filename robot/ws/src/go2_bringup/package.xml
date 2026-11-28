@@ -22,6 +22,7 @@
   <exec_depend>go2_state_manager</exec_depend>
   <exec_depend>go2_sim_world</exec_depend>
   <exec_depend>launch</exec_depend>
+  <exec_depend>rko_lio</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>

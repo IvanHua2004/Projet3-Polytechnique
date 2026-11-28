@@ -50,7 +50,6 @@ the frontend receives.
 | POST | `/api/robots/:id/trajectory` | Send waypoints to follow in order (R.F.13) |
 | DELETE | `/api/robots/:id/trajectory` | Stop that robot's trajectory, or clear a blocked one |
 | GET | `/api/robots/:id/paths` | Get ≥3 candidate paths to a destination (R.F.14) |
-| POST | `/api/robots/:id/geofence` | Set a rectangular zone, min 4 m² (R.F.19) |
 
 ```jsonc
 // GET robots: battery is null until the robot's first robot_state message
@@ -68,9 +67,6 @@ the frontend receives.
 
 // GET paths?x=1&y=2
 // → 200 { "paths": [{ "id": "path-a", "points": [{ "x": 1, "y": 2 }] }, ...] }
-
-// POST geofence
-{ "min": { "x": 0, "y": 0 }, "max": { "x": 3, "y": 2 } }
 ```
 
 ### Missions
@@ -84,8 +80,10 @@ the frontend receives.
 | GET | `/api/missions` | List past missions, sortable by any saved attribute (R.F.12) |
 | GET | `/api/missions/:id` | Mission detail |
 | GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
+| DELETE | `/api/missions/:id` | Delete a mission that is over → 200 `{ id, message }`, 404 unknown, 409 still running |
+| DELETE | `/api/missions` | Delete every mission that is over, or only those of `?ids=1,2,3`; running and unknown ones are skipped → 200 `{ deleted, message }`, 400 ids not numbers |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
-| GET | `/api/missions/analysis` | Aggregated analysis across missions (R.F.16, shape TBD) |
+| GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |
 
 ```jsonc
 // POST save
@@ -119,9 +117,16 @@ the frontend receives.
 // still running, or over before the robots sent one.
 // → 200 { "image": "data:image/png;base64,...", "width": 244, "height": 205,
 //         "resolution": 0.05, "origin": { "x": -6.1, "y": -5.1 } }
+
+// GET missions/analysis: the completed missions only, oldest first. exploredAreaM2 is
+// null without a saved map; distanceM and batteryUsed are null, and batteryCurve empty,
+// for a mission recorded before the battery and the distance were.
+// → 200 { "missions": [{ "id": 3, "startedAt": "2026-10-30T18:02:11+00:00", "durationSec": 760.0,
+//         "robots": ["go2_1", "go2_2"], "exploredAreaM2": 118.48, "distanceM": 328.76,
+//         "batteryUsed": 15.3, "batteryCurve": [{ "distance": 0.0, "battery": 98.0 }] }] }
 ```
 
-### Obstacles (R.F.18, simulation)
+### Obstacles (simulation)
 
 The map page's edit mode drops obstacles into the simulated world: the backend
 forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
@@ -144,8 +149,69 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
   "force": false }         // skip the placement rules, never onto a robot
 // → 200 { "obstacle": { "name": "obstacle_1", "shape": "box", "color": "#e6661a",
 //                       "size": 0.5, "height": 1.0, "x": 2.0, "y": -1.5 },
-//         "message": "spawned obstacle_1 at (2.00, -1.50)" }
+//         "message": "ajouté obstacle_1 en (2.00, -1.50)" }
 ```
+
+### Safety alerts
+
+A robot stops itself short of a drop, whatever is driving it (`cliff_guard`, in
+`go2_nav`), or falls over and goes to `ERROR` (`go2_state_manager`), and says so
+once as the stop begins. The backend dates the alert,
+keeps it in `data/alerts.json`, mission or not, and adds it to the running
+mission's events as `ALERT_<cause>`.
+
+| Method | Route | Notes |
+|---|---|---|
+| GET | `/api/alerts?limit=` | The most recent alerts first → `{ alerts: [alert, …], total }`; 400 if `limit` is not a positive integer |
+
+```jsonc
+// An alert. cause: "CLIFF" (the ground ends in a drop in the robot's way),
+// "SENSOR_SILENT" (the depth camera that watches for drops went quiet),
+// "FALLEN" (the robot fell over and is in ERROR) or "UNKNOWN". at: when the
+// backend received it. distance: metres from the robot's centre to the drop, 0
+// when the cause has none. position: where the hazard is in the map frame, in
+// metres: the one the robot sent, else the robot's last known position, else null.
+// The mission event ALERT_<cause> carries the same position.
+{ "id": 7, "robot": "go2_1", "cause": "CLIFF", "at": "2026-11-11T19:02:15+00:00", "distance": 0.83,
+  "position": { "x": 2.4, "y": -1.1 } }
+```
+
+### Safety zone (R.F.19)
+
+One rectangular zone for the whole fleet, in the map frame: the robots
+navigate only inside it, and a robot outside walks in at once. The backend
+keeps it in `data/geofence.json`, sends it to every robot in `ROBOT_IDS`
+(`/{robot_id}/set_geofence`), and sends it again to a robot that comes back
+online, or that was online but missed a change.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/geofence` | The zone in force → `{ zone }`, `null` when there is none |
+| PUT | `/api/geofence` | Set the zone: each robot checks it first, and if one refuses, none takes it |
+| DELETE | `/api/geofence` | Remove it from every robot → 200 `{ zone: null, message, results }` |
+
+```jsonc
+// PUT /api/geofence. Metres, in the map's frame, within ±1000. Each side at least
+// 1.5 m and the area at least 4 m², or 400 with the reason, before any robot is asked.
+{ "min": { "x": -1.0, "y": -2.0 }, "max": { "x": 3.0, "y": 1.0 } }
+// → 200 set on every robot that answered; an OFFLINE robot gets it once back online
+//   { "zone": { "min": ..., "max": ... }, "message": "Zone de sécurité appliquée",
+//     "results": { "go2_1": { "accepted": true, "message": "Zone de sécurité appliquée" } } }
+// → 409 a robot refused it, and no robot took it: zone is still the previous one
+//   { "zone": null, "message": "go2_2 : La zone doit tenir dans l'aire d'opération",
+//     "results": { ... } }
+// → 503 a robot that is online did not answer, or none could be reached: no robot took it
+```
+
+A robot refuses a zone that leaves no point 0.7 m from every side (more than
+1.4 m between opposite sides) or, on the physical robot, that crosses the lab's
+delimited floor (R.O.2). The zone need not contain the robots or their bases: a
+robot outside walks in, and a return home stops at the zone's point nearest the
+base. The backend retries a robot back online every 3 s, ten times, while it
+refuses the zone.
+
+Every `message` the site shows, the backend's and the robots', is in French;
+the robots' logs stay in English.
 
 ### Config
 
@@ -162,11 +228,13 @@ One connection, all robots, multiplexed by `type` + `id`.
 
 | Type | Payload | Notes |
 |---|---|---|
-| `state_update` | `{ id, state }` | On every state change |
+| `state_update` | `{ id, state, reason? }` | On every state change. `reason` only with `ERROR`, when the robot gave one (e.g. its fall) |
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
-| `missions_update` | none | A mission started, or recorded an event: the dashboard fetches the missions again |
+| `missions_update` | none | A mission started, recorded an event or was deleted: the dashboard fetches the missions again |
+| `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
+| `geofence_update` | `{ zone }` | The fleet's safety zone, `null` for none, after every change and on connect |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -193,7 +261,7 @@ entry below must be added there too.
 | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` | R.F.1. Answers at once; the robot wiggles its body for 3 s. Simulation only: nothing on the physical robot yet (`robot/docs/web-bridge.md`) | Implemented (sim) |
 | `/{robot_id}/goto` | — `{ points }` | R.F.13 | To define |
 | `/{robot_id}/return_to_base` | — | R.F.6 / auto-triggered for R.F.7 | To define |
-| `/{robot_id}/set_geofence` | — `{ min, max }` | R.F.19 | To define |
+| `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` | R.F.19. `vertices`: the zone's corners in the map frame, a convex polygon; none removes it. `validate_only` checks the zone without applying it. Served by the state manager | Implemented |
 | `/{robot_id}/set_battery_threshold` | — `{ value }` | R.F.7 | To define |
 | `/spawn_obstacle` | `go2_msgs/srv/SpawnObstacle` `{ at_position, x, y, shape, color, size, height, force }` → also `{ name, x, y }` | R.F.18, `obstacle_bridge` | Implemented (sim) |
 | `/remove_obstacle` | `go2_msgs/srv/RemoveObstacle` `{ name }`, empty for all | R.F.18 | Implemented (sim) |
@@ -203,6 +271,7 @@ entry below must be added there too.
 | Topic | Type | Notes | Status |
 |---|---|---|---|
 | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
+| `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cause` (0 `CLIFF`, 1 `SENSOR_SILENT`, 2 `FALLEN`), `stamp`, `distance`, `has_position`, `x`, `y`. Published by `cliff_guard` once as it stops the robot short of a drop, whatever was driving it, and by the state manager once when the robot falls over, before it reports `ERROR`. The backend dates it, logs it and forwards it as `safety_alert` | Implemented (sim) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
 ---
@@ -236,12 +305,18 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
+| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance, has_position, x, y }` | `cliff_guard_node.cpp`, `go2_state_manager/src/fall.cpp` → `robot_client.py` |
+| backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance, position }` | `socket_events.py` → `robot-socket.service.ts` |
+| frontend → backend | HTTP | `GET /api/alerts?limit=` | none → `{ alerts, total }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/stop_mission` | `go2_msgs/srv/StopMission` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | backend → robot | rosbridge service | `/{robot_id}/identify` | `go2_msgs/srv/SelfIdentify` `{ robot_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `node_controller.cpp` → `robot_client.py` |
-| backend → frontend | Socket.IO | `state_update` | `{ id, state }` | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `state_update` | `{ id, state, reason? }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
+| frontend → backend | HTTP | `GET`, `PUT`, `DELETE /api/geofence` | see Safety zone above | `api_routes.py` |
+| backend → robot | rosbridge service | `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/geofence.cpp` |
+| backend → frontend | Socket.IO | `geofence_update` | `{ zone }` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |
@@ -286,3 +361,27 @@ mission, which the robot's state manager sums from its odometry while it is
 offset; the dashboard shows them in local time. `GET /api/missions` sorts by date,
 duration, robots (how many, then their names) or distance. The platform R.F.12 asks
 for is not stored: every mission runs in simulation for now.
+
+While a robot is in a mission, the backend also samples its battery and the distance
+it has covered since the start, every 5 s and once more when it leaves the mission,
+in the mission's `telemetry` list: `{ robot, at, battery, distance }`.
+That distance, used by the analyses below, is summed by the backend from the positions of
+`robot_state`, apart from `mission_distance`; moves under 5 cm are
+ignored, as a robot standing still reports a pose that jitters.
+
+### Comparative analyses (R.F.16)
+
+The "Analyses" page compares the completed missions of that database: those whose
+robots have all reported `IDLE` or `ERROR`. It asks for at least five and shows the
+eight most recent, with their figures in a table under two charts:
+
+- **Vitesse d'exploration par mission** (columns, m²/min): the area of the cells
+  known in the map saved at the end of the mission, free or occupied, divided by the
+  time from its start to its last event. It shows how fast the fleet maps the
+  environment, and which missions were slowed down, by obstacles or a lost link for
+  instance.
+- **Batterie selon la distance parcourue** (one line per mission): the mean battery
+  of the robots of the mission against the distance they have covered together. The
+  slope is the energy a metre costs: a line that falls faster is a mission that used
+  more battery for the same distance. The table gives it as "Autonomie", the metres
+  covered per percent of battery.

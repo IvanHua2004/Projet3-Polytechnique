@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/missions/analysis").status_code == NOT_IMPLEMENTED_CODE
+    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -185,7 +185,7 @@ def test_mission_start_on_an_unknown_robot_answers_409(client):
     response = client.post("/api/mission/start", json={"robots": ["alpha-01"]})
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["results"]["alpha-01"]["message"]
+    assert "Robot inconnu" in response.get_json()["results"]["alpha-01"]["message"]
 
 
 def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
@@ -300,7 +300,7 @@ def test_identify_an_unknown_robot_answers_409(client):
     response = client.post("/api/robots/alpha-01/identify")
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["message"]
+    assert "Robot inconnu" in response.get_json()["message"]
 
 
 def test_identify_accepted(client, monkeypatch):
@@ -481,3 +481,31 @@ def test_battery_threshold_rejects_invalid_values(client):
     for bad_value in (-1, 101, "25", True, None):
         response = client.put("/api/config/battery-threshold", json={"threshold": bad_value})
         assert response.status_code == BAD_REQUEST_CODE, bad_value
+
+
+def test_missions_analysis_is_empty_before_the_first_completed_mission(client):
+    extensions.mission_logger.start(["go2_1"])
+
+    response = client.get("/api/missions/analysis")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json() == {"missions": []}
+
+
+def test_missions_analysis_returns_the_completed_missions_oldest_first(client):
+    for _ in range(2):
+        extensions.mission_logger.start(["go2_1"])
+        extensions.mission_logger.track("go2_1", 100.0, (0.0, 0.0))
+        emit_map_update(GRID)
+        extensions.mission_logger.track("go2_1", 97.0, (0.0, 2.0))
+        emit_state_update("go2_1", RobotState.IDLE)
+    extensions.mission_logger.start(["go2_1"])
+
+    missions = client.get("/api/missions/analysis").get_json()["missions"]
+
+    assert [mission["id"] for mission in missions] == [1, 2]
+    assert missions[0]["robots"] == ["go2_1"]
+    assert missions[0]["exploredAreaM2"] == 0.01
+    assert missions[0]["distanceM"] == 2.0
+    assert missions[0]["batteryUsed"] == 3.0
+    assert missions[0]["batteryCurve"] == [{"distance": 0.0, "battery": 100.0}, {"distance": 2.0, "battery": 97.0}]
