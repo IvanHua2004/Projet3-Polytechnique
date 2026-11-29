@@ -443,7 +443,11 @@ shared `map` frame. It also:
   apart (`go2_nav::shared_entry_point`): each works the sharing out alike, from
   the robots' positions in TF, in the order of their names, which a reading a
   moment late cannot swap; a robot already inside is kept clear of, and one
-  whose pose is over 5 s old is taken as gone. It does so once per new zone: a robot stopped by the
+  whose pose is over 5 s old is taken as gone. Positions change as robots
+  walk, and a robot that set off earlier aimed from where it stood then, so
+  each walking robot works its point out again every tick and walks to the new
+  one once it has moved over 0.5 m: robots setting off 20 s apart once aimed
+  0.2 m apart before that. It does so once per new zone: a robot stopped by the
   operator on the way stays where it is, and a mission started outside the
   zone leaves the way in to the explorer. The same zone sent again (the backend
   does so to a robot back online) changes nothing, and a low battery does not

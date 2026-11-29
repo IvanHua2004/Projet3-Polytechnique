@@ -117,6 +117,8 @@ inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
 // Closer than this to its goal (m) than at best, a robot that tries again is not stuck.
 inline constexpr double PROGRESS_DISTANCE = 1.0;
+// Moved this far (m), a robot's point of the way into the zone replaces the one it walks to.
+inline constexpr double ENTRY_REAIM_DISTANCE = 0.5;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
 inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;

@@ -396,6 +396,52 @@ TEST_F(GeofenceTest, TwoRobotsWalkInToPointsApart)
   EXPECT_GE(std::hypot(target.x - (3.0 - ENTRY_DEPTH), target.y), 1.2 - 1e-6);
 }
 
+TEST_F(GeofenceTest, AWalkInMovesAsideForARobotThatSetsOffLater)
+{
+  serve_navigation();
+  place_robot(5.0, 0.1);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  manager->enter_geofence_if_outside();
+  ASSERT_EQ(manager->trajectory_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
+  last_goal();
+  const std::size_t sent = goals.size();
+
+  // go2_2, first by name, sets off later and works its point out to be this robot's.
+  place("map", "go2_2/base_footprint", 4.0, 0.0);
+  place_robot(5.0, 0.1);
+  manager->reaim_geofence_entry();
+
+  const auto & target = manager->trajectory_[0];
+  EXPECT_GE(std::hypot(target.x - (3.0 - ENTRY_DEPTH), target.y), 1.2 - 1e-6);
+  EXPECT_NEAR(last_goal().x, target.x, EPSILON);
+  EXPECT_NEAR(last_goal().y, target.y, EPSILON);
+  EXPECT_EQ(goals.size(), sent + 1);
+  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+
+  // Nothing has moved since: no goal is sent again.
+  place("map", "go2_2/base_footprint", 4.0, 0.0);
+  place_robot(5.0, 0.1);
+  manager->reaim_geofence_entry();
+  spin_nodes();
+  EXPECT_EQ(goals.size(), sent + 1);
+}
+
+TEST_F(GeofenceTest, AManualTrajectoryIsNotAimedAgain)
+{
+  serve_navigation();
+  place_robot(1.0, 0.0);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
+  manager->reentry_pending_ = false;
+  ASSERT_TRUE(manager->follow_trajectory({point(2.0, 0.0)}));
+  place("map", "go2_2/base_footprint", 2.0, 0.0);
+  place_robot(1.0, 0.0);
+
+  manager->reaim_geofence_entry();
+
+  EXPECT_NEAR(manager->trajectory_[0].x, 2.0, EPSILON);
+}
+
 TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
 {
   serve_navigation();

@@ -160,6 +160,7 @@ void StateManager::create_interfaces()
       // the middle of one would leave its caller thinking the robot is where it put it.
       return_home_on_low_battery();
       enter_geofence_if_outside();
+      reaim_geofence_entry();
     });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
     auto & clients = behavior_clients_[algorithm_id];

@@ -141,6 +141,8 @@ STATE_MANAGER_INTERNALS:
   std::optional<std::size_t> first_waypoint_outside(
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
+  // While walking in: to the point the robots agree on now, once it has moved.
+  void reaim_geofence_entry();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;

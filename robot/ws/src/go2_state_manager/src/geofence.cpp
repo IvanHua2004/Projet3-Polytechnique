@@ -167,6 +167,37 @@ void StateManager::enter_geofence_if_outside()
     format_point(*entry), true);
 }
 
+void StateManager::reaim_geofence_entry()
+{
+  // Each robot works out where the others walk in from where they stand now, but one that set off
+  // earlier aimed from where it stood then: the two may aim at one point. Aimed again as they walk,
+  // they agree.
+  if (state_ != RobotState::NAVIGATING || !entering_geofence_ || !geofence_ ||
+    trajectory_.size() != 1)
+  {
+    return;
+  }
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (!position) {
+    return;
+  }
+  const std::optional<go2_nav::ZonePoint> entry = shared_entry_point(*position);
+  geometry_msgs::msg::Point & aimed = trajectory_.front();
+  if (!entry || std::hypot(entry->x - aimed.x, entry->y - aimed.y) <= ENTRY_REAIM_DISTANCE) {
+    return;
+  }
+  RCLCPP_INFO(
+    get_logger(), "The way into the safety zone moved: entering it at %s instead of %s",
+    format_point(*entry).c_str(), format_point({aimed.x, aimed.y}).c_str());
+  aimed.x = entry->x;
+  aimed.y = entry->y;
+  // A new point: neither its aborts nor the edges reached on the way to the old one count.
+  trajectory_abort_count_ = 0;
+  trajectory_step_progress_ = Progress{};
+  send_trajectory_goal();
+  publish_trajectory_status();
+}
+
 std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   const go2_nav::ZonePoint & position) const
 {
