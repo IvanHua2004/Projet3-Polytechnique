@@ -2,7 +2,6 @@ import logging
 import math
 import re
 import time
-from collections.abc import Callable
 
 from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
