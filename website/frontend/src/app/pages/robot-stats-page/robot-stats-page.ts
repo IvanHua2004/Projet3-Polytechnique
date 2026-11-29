@@ -29,13 +29,12 @@ export class RobotStatsPage {
   protected readonly missionRunning = computed(
     () => this.startRequested() || this.robotData.missionInProgress(),
   );
-  private readonly returningHome = computed(() =>
+  protected readonly returningHome = computed(() =>
     this.robotData.all().some((robot) => robot.status === RobotStatus.Returning),
   );
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
-  protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
 
   protected readonly missionActionStatus = MissionActionStatus;
@@ -84,7 +83,7 @@ export class RobotStatsPage {
     return robot.status === RobotStatus.Identifying;
   }
 
-  protected canReturnHome(robot: RobotStat): boolean {
+  private canReturnHome(robot: RobotStat): boolean {
     return (
       robot.distanceToHome !== null &&
       robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
@@ -94,9 +93,8 @@ export class RobotStatsPage {
     );
   }
 
-  protected canReturnMissionHome(): boolean {
-    const missionRobotIds = new Set(this.targetRobotIds());
-    return this.robots().some((robot) => missionRobotIds.has(robot.id) && this.canReturnHome(robot));
+  protected canReturnFleetHome(): boolean {
+    return this.robots().some((robot) => this.canReturnHome(robot));
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -109,7 +107,6 @@ export class RobotStatsPage {
     }
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
-    this.returnHomeRequested.set(false);
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
@@ -144,17 +141,17 @@ export class RobotStatsPage {
   }
 
   protected returnToHome(): void {
-    if (this.returnHomeRequested() || !this.canReturnMissionHome()) {
+    if (this.returningHome() || !this.canReturnFleetHome()) {
       return;
     }
-    this.returnHomeRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Returning);
-    const robotIds = this.targetRobotIds();
+    const robotIds = this.robots()
+      .filter((robot) => this.canReturnHome(robot))
+      .map((robot) => robot.id);
     const previousStatuses = this.markReturning(robotIds);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, {}).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: () => {
-        this.returnHomeRequested.set(false);
         this.restoreStatuses(previousStatuses);
         this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
         this.actionStatus.set(MissionActionStatus.Error);
@@ -211,24 +208,6 @@ export class RobotStatsPage {
         next[id] = message;
       }
       return next;
-    });
-  }
-
-  protected returnRobotToHome(event: Event, robot: RobotStat): void {
-    event.stopPropagation();
-    if (!this.canReturnHome(robot)) {
-      return;
-    }
-    this.actionStatus.set(MissionActionStatus.Returning);
-    const previousStatus = robot.status;
-    this.robotData.setStatus(robot.id, RobotStatus.Returning);
-    this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Returning),
-      error: (error: HttpErrorResponse) => {
-        this.robotData.setStatus(robot.id, previousStatus);
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
     });
   }
 

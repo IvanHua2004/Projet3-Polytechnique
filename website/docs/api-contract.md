@@ -81,7 +81,7 @@ the frontend receives.
 |---|---|---|
 | POST | `/api/missions/start` | Start a new mission |
 | POST | `/api/missions/end` | End the active mission |
-| POST | `/api/missions/return-to-base` | Send every active robot back to start (R.F.6) |
+| POST | `/api/missions/return-to-base` | Send the whole fleet back to start and remove the safety zone (R.F.6). A robot that starts back on its own, under the battery threshold, takes the fleet with it (R.F.7) |
 | POST | `/api/missions/save` | Persist a completed mission's summary |
 | GET | `/api/missions` | List past missions, sortable by any saved attribute (R.F.12) |
 | GET | `/api/missions/:id` | Mission detail |
@@ -188,7 +188,8 @@ One rectangular zone for the whole fleet, in the map frame: the robots
 navigate only inside it, and a robot outside walks in at once. The backend
 keeps it in `data/geofence.json`, sends it to every robot in `ROBOT_IDS`
 (`/{robot_id}/set_geofence`), and sends it again to a robot that comes back
-online, or that was online but missed a change.
+online, or that was online but missed a change. A return to base removes it
+(R.F.6, R.F.7), and PUT answers 409 while a robot is returning.
 
 | Method | Path | Description |
 |---|---|---|
@@ -212,8 +213,7 @@ online, or that was online but missed a change.
 A robot refuses a zone that leaves no point 0.7 m from every side (more than
 1.4 m between opposite sides) or, on the physical robot, that crosses the lab's
 delimited floor (R.O.2). The zone need not contain the robots or their bases: a
-robot outside walks in, and a return home stops at the zone's point nearest the
-base. The backend retries a robot back online every 3 s, ten times, while it
+robot outside walks in. The backend retries a robot back online every 3 s, ten times, while it
 refuses the zone.
 
 Every `message` the site shows, the backend's and the robots', is in French;

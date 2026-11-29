@@ -92,15 +92,6 @@
           >
             Identifier
           </button>
-          <button
-            class="rth-button"
-            [disabled]="!canReturnHome(robot)"
-            (click)="returnRobotToHome($event, robot)"
-            (keydown.enter)="$event.stopPropagation()"
-            (keydown.space)="$event.stopPropagation()"
-          >
-            Retour à la base
-          </button>
         </div>
         @if (identifyError(robot.id); as message) {
           <p class="identify-error" role="alert">Identification impossible : {{ message }}</p>
@@ -128,14 +119,14 @@
       }
     </span>
     <div class="mission-action-buttons">
+      <button
+        class="rth-mission-btn"
+        [disabled]="returningHome() || !canReturnFleetHome()"
+        (click)="returnToHome()"
+      >
+        Retour à la base
+      </button>
       @if (missionRunning()) {
-        <button
-          class="rth-mission-btn"
-          [disabled]="returnHomeRequested() || !canReturnMissionHome()"
-          (click)="returnToHome()"
-        >
-          Retour à la base
-        </button>
         <button class="stop-mission-btn" (click)="stopMission()">
           Terminer la mission
         </button>

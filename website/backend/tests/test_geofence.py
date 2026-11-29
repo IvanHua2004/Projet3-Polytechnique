@@ -1,9 +1,9 @@
 import pytest
 
-import api_routes
 import extensions
+import fleet
 import socket_events
-from constants.geofence import RESEND_ATTEMPTS
+from constants.geofence import GEOFENCE_LOCKED_MESSAGE, RESEND_ATTEMPTS
 from constants.http_status import (
     BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
@@ -36,7 +36,7 @@ def robots(monkeypatch):
 @pytest.fixture
 def resends(monkeypatch):
     sent = []
-    monkeypatch.setattr(api_routes, "resend_geofence", sent.append)
+    monkeypatch.setattr(fleet, "resend_geofence", sent.append)
     return sent
 
 
@@ -221,6 +221,17 @@ def test_a_removed_zone_is_removed_from_every_robot(client, robots, resends):
     assert robots == [(robot_id, None, False) for robot_id in extensions.robot_client.robot_ids]
     assert client.get("/api/geofence").get_json() == {"zone": None}
     assert resends == []
+
+
+def test_no_zone_can_be_set_while_the_fleet_returns_home(client, robots, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "state", lambda robot_id: RobotState.RETURNING)
+
+    response = client.put("/api/geofence", json=ZONE)
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert response.get_json()["message"] == GEOFENCE_LOCKED_MESSAGE
+    assert robots == []
+    assert extensions.geofence.zone is None
 
 
 def test_a_robot_back_online_gets_the_zone_again_once_it_can_take_it(monkeypatch, no_sleep):

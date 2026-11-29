@@ -235,8 +235,13 @@ void StateManager::transition_to(uint8_t next_state, const std::string & reason)
       get_logger(), "State transition: %u -> %u",
       static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
   }
+  const bool returning_changed =
+    (state_ == RobotState::RETURNING) != (next_state == RobotState::RETURNING);
   state_ = next_state;
   publish_state();
+  if (returning_changed) {
+    publish_geofence();
+  }
 }
 
 void StateManager::stop_robot()

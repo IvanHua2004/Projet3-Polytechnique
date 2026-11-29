@@ -67,6 +67,7 @@ export class CartePage {
 
   protected readonly drawingZone = this.geofenceData.drawing;
 
+  protected readonly zoneSuspended = this.geofenceData.suspended;
   protected readonly zoneRect = computed(() => this.onMap(this.geofenceData.current()));
   protected readonly draftZoneRect = computed(() => this.onMap(this.geofenceData.draft()));
   // The whole map minus the zone (evenodd), to shade the outside.
@@ -234,6 +235,9 @@ export class CartePage {
   }
 
   protected toggleZone(): void {
+    if (this.zoneSuspended()) {
+      return;
+    }
     const drawing = !this.drawingZone();
     this.geofenceData.setDrawing(drawing);
     if (drawing) {

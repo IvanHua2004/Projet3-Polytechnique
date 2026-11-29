@@ -345,8 +345,7 @@
   padding-top: 0.4em;
 }
 
-.identify-button,
-.rth-button {
+.identify-button {
   flex: 1;
   height: 2.6em;
   align-self: center;
@@ -368,17 +367,7 @@
   background: rgba(34, 211, 238, 0.12);
 }
 
-.rth-button {
-  border: 2px solid var(--amber);
-  color: var(--amber);
-}
-
-.rth-button:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.12);
-}
-
-.identify-button:disabled,
-.rth-button:disabled {
+.identify-button:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;

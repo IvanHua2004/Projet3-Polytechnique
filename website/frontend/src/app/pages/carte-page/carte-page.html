@@ -38,6 +38,8 @@
             class="tool-btn"
             [class.active]="drawingZone()"
             [attr.aria-pressed]="drawingZone()"
+            [disabled]="zoneSuspended()"
+            [attr.title]="zoneSuspended() ? 'Indisponible pendant le retour à la base' : null"
             (click)="toggleZone()"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -60,6 +62,8 @@
           </p>
         } @else if (drawingZone()) {
           <p class="map-hint">Glissez sur la carte d'un coin à l'autre de la zone de sécurité.</p>
+        } @else if (zoneSuspended()) {
+          <p class="map-hint">Zone de sécurité indisponible pendant le retour à la base.</p>
         }
 
         @if (map(); as map) {
@@ -261,7 +265,6 @@
                 <span>{{ entry[1] }}</span>
               </div>
             }
-        
           </div>
         </section>
         <section class="legend-section" aria-label="Carte">
@@ -303,7 +306,6 @@
               <span class="legend-swatch grid"></span>
               <span>Case de {{ gridSpacingM }} m</span>
             </div>
-        
           </div>
         </section>
       </div>
