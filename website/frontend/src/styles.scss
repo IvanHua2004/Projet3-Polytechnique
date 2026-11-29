@@ -13,6 +13,7 @@
   /* Robot statuses each need their own hue: the map legend lists them all. */
   --yellow: #facc15;
   --violet: #a78bfa;
+  --purple: rgb(136, 0, 255);
   --pink: #f472b6;
   --orange: #f97316;
   --teal: #14b8a6;
@@ -67,16 +68,16 @@ body {
 
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
-.status-not-ready { color: var(--yellow); }
-.status-online { color: var(--green); }
-.status-starting { color: var(--violet); }
-.status-mission { color: var(--blue); }
-.status-moving { color: var(--teal); }
-.status-returning { color: var(--purple); }
-.status-maintenance { color: var(--amber); }
-.status-offline { color: var(--red); }
-.status-identifying { color: var(--pink); }
-.status-error { color: var(--orange); }
+.status-not-ready { --status-color: var(--yellow); color: var(--status-color); }
+.status-online { --status-color: var(--green); color: var(--status-color); }
+.status-starting { --status-color: var(--violet); color: var(--status-color); }
+.status-mission { --status-color: var(--blue); color: var(--status-color); }
+.status-returning { --status-color: var(--purple); color: var(--status-color); }
+.status-moving { --status-color: var(--teal); color: var(--status-color); }
+.status-maintenance { --status-color: var(--amber); color: var(--status-color); }
+.status-offline { --status-color: var(--red); color: var(--status-color); }
+.status-identifying { --status-color: var(--pink); color: var(--status-color); }
+.status-error { --status-color: var(--orange); color: var(--status-color); }
 
 .status-inProgress { color: var(--cyan); }
 .status-finished { color: var(--green); }
@@ -87,8 +88,8 @@ body {
 .status-online-bg { background: var(--green); }
 .status-starting-bg { background: var(--violet); }
 .status-mission-bg { background: var(--blue); }
-.status-moving-bg { background: var(--teal); }
 .status-returning-bg { background: var(--purple); }
+.status-moving-bg { background: var(--teal); }
 .status-maintenance-bg { background: var(--amber); }
 .status-offline-bg { background: var(--red); }
 .status-identifying-bg { background: var(--pink); }

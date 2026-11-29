@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "go2_state_manager/state_manager.hpp"
 
@@ -78,6 +79,29 @@ void StateManager::return_home_on_low_battery()
 bool StateManager::away_from_home()
 {
   return !rth_arrived();
+}
+
+void StateManager::set_battery_threshold_callback(
+  const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
+  std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (!std::isfinite(request->threshold) || request->threshold < 0.0f ||
+    request->threshold > 100.0f)
+  {
+    response->success = false;
+    response->message = "Threshold must be between 0 and 100";
+    return;
+  }
+  low_battery_threshold_ = static_cast<double>(request->threshold);
+  RCLCPP_INFO(
+    get_logger(), "Low battery threshold updated to %.1f%%", low_battery_threshold_);
+  response->success = true;
+  response->message = "Battery threshold updated";
 }
 
 }  // namespace go2_state_manager

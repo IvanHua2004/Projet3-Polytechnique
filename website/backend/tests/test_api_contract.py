@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
+    assert client.post("/api/missions/save").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -442,6 +442,45 @@ def test_return_to_base_accepted(client, monkeypatch):
 
 def test_return_to_base_without_a_robot_answers_503(client):
     response = client.post("/api/missions/return-to-base", json=ROBOTS)
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
+
+
+def test_get_battery_threshold_returns_default(client, monkeypatch):
+    import api_routes
+    monkeypatch.setattr(api_routes, "_battery_threshold", 30.0)
+    response = client.get("/api/config/battery-threshold")
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json()["threshold"] == 30.0
+
+
+def test_put_battery_threshold_updates_and_forwards_to_robots(client, monkeypatch):
+    import api_routes
+    monkeypatch.setattr(api_routes, "_battery_threshold", 30.0)
+    updated = {}
+
+    def set_threshold(robot_id, threshold):
+        updated[robot_id] = threshold
+        return True, "Battery threshold updated"
+
+    monkeypatch.setattr(extensions.robot_client, "set_battery_threshold", set_threshold)
+    response = client.put("/api/config/battery-threshold", json={"threshold": 45, "robots": ["go2_1"]})
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json()["threshold"] == 45.0
+    assert updated == {"go2_1": 45.0}
+    assert client.get("/api/config/battery-threshold").get_json()["threshold"] == 45.0
+
+
+def test_put_battery_threshold_rejects_invalid_values(client):
+    for payload in ({}, {"threshold": -5}, {"threshold": 101}, {"threshold": "high"}, {"threshold": True}):
+        response = client.put("/api/config/battery-threshold", json=payload)
+        assert response.status_code == BAD_REQUEST_CODE, payload
+
+
+def test_put_battery_threshold_without_a_robot_answers_503(client):
+    response = client.put("/api/config/battery-threshold", json={"threshold": 25})
 
     assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
 

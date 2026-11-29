@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 latest_map = None
 
 
-def emit_state_update(robot_id, state):
+def emit_state_update(robot_id: str, state: RobotState) -> None:
     logger.debug("State update from %s: %s", robot_id, state)
     reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
     details = {"reason": reason} if reason else {}

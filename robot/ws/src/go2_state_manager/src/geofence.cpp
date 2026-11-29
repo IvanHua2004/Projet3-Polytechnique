@@ -112,7 +112,7 @@ void StateManager::publish_geofence()
   geometry_msgs::msg::PolygonStamped message;
   message.header.stamp = get_clock()->now();
   message.header.frame_id = MAP_FRAME;
-  if (geofence_ && state_ != RobotState::RETURNING) {
+  if (geofence_) {
     for (const go2_nav::ZonePoint & vertex : geofence_->vertices()) {
       geometry_msgs::msg::Point32 point;
       point.x = static_cast<float>(vertex.x);

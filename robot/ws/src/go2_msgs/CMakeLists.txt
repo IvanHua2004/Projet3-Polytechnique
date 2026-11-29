@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/StartMission.srv"
   "srv/StopMission.srv"
   "srv/ReturnHome.srv"
+  "srv/SetBatteryThreshold.srv"
   "srv/StartExploration.srv"
   "srv/StopExploration.srv"
   "srv/SpawnObstacle.srv"

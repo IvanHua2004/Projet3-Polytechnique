@@ -135,7 +135,7 @@ TEST_F(GeofenceTest, TakesAZoneAwayFromItsBase)
   EXPECT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0), true)->success);
 }
 
-TEST_F(GeofenceTest, ReturnsToItsBaseOutsideTheZone)
+TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
 {
   std::vector<geometry_msgs::msg::PolygonStamped> zones;
   auto subscription = exploration_node->create_subscription<geometry_msgs::msg::PolygonStamped>(
@@ -144,6 +144,7 @@ TEST_F(GeofenceTest, ReturnsToItsBaseOutsideTheZone)
   ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, RobotState::RETURNING);
+  EXPECT_FALSE(manager->geofence_.has_value());
   EXPECT_FALSE(manager->reentry_pending_);
   EXPECT_TRUE(manager->rth_arrived());
   spin_nodes();
@@ -154,24 +155,19 @@ TEST_F(GeofenceTest, ReturnsToItsBaseOutsideTheZone)
   EXPECT_FALSE(refused->success);
   EXPECT_EQ(
     refused->message, "La zone de sécurité est indisponible pendant le retour à la base");
-  EXPECT_NEAR(manager->geofence_->vertices().front().x, 2.0, EPSILON);
+  EXPECT_FALSE(manager->geofence_.has_value());
+  EXPECT_TRUE(set({})->success);
 
   manager->complete_return_home();
   EXPECT_EQ(manager->state_, RobotState::IDLE);
-  spin_nodes();
-  EXPECT_EQ(zones.back().polygon.points.size(), 4U);
-  manager->enter_geofence_if_outside();
-  EXPECT_EQ(manager->state_, RobotState::IDLE);
+  EXPECT_FALSE(manager->geofence_.has_value());
 }
 
-TEST_F(GeofenceTest, LosesTheZoneWhileReturningHome)
+TEST_F(GeofenceTest, ClearsGeofenceEvenWhenBaseIsInsideTheZone)
 {
-  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
+  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
-
-  EXPECT_TRUE(set({})->success);
   EXPECT_FALSE(manager->geofence_.has_value());
-  EXPECT_EQ(manager->state_, RobotState::RETURNING);
 }
 
 TEST_F(GeofenceTest, ValidateOnlyAppliesNothing)

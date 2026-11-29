@@ -23,6 +23,7 @@
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/set_geofence.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
@@ -76,6 +77,9 @@ STATE_MANAGER_INTERNALS:
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
   bool away_from_home();
+  void set_battery_threshold_callback(
+    const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
+    std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response);
 
   bool start_mission(const std::string & algorithm_id);
   bool stop_mission();
@@ -253,6 +257,9 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr set_battery_threshold_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr
+    direct_set_battery_threshold_service_;
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;

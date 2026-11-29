@@ -19,6 +19,7 @@ from constants.http_status import (
 )
 from constants.mission import (
     DEFAULT_ALGORITHM_ID,
+    DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_MISSION_SORT,
     DESCENDING_ORDER,
     MISSION_SORT_ATTRIBUTES,
@@ -387,10 +388,36 @@ def _obstacle_from(body):
 
 # --- Config ---
 
+_battery_threshold = DEFAULT_BATTERY_THRESHOLD
+
 
 @api.route("/api/config/battery-threshold", methods=["GET", "PUT"])
 def battery_threshold():
-    return _not_implemented()
+    global _battery_threshold
+    if request.method == "GET":
+        return jsonify(threshold=_battery_threshold)
+
+    body = request.get_json(silent=True) or {}
+    raw_value = body.get("threshold")
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+        return (
+            jsonify(
+                status=MissionStatus.ERROR,
+                message="threshold must be a number between 0 and 100",
+            ),
+            BAD_REQUEST_CODE,
+        )
+
+    threshold = float(raw_value)
+    if not (0.0 <= threshold <= 100.0):
+        return jsonify(status=MissionStatus.ERROR, message="threshold must be between 0 and 100"), BAD_REQUEST_CODE
+
+    _battery_threshold = threshold
+    robot_ids, results, status_code = _send_to_robots(
+        lambda robot_id: robot_client.set_battery_threshold(robot_id, threshold))
+    logger.info("Battery threshold set to %.1f%%: %s", threshold, results)
+    status = MissionStatus.ERROR if status_code != OK_CODE else "ok"
+    return jsonify(status=status, threshold=_battery_threshold, robots=robot_ids, results=results), status_code
 
 
 def _send_to_robots(command: Callable[[str], tuple[bool, str]],

@@ -123,6 +123,12 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::return_home_callback, this, _1, _2));
   return_home_service_ = create_service<go2_msgs::srv::ReturnHome>(
     services::RETURN_HOME, std::bind(&StateManager::return_home_callback, this, _1, _2));
+  direct_set_battery_threshold_service_ = create_service<go2_msgs::srv::SetBatteryThreshold>(
+    robot_prefix + services::DIRECT_SET_BATTERY_THRESHOLD,
+    std::bind(&StateManager::set_battery_threshold_callback, this, _1, _2));
+  set_battery_threshold_service_ = create_service<go2_msgs::srv::SetBatteryThreshold>(
+    services::SET_BATTERY_THRESHOLD,
+    std::bind(&StateManager::set_battery_threshold_callback, this, _1, _2));
   follow_trajectory_service_ = create_service<go2_msgs::srv::FollowTrajectory>(
     robot_prefix + services::FOLLOW_TRAJECTORY,
     std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
@@ -235,13 +241,8 @@ void StateManager::transition_to(uint8_t next_state, const std::string & reason)
       get_logger(), "State transition: %u -> %u",
       static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
   }
-  const bool returning_changed =
-    (state_ == RobotState::RETURNING) != (next_state == RobotState::RETURNING);
   state_ = next_state;
   publish_state();
-  if (returning_changed) {
-    publish_geofence();
-  }
 }
 
 void StateManager::stop_robot()

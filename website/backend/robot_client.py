@@ -50,6 +50,7 @@ class _RobotInterface(NamedTuple):
     stop: roslibpy.Service
     identify: roslibpy.Service
     return_home: roslibpy.Service
+    set_battery_threshold: roslibpy.Service
     follow_trajectory: roslibpy.Service
     set_geofence: roslibpy.Service
     state: roslibpy.Topic
@@ -261,6 +262,13 @@ class RobotClient:
         return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
                           SERVICE_TIMEOUT_SEC)
 
+    def set_battery_threshold(self, robot_id, threshold):
+        return self._call(
+            self._robot(robot_id).set_battery_threshold,
+            {"robot_id": robot_id, "threshold": float(threshold)},
+            SERVICE_TIMEOUT_SEC,
+        )
+
     def follow_trajectory(self, robot_id: str, waypoints: list[dict],
                           mode: TrajectoryMode = TrajectoryMode.WAYPOINTS) -> tuple[bool, str]:
         robot = self._robot(robot_id)
@@ -322,6 +330,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/identify", "go2_msgs/srv/SelfIdentify"),
             return_home=roslibpy.Service(
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
+            set_battery_threshold=roslibpy.Service(
+                self._ros, f"/{robot_id}/set_battery_threshold", "go2_msgs/srv/SetBatteryThreshold"),
             follow_trajectory=roslibpy.Service(
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
             set_geofence=roslibpy.Service(

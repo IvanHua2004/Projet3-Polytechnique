@@ -14,7 +14,11 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Error]: 'Erreur',
 };
 
-export const SELECTABLE_STATUSES: RobotStatus[] = [RobotStatus.Online, RobotStatus.Mission, RobotStatus.Identifying];
+export const SELECTABLE_STATUSES: RobotStatus[] = [
+  RobotStatus.Online,
+  RobotStatus.Mission,
+  RobotStatus.Identifying,
+];
 
 export const LEGEND_STATUSES: RobotStatus[] = [
   RobotStatus.NotReady,
@@ -44,3 +48,14 @@ export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
 export const POSITION_FORMAT = '1.2-2';
 export const DEGREES_PER_HALF_TURN = 180;
 export const DEGREES_PER_RADIAN = DEGREES_PER_HALF_TURN / Math.PI;
+
+export const BASE_THRESHOLD = 30;
+export const LOW_BATTERY_THRESHOLD_PRESET = 20;
+export const HIGH_BATTERY_THRESHOLD_PRESET = 50;
+export const LOW_BATTERY_THRESHOLD_WARNING = 15;
+export const BATTERY_THRESHOLD_PRESETS: readonly number[] = [
+  LOW_BATTERY_THRESHOLD_PRESET,
+  BASE_THRESHOLD,
+  HIGH_BATTERY_THRESHOLD_PRESET,
+];
+export const MAX_BATTERY = 100;

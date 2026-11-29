@@ -5,7 +5,15 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { PageShell } from '@app/components/page-shell/page-shell';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE, DISTANCE_FORMAT } from '@app/constants/const/mission.const';
-import { DEGREES_PER_RADIAN, POSITION_FORMAT, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import {
+  BASE_THRESHOLD,
+  BATTERY_THRESHOLD_PRESETS,
+  DEGREES_PER_RADIAN,
+  LOW_BATTERY_THRESHOLD_WARNING,
+  MAX_BATTERY,
+  POSITION_FORMAT,
+  ROBOT_STATUS_LABEL,
+} from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -36,6 +44,29 @@ export class RobotStatsPage {
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
   private readonly identifyErrors = signal<Record<string, string>>({});
+  protected readonly baseThreshold = BASE_THRESHOLD;
+  protected readonly thresholdPresets = BATTERY_THRESHOLD_PRESETS;
+  protected readonly batteryThreshold = signal(BASE_THRESHOLD);
+  protected readonly thresholdInput = signal(BASE_THRESHOLD);
+  protected readonly thresholdSaving = signal(false);
+  protected readonly thresholdStatus = signal<'idle' | 'saved' | 'error'>('idle');
+  protected readonly thresholdError = signal('');
+  protected readonly thresholdDirty = computed(
+    () => this.thresholdInput() !== this.batteryThreshold(),
+  );
+  protected readonly thresholdWarning = computed(() => {
+    const value = this.thresholdInput();
+    if (value < LOW_BATTERY_THRESHOLD_WARNING) {
+      return 'Seuil très bas : le robot risque de manquer de batterie avant d’atteindre la base.';
+    }
+    if (
+      this.thresholdDirty() &&
+      this.robots().some((robot) => robot.status !== RobotStatus.Offline && robot.battery <= value)
+    ) {
+      return 'Attention : au moins un robot actif est déjà sous ce seuil et rentrera immédiatement.';
+    }
+    return '';
+  });
 
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
@@ -48,6 +79,7 @@ export class RobotStatsPage {
   protected readonly selectedNames = this.robotData.selectedNames;
 
   constructor() {
+    this.loadBatteryThreshold();
     effect(() => {
       const running = this.missionRunning();
       const returning = this.returningHome();
@@ -110,34 +142,38 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.startRequested.set(false);
-        this.actionStatus.set(MissionActionStatus.Moving);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.startRequested.set(false);
-        // A stop during start makes the start fail on purpose.
-        if (this.actionStatus() === MissionActionStatus.Starting) {
-          this.actionError.set(this.refusalReason(error));
-          this.actionStatus.set(MissionActionStatus.Error);
-        }
-      },
-    });
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds })
+      .subscribe({
+        next: () => {
+          this.startRequested.set(false);
+          this.actionStatus.set(MissionActionStatus.Moving);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.startRequested.set(false);
+          // A stop during start makes the start fail on purpose.
+          if (this.actionStatus() === MissionActionStatus.Starting) {
+            this.actionError.set(this.refusalReason(error));
+            this.actionStatus.set(MissionActionStatus.Error);
+          }
+        },
+      });
   }
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.targetRobotIds();
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.actionStatus.set(MissionActionStatus.Stopped);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds })
+      .subscribe({
+        next: () => {
+          this.actionStatus.set(MissionActionStatus.Stopped);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        },
+      });
   }
 
   protected returnToHome(): void {
@@ -227,5 +263,74 @@ export class RobotStatsPage {
     for (const [robotId, status] of previousStatuses) {
       this.robotData.setStatus(robotId, status);
     }
+  }
+
+  protected onThresholdInput(rawValue: string | number): void {
+    const parsed = Number(rawValue);
+    if (Number.isNaN(parsed)) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(MAX_BATTERY, Math.round(parsed)));
+    this.thresholdInput.set(clamped);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected setThresholdPreset(value: number): void {
+    this.thresholdInput.set(value);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected cancelThresholdEdit(): void {
+    this.thresholdInput.set(this.batteryThreshold());
+    this.thresholdStatus.set('idle');
+    this.thresholdError.set('');
+  }
+
+  protected resetDefaultThreshold(): void {
+    this.thresholdInput.set(BASE_THRESHOLD);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected saveBatteryThreshold(): void {
+    if (this.thresholdSaving()) {
+      return;
+    }
+    const threshold = Math.max(0, Math.min(MAX_BATTERY, Math.round(this.thresholdInput())));
+    this.thresholdInput.set(threshold);
+    this.thresholdSaving.set(true);
+    this.thresholdStatus.set('idle');
+    this.thresholdError.set('');
+
+    this.http
+      .put<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`, {
+        threshold,
+      })
+      .subscribe({
+        next: (response) => {
+          this.batteryThreshold.set(response.threshold ?? threshold);
+          this.thresholdInput.set(response.threshold ?? threshold);
+          this.thresholdSaving.set(false);
+          this.thresholdStatus.set('saved');
+        },
+        error: (error: HttpErrorResponse) => {
+          this.thresholdSaving.set(false);
+          this.thresholdError.set(this.refusalReason(error));
+          this.thresholdStatus.set('error');
+        },
+      });
+  }
+
+  private loadBatteryThreshold(): void {
+    this.http
+      .get<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`)
+      .subscribe({
+        next: (response) => {
+          if (typeof response?.threshold === 'number') {
+            const value = Math.round(response.threshold);
+            this.batteryThreshold.set(value);
+            this.thresholdInput.set(value);
+          }
+        },
+      });
   }
 }

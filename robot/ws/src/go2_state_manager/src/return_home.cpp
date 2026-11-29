@@ -97,6 +97,9 @@ bool StateManager::return_home()
     return false;
   }
 
+  if (geofence_) {
+    apply_geofence(std::nullopt);
+  }
   reset_return_home();
   rth_abort_count_ = 0;
   rth_abort_distance_ = std::numeric_limits<double>::infinity();
