@@ -310,7 +310,7 @@
   cursor: default;
 }
 
-.robot-card.disabled:not(.status-mission):not(.status-starting) {
+.robot-card.disabled:not(.status-mission):not(.status-moving):not(.status-starting) {
   opacity: 0.6;
 }
 
@@ -372,7 +372,7 @@
 .status-starting .battery-value,
 .status-mission .battery-value,
 .status-returning .battery-value,
-.status-trajectory .battery-value,
+.status-moving .battery-value,
 .status-maintenance .battery-value {
   color: var(--status-color);
 }
@@ -549,8 +549,7 @@
   padding-top: 0.4em;
 }
 
-.identify-button,
-.rth-button {
+.identify-button {
   flex: 1;
   height: 2.6em;
   align-self: center;
@@ -574,17 +573,7 @@
   background: rgba(34, 211, 238, 0.12);
 }
 
-.rth-button {
-  border: 2px solid var(--amber);
-  color: var(--amber);
-}
-
-.rth-button:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.12);
-}
-
-.identify-button:disabled,
-.rth-button:disabled {
+.identify-button:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;

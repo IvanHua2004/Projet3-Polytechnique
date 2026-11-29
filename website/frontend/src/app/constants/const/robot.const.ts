@@ -6,6 +6,7 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Online]: 'En ligne',
   [RobotStatus.Starting]: 'Démarrage de la mission',
   [RobotStatus.Mission]: 'En mission',
+  [RobotStatus.Moving]: 'En déplacement',
   [RobotStatus.Returning]: 'Retour à la base',
   [RobotStatus.Maintenance]: 'Maintenance',
   [RobotStatus.Offline]: 'Hors ligne',
@@ -19,12 +20,18 @@ export const SELECTABLE_STATUSES: RobotStatus[] = [
   RobotStatus.Identifying,
 ];
 
-// While any robot is in one of these, no robot can be selected.
-export const MISSION_STATUSES: RobotStatus[] = [
-  RobotStatus.Starting,
+export const LEGEND_STATUSES: RobotStatus[] = [
+  RobotStatus.NotReady,
+  RobotStatus.Online,
   RobotStatus.Mission,
+  RobotStatus.Moving,
   RobotStatus.Returning,
+  RobotStatus.Maintenance,
+  RobotStatus.Offline,
 ];
+
+// While any robot is in one of these, no robot can be selected.
+export const MISSION_STATUSES: RobotStatus[] = [RobotStatus.Starting, RobotStatus.Mission];
 
 export const STATUS_FOR_STATE = new Map<ContractState, RobotStatus>([
   [ContractState.NotReady, RobotStatus.NotReady],

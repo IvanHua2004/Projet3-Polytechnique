@@ -77,11 +77,16 @@ describe('RobotDataService', () => {
     expect(service.getById('go2_1')?.status).toBe(RobotStatus.Identifying);
   });
 
-  it('should report a RETURNING robot as returning and keep the mission active', () => {
-    answerRobots([{ id: 'go2_1', state: ContractState.Returning, battery: null }]);
+  it('should report a RETURNING robot as returning without blocking a new mission', () => {
+    answerRobots([
+      { id: 'go2_1', state: ContractState.Returning, battery: null },
+      { id: 'go2_2', state: ContractState.Idle, battery: null },
+    ]);
 
     expect(service.getById('go2_1')?.status).toBe(RobotStatus.Returning);
-    expect(service.missionInProgress()).toBe(true);
+    expect(service.missionInProgress()).toBe(false);
+    expect(service.isSelectable(service.all()[0])).toBe(false);
+    expect(service.isSelectable(service.all()[1])).toBe(true);
   });
 
   it('should expose the robot distance to home', () => {
@@ -107,6 +112,31 @@ describe('RobotDataService', () => {
 
     service.setStatus('go2_1', RobotStatus.Online);
     expect(service.isSelectable(idleRobot)).toBe(true);
+  });
+
+  it('should drop from the selection a robot that starts following a trajectory', () => {
+    answerRobots([
+      { id: 'go2_1', state: ContractState.Idle, battery: null },
+      { id: 'go2_2', state: ContractState.Idle, battery: null },
+    ]);
+    service.toggleSelect(service.all()[0]);
+    service.toggleSelect(service.all()[1]);
+
+    service.setTraveling('go2_1', true);
+    service.setStatus('go2_1', RobotStatus.Mission);
+
+    expect(service.selectedIdList()).toEqual(['go2_2']);
+    expect(service.isSelectable(service.all()[0])).toBe(false);
+    expect(service.missionInProgress()).toBe(false);
+  });
+
+  it('should drop from the selection a robot that goes offline', () => {
+    answerRobots([{ id: 'go2_1', state: ContractState.Idle, battery: null }]);
+    service.toggleSelect(service.all()[0]);
+
+    service.setStatus('go2_1', RobotStatus.Offline);
+
+    expect(service.selectedCount()).toBe(0);
   });
 
   it('should place each robot at the position it reports and forget a robot that stops reporting one', () => {

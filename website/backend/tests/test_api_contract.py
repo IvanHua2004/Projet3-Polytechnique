@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/robots/go2_1/paths").status_code == NOT_IMPLEMENTED_CODE
+    assert client.post("/api/missions/save").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -468,22 +468,13 @@ def test_return_to_base_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json()["status"] == "returning"
-    assert returned == ["go2_1"]
+    assert sorted(returned) == sorted(extensions.robot_client.robot_ids)
 
 
 def test_return_to_base_without_a_robot_answers_503(client):
     response = client.post("/api/missions/return-to-base", json=ROBOTS)
 
     assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
-
-
-def test_robot_return_home_accepted(client, monkeypatch):
-    monkeypatch.setattr(extensions.robot_client, "return_home",
-                        lambda robot_id: (True, "Return-home started"))
-    response = client.post("/api/robots/go2_1/return_home")
-
-    assert response.status_code == 200, response.status_code
-    assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
 
 
 def test_get_battery_threshold_returns_default(client, monkeypatch):

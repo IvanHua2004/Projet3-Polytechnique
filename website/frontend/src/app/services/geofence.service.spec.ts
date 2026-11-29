@@ -1,8 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { GeofenceService } from './geofence.service';
 import { Geofence } from '@app/constants/interfaces/geofence.interface';
+import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
 const URL = `${environment.apiUrl}/geofence`;
@@ -18,6 +22,22 @@ const REFUSAL = "go2_2: The zone must contain this robot's base, at (2.50, 0.00)
 describe('GeofenceService', () => {
   let service: GeofenceService;
   let http: HttpTestingController;
+  const robots = signal<RobotStat[]>([]);
+
+  function robotWith(status: RobotStatus): RobotStat {
+    return {
+      id: 'go2_1',
+      name: 'go2_1',
+      status,
+      battery: 80,
+      distanceToHome: null,
+      zone: '',
+      mission: null,
+      timeRemainingMin: null,
+      position: null,
+      obstacles: [],
+    };
+  }
 
   function draw(zone: Geofence): void {
     service.startDraft(zone.max);
@@ -27,13 +47,34 @@ describe('GeofenceService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: RobotDataService, useValue: { all: robots } },
+      ],
     });
+    robots.set([]);
     service = TestBed.inject(GeofenceService);
     http = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => http.verify());
+
+  it('should stop drawing and lock the zone while the fleet returns home', () => {
+    service.set(ZONE);
+    service.setDrawing(true);
+    draw(ZONE);
+
+    robots.set([robotWith(RobotStatus.Returning)]);
+    TestBed.tick();
+
+    expect(service.suspended()).toBe(true);
+    expect(service.drawing()).toBe(false);
+    expect(service.canApply()).toBe(false);
+
+    robots.set([robotWith(RobotStatus.Online)]);
+    expect(service.suspended()).toBe(false);
+  });
 
   it('should draw the rectangle between the corner the drag started at and where it ends', () => {
     service.startDraft(ZONE.max);

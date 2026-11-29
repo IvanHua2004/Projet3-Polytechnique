@@ -1,9 +1,9 @@
 import pytest
 
-import api_routes
 import extensions
+import fleet
 import socket_events
-from constants.geofence import RESEND_ATTEMPTS
+from constants.geofence import GEOFENCE_LOCKED_MESSAGE, RESEND_ATTEMPTS
 from constants.http_status import (
     BAD_REQUEST_CODE,
     MISSION_REFUSED_CODE,
@@ -36,7 +36,7 @@ def robots(monkeypatch):
 @pytest.fixture
 def resends(monkeypatch):
     sent = []
-    monkeypatch.setattr(api_routes, "resend_geofence", sent.append)
+    monkeypatch.setattr(fleet, "resend_geofence", sent.append)
     return sent
 
 
@@ -223,6 +223,17 @@ def test_a_removed_zone_is_removed_from_every_robot(client, robots, resends):
     assert resends == []
 
 
+def test_no_zone_can_be_set_while_the_fleet_returns_home(client, robots, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "state", lambda robot_id: RobotState.RETURNING)
+
+    response = client.put("/api/geofence", json=ZONE)
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert response.get_json()["message"] == GEOFENCE_LOCKED_MESSAGE
+    assert robots == []
+    assert extensions.geofence.zone is None
+
+
 def test_a_robot_back_online_gets_the_zone_again_once_it_can_take_it(monkeypatch, no_sleep):
     answers = iter([(False, "This robot's base is not known yet"), (True, "Safety zone set")])
     calls = []
@@ -311,13 +322,13 @@ def test_a_robot_is_reported_online_each_time_it_is_heard_again(monkeypatch):
     assert online_ids == ["go2_1", "go2_1"]
 
 
-def test_rth_endpoint_clears_geofence_and_notifies_clients(client, robots, monkeypatch):
+def test_return_to_base_clears_geofence_and_notifies_clients(client, robots, monkeypatch):
     emitted = []
     monkeypatch.setattr(extensions.robot_client, "return_home", lambda robot_id: (True, "ok"))
     monkeypatch.setattr(socket_events.socketio, "emit", lambda event, data=None: emitted.append((event, data)))
     extensions.geofence.store(ZONE)
 
-    response = client.post("/api/robots/go2_1/return_home")
+    response = client.post("/api/missions/return-to-base")
 
     assert response.status_code == OK_CODE
     assert extensions.geofence.zone is None
@@ -325,15 +336,15 @@ def test_rth_endpoint_clears_geofence_and_notifies_clients(client, robots, monke
     assert (SocketEvent.GEOFENCE_UPDATE, {"zone": None}) in emitted
 
 
-def test_autonomous_returning_state_clears_geofence(monkeypatch):
+def test_autonomous_returning_state_clears_geofence(robots, monkeypatch):
     emitted = []
-    resent = []
+    monkeypatch.setattr(extensions.robot_client, "return_home", lambda robot_id: (True, "ok"))
     monkeypatch.setattr(socket_events.socketio, "emit", lambda event, data=None: emitted.append((event, data)))
-    monkeypatch.setattr(socket_events, "resend_geofence", resent.append)
+    monkeypatch.setattr(fleet.socketio, "start_background_task", lambda task, *args: task(*args))
     extensions.geofence.store(ZONE)
 
-    socket_events.emit_state_update("go2_1", RobotState.RETURNING)
+    fleet.on_state("go2_1", RobotState.RETURNING)
 
     assert extensions.geofence.zone is None
+    assert robots == [("go2_1", None, False), ("go2_2", None, False)]
     assert (SocketEvent.GEOFENCE_UPDATE, {"zone": None}) in emitted
-    assert resent == ["go2_2"]

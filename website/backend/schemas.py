@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
@@ -20,6 +20,7 @@ class TrajectorySchema(BaseModel):
     model_config = ConfigDict(strict=True)
 
     waypoints: list[WaypointSchema] = Field(min_length=1, max_length=MAX_WAYPOINTS)
+    mode: Literal["WAYPOINTS", "DESTINATION"] = "WAYPOINTS"
 
 
 class CommandStepSchema(BaseModel):

@@ -7,12 +7,15 @@ import { PageShell } from '@app/components/page-shell/page-shell';
 import { GEOFENCE_WAYPOINT_MARGIN_M } from '@app/constants/const/geofence.const';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
 import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
-import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { LEGEND_STATUSES, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { Geofence } from '@app/constants/interfaces/geofence.interface';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
-import { TrajectoryStatus, Waypoint } from '@app/constants/interfaces/trajectory.interface';
-import { RobotStatus } from '@app/constants/types/robot-status.type';
+import {
+  TrajectoryMode,
+  TrajectoryStatus,
+  Waypoint,
+} from '@app/constants/interfaces/trajectory.interface';
 import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { ObstacleService } from '@app/services/obstacle.service';
@@ -50,18 +53,21 @@ export class CartePage {
   protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
   protected readonly isSelectable = this.robotData.isSelectable.bind(this.robotData);
   protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
-  private readonly reportable = new Set(STATUS_FOR_STATE.values());
-  protected readonly legendEntries = (
-    Object.entries(ROBOT_STATUS_LABEL) as [RobotStatus, string][]
-  ).filter(([status]) => this.reportable.has(status));
+  protected readonly legendEntries = LEGEND_STATUSES.map(
+    (status) => [status, ROBOT_STATUS_LABEL[status]] as const,
+  );
   protected readonly gridSpacingM = GRID_SPACING_M;
 
   protected readonly editing = signal(false);
   protected readonly placedObstacles = this.obstacleData.all;
   protected readonly planning = this.trajectoryData.planning;
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
+  protected readonly mode = this.trajectoryData.mode;
+  protected readonly trajectoryMode = TrajectoryMode;
+
   protected readonly drawingZone = this.geofenceData.drawing;
 
+  protected readonly zoneSuspended = this.geofenceData.suspended;
   protected readonly zoneRect = computed(() => this.onMap(this.geofenceData.current()));
   protected readonly draftZoneRect = computed(() => this.onMap(this.geofenceData.draft()));
   // The whole map minus the zone (evenodd), to shade the outside.
@@ -82,7 +88,7 @@ export class CartePage {
 
   protected readonly draftPaths = computed(() => {
     const map = this.map();
-    if (!map || !this.planning()) {
+    if (!map || !this.planning() || this.mode() !== TrajectoryMode.Waypoints) {
       return [];
     }
     return [...this.trajectoryData.drafts()].map(([robotId, waypoints]) => {
@@ -97,6 +103,38 @@ export class CartePage {
     });
   });
 
+  protected readonly candidatePaths = computed(() => {
+    const map = this.map();
+    const robotId = this.plannedRobotId();
+    const plan = this.trajectoryData.plan();
+    if (!map || !this.planning() || this.mode() !== TrajectoryMode.Destination) {
+      return [];
+    }
+    const start = this.robots().find((robot) => robot.id === robotId)?.position ?? null;
+    return plan.paths
+      .map((path, index) => {
+        const points = path.waypoints.map((point) => toMapPercent(map, point.x, point.y));
+        const chosen = path.id === plan.chosenId;
+        return {
+          id: path.id,
+          number: index + 1,
+          chosen,
+          dimmed: plan.chosenId !== null && !chosen,
+          line: this.polyline(start, map, points),
+          label: points[Math.floor(points.length / 2)],
+        };
+      })
+      .sort((first, second) => Number(first.chosen) - Number(second.chosen));
+  });
+
+  protected readonly destinationMarker = computed(() => {
+    const map = this.map();
+    const destination = this.trajectoryData.destination();
+    return map && destination && this.planning() && this.mode() === TrajectoryMode.Destination
+      ? toMapPercent(map, destination.x, destination.y)
+      : null;
+  });
+
   protected readonly activePaths = computed(() => {
     const map = this.map();
     if (!map) {
@@ -108,14 +146,28 @@ export class CartePage {
       const points = trajectory.waypoints.map((point) => toMapPercent(map, point.x, point.y));
       const position = robot?.position ?? null;
       const remaining = points.slice(trajectory.waypointIndex);
+      if (trajectory.mode === TrajectoryMode.Destination) {
+        return {
+          id: trajectory.id,
+          toDestination: true,
+          blocked,
+          current: trajectory.waypointIndex,
+          line: this.polyline(position, map, remaining),
+          currentLine: null,
+          points: [],
+          destination: points[points.length - 1] ?? null,
+        };
+      }
       return {
         id: trajectory.id,
+        toDestination: false,
         blocked,
         current: trajectory.waypointIndex,
         line: this.polyline(blocked ? position : null, map, blocked ? points : remaining),
         currentLine:
           blocked || !position ? null : this.polyline(position, map, remaining.slice(0, 1)),
         points,
+        destination: null,
       };
     });
   });
@@ -183,6 +235,9 @@ export class CartePage {
   }
 
   protected toggleZone(): void {
+    if (this.zoneSuspended()) {
+      return;
+    }
     const drawing = !this.drawingZone();
     this.geofenceData.setDrawing(drawing);
     if (drawing) {
@@ -242,6 +297,11 @@ export class CartePage {
     return this.planning() ? this.plannedRobotId() === robot.id : this.isSelected(robot.id);
   }
 
+  protected choosePath(pathId: string, event: Event): void {
+    event.stopPropagation();
+    this.trajectoryData.choosePath(pathId);
+  }
+
   protected allowDrop(event: DragEvent): void {
     if (this.editing() && event.dataTransfer?.types.includes(OBSTACLE_DRAG_TYPE)) {
       event.preventDefault();
@@ -258,7 +318,7 @@ export class CartePage {
 
   protected clickMap(event: MouseEvent, frame: HTMLElement): void {
     const target = event.target as HTMLElement;
-    if (target.closest('.robot-marker')) {
+    if (target.closest('.robot-marker, .candidate-hit, .candidate-label')) {
       return;
     }
     if (this.editing()) {
@@ -267,14 +327,19 @@ export class CartePage {
       }
     } else if (this.canPlaceWaypoints() && !target.closest('.waypoint')) {
       const point = this.worldPointAt(event, frame);
-      if (point) {
-        if (this.geofenceData.allows(point)) {
-          this.trajectoryData.addWaypoint(point);
-        } else {
-          this.trajectoryData.refuse(
-            `Point refusé : hors de la zone de sécurité, ou à moins de ${GEOFENCE_WAYPOINT_MARGIN_M} m de son bord`,
-          );
-        }
+      if (!point) {
+        return;
+      }
+      const destination = this.mode() === TrajectoryMode.Destination;
+      if (!this.geofenceData.allows(point)) {
+        const refused = destination ? 'Destination refusée' : 'Point refusé';
+        this.trajectoryData.refuse(
+          `${refused} : hors de la zone de sécurité, ou à moins de ${GEOFENCE_WAYPOINT_MARGIN_M} m de son bord`,
+        );
+      } else if (destination) {
+        this.trajectoryData.chooseDestination(point);
+      } else {
+        this.trajectoryData.addWaypoint(point);
       }
     }
   }

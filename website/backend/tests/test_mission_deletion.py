@@ -2,7 +2,7 @@ import pytest
 
 import extensions
 from constants.http_status import BAD_REQUEST_CODE, MISSION_REFUSED_CODE, NOT_FOUND_CODE, OK_CODE
-from constants.mission import MissionDeletion, MissionKind
+from constants.mission import MissionDeletion
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
 from main import app
@@ -61,15 +61,12 @@ def test_a_mission_deleted_twice_is_missing_the_second_time(missions):
     assert missions.delete(1) == MissionDeletion.MISSING
 
 
-def test_a_blocked_trajectory_does_not_land_on_an_older_mission_once_the_latest_is_deleted(missions):
-    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
-    missions.log("go2_1", RobotState.IDLE)
-    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
-    missions.log("go2_1", RobotState.IDLE)
-    latest = max(mission["id"] for mission in missions.missions())
-    assert missions.delete(latest) == MissionDeletion.DELETED
+def test_a_trajectory_recorded_before_cannot_be_deleted_as_a_mission(missions):
+    trajectory = missions._missions.insert({"started_at": "2026-11-24T10:00:00+00:00", "kind": "TRAJECTORY",
+                                            "robots": ["go2_1"], "events": []})
 
-    assert missions.log_blocked_trajectory("go2_1") is False
+    assert missions.delete(trajectory) == MissionDeletion.MISSING
+    assert missions.delete_finished([trajectory]) == 0
 
 
 def test_nothing_to_delete_deletes_nothing(client):
