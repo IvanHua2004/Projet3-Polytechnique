@@ -74,6 +74,8 @@ void StateManager::declare_parameters()
   // this on when Nav2 runs.
   wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
   robot_radius_ = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
+  nav2_service_grace_ =
+    declare_parameter<double>("nav2_service_grace", defaults::NAV2_SERVICE_GRACE_SEC);
   // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
   const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
   if (!area.empty()) {
@@ -184,17 +186,18 @@ void StateManager::check_nav2_active()
 {
   // Nav2's NavigateToPose server is up from its configure on, a few seconds before Nav2 takes
   // goals: one sent then is refused. The lifecycle manager's is_active says when, answering once
-  // its bringup is over. Only where none answers, after NAV2_SERVICE_GRACE, does the action
+  // its bringup is over. Only where none has come up after nav2_service_grace does the action
   // server alone do.
   if (!nav2_active_ && !nav2_active_client_->service_is_ready()) {
     if (nav_client_ && nav_client_->action_server_is_ready() &&
-      std::chrono::steady_clock::now() - nav2_wait_started_ > timing::NAV2_SERVICE_GRACE)
+      std::chrono::steady_clock::now() - nav2_wait_started_ >
+      std::chrono::duration<double>(nav2_service_grace_))
     {
       nav2_active_ = true;
       nav2_timer_->cancel();
       RCLCPP_WARN(
-        get_logger(), "No Nav2 lifecycle manager answers; its action server is up, the robot is "
-        "taken as ready");
+        get_logger(), "No Nav2 lifecycle manager came up within %.0f s; its action server is up, "
+        "the robot is taken as ready", nav2_service_grace_);
     }
     return;
   }

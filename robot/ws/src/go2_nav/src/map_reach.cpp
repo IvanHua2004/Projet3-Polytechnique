@@ -18,10 +18,11 @@ bool free_cell(int8_t value)
 }  // namespace
 
 std::optional<ZonePoint> step_toward(
-  const OwnMap & map, const ZonePoint & goal, const Geofence * allowed)
+  const OwnMap & map, const ZonePoint & goal, double clearance, const Geofence * allowed)
 {
   if (map.cells == nullptr || map.width <= 0 || map.height <= 0 || map.resolution <= 0.0 ||
-    map.size != static_cast<std::size_t>(map.width) * map.height)
+    map.size != static_cast<std::size_t>(map.width) * map.height || clearance < 0.0 ||
+    !std::isfinite(clearance))
   {
     return std::nullopt;
   }
@@ -39,7 +40,7 @@ std::optional<ZonePoint> step_toward(
     return goal;
   }
 
-  const int reach = static_cast<int>(std::ceil(STEP_CLEARANCE / map.resolution));
+  const int reach = static_cast<int>(std::ceil(clearance / map.resolution));
   const auto cell = [&](int column, int row) {
       return map.cells[static_cast<std::size_t>(row) * map.width + column];
     };

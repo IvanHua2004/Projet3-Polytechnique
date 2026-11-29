@@ -105,8 +105,7 @@ bool StateManager::return_home()
   if (battery_percent_ <= low_battery_threshold_) {
     low_battery_return_sent_ = true;
   }
-  rth_abort_count_ = 0;
-  rth_abort_distance_ = std::numeric_limits<double>::infinity();
+  rth_progress_ = Progress{};
   reentry_pending_ = false;
 
   transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
@@ -224,11 +223,10 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
   const double dist = distance_to_home();
   const bool aborted = result.code == rclcpp_action::ResultCode::ABORTED;
   // Any 1 m gained on the best so far, not on the last try, starts the count again.
-  if (aborted && dist < rth_abort_distance_ - RTH_PROGRESS_RESET_DISTANCE) {
-    rth_abort_distance_ = dist;
-    rth_abort_count_ = 0;
+  if (aborted) {
+    rth_progress_.record(dist);
   }
-  const bool retry = aborted && rth_abort_count_ < abort_limit_;
+  const bool retry = aborted && rth_progress_.misses < abort_limit_;
   if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
     RCLCPP_INFO(
       get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
@@ -236,12 +234,12 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     complete_return_home();
   } else if (retry) {
     // Nav2 also aborts on a passing hiccup, such as a late transform under load.
-    ++rth_abort_count_;
+    ++rth_progress_.misses;
     RCLCPP_WARN(
       get_logger(),
       "Return-home navigation aborted (dist=%.2f), sending it again in %d s (%d/%d).",
       dist, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
-      rth_abort_count_, abort_limit_);
+      rth_progress_.misses, abort_limit_);
     rth_retry_timer_ = create_wall_timer(
       timing::RTH_ABORT_RETRY_DELAY,
       [this]() {

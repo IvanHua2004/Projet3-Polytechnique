@@ -336,4 +336,13 @@ std::optional<ZonePoint> shared_entry_point(
   }
   return std::nullopt;
 }
+
+std::optional<ZonePoint> shared_entry_point(
+  const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
+  double robot_radius)
+{
+  return shared_entry_point(
+    zone, std::move(robots), me, robot_radius, entry_depth(robot_radius),
+    2.0 * robot_radius + ENTRY_CLEARANCE_MARGIN);
+}
 }  // namespace go2_nav

@@ -9,9 +9,17 @@
 
 namespace go2_nav
 {
-// How deep into the zone a robot outside it is sent (m): robot_radius 0.35, plus
-// the 0.25 xy_goal_tolerance it may stop short by, plus 0.1.
-inline constexpr double GEOFENCE_ENTRY_DEPTH = 0.7;
+// How far past its own radius a robot outside the zone is sent into it (m): the 0.25
+// xy_goal_tolerance it may stop short by, plus 0.1.
+inline constexpr double ENTRY_DEPTH_PAST_RADIUS = 0.35;
+// Between two robots' entry points, beyond their two bodies (m).
+inline constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
+
+// How deep into the zone a robot of this radius outside it is sent (m).
+inline constexpr double entry_depth(double robot_radius)
+{
+  return robot_radius + ENTRY_DEPTH_PAST_RADIUS;
+}
 
 struct ZonePoint
 {
@@ -78,4 +86,9 @@ struct NamedPoint
 std::optional<ZonePoint> shared_entry_point(
   const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
   double body_margin, double depth, double clearance);
+// The same for robots of robot_radius: each sent entry_depth(robot_radius) in, its entry
+// 2 robot_radius + ENTRY_CLEARANCE_MARGIN from the others.
+std::optional<ZonePoint> shared_entry_point(
+  const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
+  double robot_radius);
 }  // namespace go2_nav

@@ -15,6 +15,9 @@ namespace
 using go2_nav::OwnMap;
 using go2_nav::ZonePoint;
 
+// From any occupied cell (m), as for a robot of radius 0.35.
+constexpr double CLEARANCE = 0.35 + go2_nav::STEP_CLEARANCE_MARGIN;
+
 // A grid and the view step_toward reads it through.
 struct Grid
 {
@@ -52,7 +55,7 @@ std::optional<ZonePoint> brute_force(
   const Grid & grid, const ZonePoint & goal, const go2_nav::Geofence * allowed)
 {
   const OwnMap & map = grid.map;
-  const int reach = static_cast<int>(std::ceil(go2_nav::STEP_CLEARANCE / map.resolution));
+  const int reach = static_cast<int>(std::ceil(CLEARANCE / map.resolution));
   std::vector<std::pair<double, int>> candidates;
   for (int index = 0; index < static_cast<int>(grid.cells.size()); ++index) {
     if (grid.cells[index] >= 0 && grid.cells[index] < 50) {
@@ -87,7 +90,7 @@ std::optional<ZonePoint> brute_force(
 
 TEST(StepToward, AGoalOnTheMapIsKept)
 {
-  const auto step = go2_nav::step_toward(open_map().view(), {4.0, 2.0});
+  const auto step = go2_nav::step_toward(open_map().view(), {4.0, 2.0}, CLEARANCE);
   ASSERT_TRUE(step.has_value());
   EXPECT_DOUBLE_EQ(step->x, 4.0);
   EXPECT_DOUBLE_EQ(step->y, 2.0);
@@ -95,7 +98,7 @@ TEST(StepToward, AGoalOnTheMapIsKept)
 
 TEST(StepToward, AGoalOffTheMapBecomesTheClearCellNearestIt)
 {
-  const auto step = go2_nav::step_toward(open_map().view(), {30.0, 2.0});
+  const auto step = go2_nav::step_toward(open_map().view(), {30.0, 2.0}, CLEARANCE);
   ASSERT_TRUE(step.has_value());
   EXPECT_NEAR(step->x, 9.95, 1e-9);
   EXPECT_NEAR(step->y, 2.05, 0.1);
@@ -105,9 +108,9 @@ TEST(StepToward, KeepsClearOfWalls)
 {
   Grid grid = open_map();
   occupy_column(grid, 99);
-  const auto step = go2_nav::step_toward(grid.view(), {30.0, 2.0});
+  const auto step = go2_nav::step_toward(grid.view(), {30.0, 2.0}, CLEARANCE);
   ASSERT_TRUE(step.has_value());
-  EXPECT_LE(step->x, 9.9 - go2_nav::STEP_CLEARANCE + 1e-9);
+  EXPECT_LE(step->x, 9.9 - CLEARANCE + 1e-9);
 }
 
 TEST(StepToward, WorksInTheSharedFrame)
@@ -116,7 +119,7 @@ TEST(StepToward, WorksInTheSharedFrame)
   grid.map.frame_x = 5.0;
   grid.map.frame_y = -1.0;
   grid.map.frame_yaw = M_PI / 2.0;  // the map's x axis is the shared y axis
-  const auto step = go2_nav::step_toward(grid.view(), {3.0, 40.0});
+  const auto step = go2_nav::step_toward(grid.view(), {3.0, 40.0}, CLEARANCE);
   ASSERT_TRUE(step.has_value());
   EXPECT_NEAR(step->y, -1.0 + 9.95, 1e-9);
   EXPECT_NEAR(step->x, 3.0, 0.1);
@@ -126,7 +129,7 @@ TEST(StepToward, StaysInsideTheZoneAllowed)
 {
   const auto zone = go2_nav::Geofence::from({{0.0, 0.0}, {6.0, 0.0}, {6.0, 4.0}, {0.0, 4.0}});
   ASSERT_TRUE(zone.has_value());
-  const auto step = go2_nav::step_toward(open_map().view(), {30.0, 2.0}, &*zone);
+  const auto step = go2_nav::step_toward(open_map().view(), {30.0, 2.0}, CLEARANCE, &*zone);
   ASSERT_TRUE(step.has_value());
   EXPECT_LE(step->x, 6.0);
   EXPECT_GT(step->x, 5.8);
@@ -138,7 +141,7 @@ TEST(StepToward, NothingWhenTheMapHasNoClearCell)
   for (int column = 0; column < grid.map.width; column += 3) {
     occupy_column(grid, column);
   }
-  EXPECT_FALSE(go2_nav::step_toward(grid.view(), {30.0, 2.0}).has_value());
+  EXPECT_FALSE(go2_nav::step_toward(grid.view(), {30.0, 2.0}, CLEARANCE).has_value());
 }
 
 // The ring search finds what sorting every free cell would, on maps of walls and unknown cells.
@@ -159,7 +162,7 @@ TEST(StepToward, FindsWhatSortingEveryCellWould)
     const ZonePoint goal{around(random), around(random)};
     const go2_nav::Geofence * allowed = trial % 2 == 0 ? nullptr : &*zone;
     const auto expected = brute_force(grid, goal, allowed);
-    const auto found = go2_nav::step_toward(grid.view(), goal, allowed);
+    const auto found = go2_nav::step_toward(grid.view(), goal, CLEARANCE, allowed);
     const bool on_map = goal.x >= -1.0 + go2_nav::MAP_EDGE_MARGIN &&
       goal.y >= go2_nav::MAP_EDGE_MARGIN &&
       goal.x <= 9.0 - go2_nav::MAP_EDGE_MARGIN && goal.y <= 4.0 - go2_nav::MAP_EDGE_MARGIN;

@@ -51,6 +51,7 @@ add_library(frontier_explorer_node_lib
 
 target_link_libraries(frontier_explorer_node_lib
         frontier_explorer
+        go2_nav::go2_nav_robot_frames
 )
 
 ament_target_dependencies(frontier_explorer_node_lib

@@ -19,6 +19,7 @@ using go2_msgs::msg::TrajectoryStatus;
 using NavigateToPose = nav2_msgs::action::NavigateToPose;
 
 constexpr double EPSILON = 1e-6;
+constexpr double ENTRY_DEPTH = go2_nav::entry_depth(go2_state_manager::defaults::ROBOT_RADIUS);
 
 geometry_msgs::msg::Point point(double x, double y)
 {
@@ -267,7 +268,7 @@ TEST_F(GeofenceTest, AnIdleRobotOutsideWalksIn)
   EXPECT_FALSE(manager->reentry_pending_);
   EXPECT_EQ(manager->trajectory_message_, "Entrée dans la zone de sécurité");
   ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
   EXPECT_NEAR(manager->trajectory_[0].y, 0.0, EPSILON);
 
   manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
@@ -323,7 +324,7 @@ TEST_F(GeofenceTest, ANewZoneWhileEnteringSendsTheRobotAgain)
   manager->enter_geofence_if_outside();
   EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
   ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 4.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(manager->trajectory_[0].x, 4.0 - ENTRY_DEPTH, EPSILON);
 }
 
 TEST_F(GeofenceTest, AStartedMissionLeavesTheWayInToTheExplorer)
@@ -392,7 +393,7 @@ TEST_F(GeofenceTest, TwoRobotsWalkInToPointsApart)
   ASSERT_EQ(manager->state_, RobotState::NAVIGATING);
   ASSERT_EQ(manager->trajectory_.size(), 1U);
   const auto & target = manager->trajectory_[0];
-  EXPECT_GE(std::hypot(target.x - (3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH), target.y), 1.2 - 1e-6);
+  EXPECT_GE(std::hypot(target.x - (3.0 - ENTRY_DEPTH), target.y), 1.2 - 1e-6);
 }
 
 TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
@@ -416,7 +417,7 @@ TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
   own_map(40.0);
   manager->send_trajectory_goal();
   const auto entry = last_goal();
-  EXPECT_NEAR(entry.x, 27.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(entry.x, 27.0 + ENTRY_DEPTH, EPSILON);
   EXPECT_FALSE(manager->trajectory_step_);
 }
 
@@ -467,7 +468,7 @@ TEST_F(GeofenceTest, AGoneRobotIsNotKeptClearOf)
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   manager->enter_geofence_if_outside();
   ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
 }
 
 TEST_F(GeofenceTest, AWalkInNav2RefusesBeforeItIsActiveIsTriedAgain)

@@ -84,6 +84,9 @@ inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
 inline constexpr double ROBOT_RADIUS = 0.35;
+// How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
+// alone makes the robot ready.
+inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
 }  // namespace defaults
 
 namespace timing
@@ -94,9 +97,6 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
-// How long a Nav2 without a lifecycle manager to ask is waited for before its action server alone
-// makes the robot ready.
-inline constexpr seconds NAV2_SERVICE_GRACE{60};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};
@@ -115,15 +115,11 @@ inline constexpr int QUEUE_DEPTH = 10;
 inline constexpr double MIN_BATTERY_PERCENT = 0.0;
 inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
-// Progress beyond this since the last return-home abort means the robot is not stuck.
-inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
+// Closer than this to its goal (m) than at best, a robot that tries again is not stuck.
+inline constexpr double PROGRESS_DISTANCE = 1.0;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
 inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
-// Between two robots' entry points, beyond their two bodies (m).
-inline constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
-// A robot whose pose is older than this (s) is taken as gone, not standing where it was last seen.
-inline constexpr double OTHER_ROBOT_MAX_AGE_SEC = 5.0;
 // min_x, min_y, max_x, max_y
 inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 

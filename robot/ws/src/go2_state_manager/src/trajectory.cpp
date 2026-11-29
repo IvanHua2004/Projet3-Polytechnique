@@ -59,9 +59,8 @@ void StateManager::start_trajectory(
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
-  trajectory_step_misses_ = 0;
+  trajectory_step_progress_ = Progress{};
   trajectory_rejections_ = 0;
-  trajectory_step_distance_ = std::numeric_limits<double>::infinity();
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ =
     entering_geofence_ ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
@@ -159,17 +158,18 @@ void StateManager::step_trajectory()
   // that edge may never get onto the map: near enough, it is reached.
   const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
   const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
-  if (position &&
-    std::hypot(position->x - waypoint.x, position->y - waypoint.y) <= go2_nav::MAP_EDGE_MARGIN)
-  {
+  const double distance = position ?
+    std::hypot(position->x - waypoint.x, position->y - waypoint.y) :
+    std::numeric_limits<double>::infinity();
+  if (distance <= go2_nav::MAP_EDGE_MARGIN) {
     advance_trajectory();
     return;
   }
   // Steps get nav_abort_limit tries, not trajectory_abort_limit: an edge reached is no failure,
   // only one that brings it no closer, and a slowly mapped tunnel needs a few of those.
-  if (closer_to({waypoint.x, waypoint.y}, trajectory_step_distance_)) {
-    trajectory_step_misses_ = 0;
-  } else if (++trajectory_step_misses_ > abort_limit_) {
+  if (!trajectory_step_progress_.record(distance) &&
+    ++trajectory_step_progress_.misses > abort_limit_)
+  {
     end_trajectory(
       TrajectoryStatus::BLOCKED,
       entering_geofence_ ? "La zone de sécurité est inaccessible" :
@@ -196,8 +196,7 @@ void StateManager::advance_trajectory()
 {
   ++trajectory_index_;
   trajectory_abort_count_ = 0;
-  trajectory_step_misses_ = 0;
-  trajectory_step_distance_ = std::numeric_limits<double>::infinity();
+  trajectory_step_progress_ = Progress{};
   if (trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = trajectory_.size() - 1;
     end_trajectory(

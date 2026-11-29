@@ -23,6 +23,7 @@
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_nav/geofence.hpp"
 #include "go2_nav/map_reach.hpp"
+#include "go2_nav/robot_frames.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_goal.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
@@ -89,10 +90,6 @@ private:
   // at most MAX_ROUTE_CHANGES times per goal, or wriggling between two routes would never end.
   static constexpr double ROUTE_CHANGE_DISTANCE = 3.0;
   static constexpr int MAX_ROUTE_CHANGES = 3;
-  // Between two robots' entry points into the safety zone, beyond their two bodies (m).
-  static constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
-  // A robot whose pose is older than this is taken as gone.
-  static constexpr double OTHER_ROBOT_MAX_AGE_SEC = 5.0;
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -169,14 +166,7 @@ private:
   void onDropAnnounced(const geometry_msgs::msg::Pose & drop);
   void onZone(const geometry_msgs::msg::PolygonStamped & zone);
   bool sendZoneEntryGoal(const robot_utils::Point2D & robot_position);
-  // Toward goal (map frame), as far as Nav2, which plans on the robot's own map only, can go.
-  go2_nav::ZonePoint stepToward(const go2_nav::ZonePoint & goal);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
-  // This robot's namespace, which the others see as the prefix of its frames.
-  std::string robotName() const;
-  // In the map frame, from TF: every other robot's <ns>/base_footprint updated lately, named by
-  // its namespace.
-  std::vector<go2_nav::NamedPoint> otherRobots();
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry = false);
   void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);

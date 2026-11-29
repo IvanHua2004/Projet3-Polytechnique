@@ -457,8 +457,10 @@ Nav2 plans on the robot's own SLAM map, while the dashboard and the explorer
 show the merged one. A zone or a waypoint that only the other robot has
 mapped is off that map, and Nav2 fails such a goal at once ("outside
 bounds"). The state manager and the explorer then send the robot first to the
-free cell of its own map nearest the goal, at least 0.5 m from any wall
-(`go2_nav::step_toward`), and aim again once it is reached and SLAM has drawn
+free cell of its own map nearest the goal, at least `robot_radius` plus
+0.15 m (0.5 m) from any wall (`go2_nav::step_on_own_map`, in
+`go2_nav/robot_frames.hpp` with the other helpers both share), and aim again
+once it is reached and SLAM has drawn
 what the robot now sees. A step that gets the robot closer is no failure. In
 the state manager, `nav_abort_limit` steps in a row that do not get it 1 m
 closer block the trajectory; in the explorer,
@@ -486,9 +488,9 @@ zone that leaves the current goal outside cancels it, without banning it or
 counting it as a failure. With no frontier left inside the zone, the
 exploration ends as it does on a fully explored map.
 
-0.7 m is `go2_nav::GEOFENCE_ENTRY_DEPTH`: the robot radius (0.35), plus the
-0.25 m short of its goal at which Nav2 may stop, plus 0.1 m, so that the robot
-ends inside whole. A side of 1.4 m or less leaves no such point, which is why
+0.7 m is `go2_nav::entry_depth(robot_radius)`: the robot radius (0.35), plus
+`ENTRY_DEPTH_PAST_RADIUS`, the 0.25 m short of its goal at which Nav2 may
+stop plus 0.1 m, so that the robot ends inside whole. A side of 1.4 m or less leaves no such point, which is why
 the dashboard asks for 1.5 m.
 
 On the physical robot the zone must also lie within the lab's delimited floor

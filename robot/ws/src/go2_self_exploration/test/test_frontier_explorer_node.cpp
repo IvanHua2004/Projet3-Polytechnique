@@ -353,7 +353,8 @@ TEST_F(FrontierExplorerNodeTest, EntersTheSafetyZoneBeforeAnyFrontier)
   setRectangle();
   EXPECT_FALSE(enterZoneFrom({0.5, 0.0}));
   EXPECT_TRUE(enterZoneFrom({5.0, 0.0}));
-  EXPECT_NEAR(lastGoal().x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, 1e-6);
+  const double depth = go2_nav::entry_depth(go2_self_exploration::FrontierExplorer::ROBOT_RADIUS);
+  EXPECT_NEAR(lastGoal().x, 3.0 - depth, 1e-6);
   EXPECT_NEAR(lastGoal().y, 0.0, 1e-6);
   // Reaching it explores nothing: no frontier's goal to set aside.
   finishGoal(lastGoal(), rclcpp_action::ResultCode::SUCCEEDED);

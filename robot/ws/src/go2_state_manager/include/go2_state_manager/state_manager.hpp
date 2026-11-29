@@ -31,10 +31,12 @@
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
 #include "go2_nav/map_reach.hpp"
+#include "go2_nav/robot_frames.hpp"
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/pose_math.hpp"
+#include "go2_state_manager/progress.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -140,19 +142,11 @@ STATE_MANAGER_INTERNALS:
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
-  // This robot's namespace, which the others see as the prefix of its frames.
-  std::string robot_name() const;
-  // In "map", from TF: every other robot's <ns>/<name> (recent: updated lately), named by its
-  // namespace; its <ns>/map is where it started.
-  std::vector<go2_nav::NamedPoint> other_robot_frames(
-    const std::string & name, bool recent = false) const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
   // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
   // inside the zone, without leaving it.
   go2_nav::ZonePoint nav_step(const go2_nav::ZonePoint & goal) const;
-  // Closer to goal by RTH_PROGRESS_RESET_DISTANCE than at best, which it then becomes.
-  bool closer_to(const go2_nav::ZonePoint & goal, double & best) const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
@@ -217,12 +211,13 @@ STATE_MANAGER_INTERNALS:
   bool nav2_check_pending_{false};
   std::chrono::steady_clock::time_point nav2_check_sent_;
   std::chrono::steady_clock::time_point nav2_wait_started_;
+  double nav2_service_grace_{defaults::NAV2_SERVICE_GRACE_SEC};
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
   int rth_retry_count_{0};
-  int rth_abort_count_{0};
-  double rth_abort_distance_{std::numeric_limits<double>::infinity()};
+  // Aborts and map edges reached, up to nav_abort_limit in a row without getting closer.
+  Progress rth_progress_;
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};
@@ -233,9 +228,8 @@ STATE_MANAGER_INTERNALS:
   uint64_t trajectory_goal_sequence_{0};
   // The goal sent stops short of the waypoint, off this robot's map: reaching it, aim again.
   bool trajectory_step_{false};
-  double trajectory_step_distance_{std::numeric_limits<double>::infinity()};
-  // Edges reached in a row without getting closer, up to nav_abort_limit.
-  int trajectory_step_misses_{0};
+  // Edges reached, up to nav_abort_limit in a row without getting closer.
+  Progress trajectory_step_progress_;
   // Goals of the walk into the zone Nav2 refused in a row, before it was active.
   int trajectory_rejections_{0};
   rclcpp::TimerBase::SharedPtr trajectory_step_timer_;

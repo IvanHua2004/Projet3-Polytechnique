@@ -297,11 +297,12 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
     return false;
   }
   // Clear of where the other robots walk in, or the second one cannot get there.
-  std::vector<go2_nav::NamedPoint> robots = otherRobots();
-  robots.push_back({robotName(), robot});
-  const auto entry = go2_nav::shared_entry_point(
-    *zone_, robots, robotName(), FrontierExplorer::ROBOT_RADIUS,
-    go2_nav::GEOFENCE_ENTRY_DEPTH, 2.0 * FrontierExplorer::ROBOT_RADIUS + ENTRY_CLEARANCE_MARGIN);
+  const std::string name = go2_nav::robot_name(robot_frame_);
+  std::vector<go2_nav::NamedPoint> robots = go2_nav::other_robots(
+    tf_buffer_, map_frame_, name, "base_footprint", this->get_clock()->now());
+  robots.push_back({name, robot});
+  const auto entry =
+    go2_nav::shared_entry_point(*zone_, robots, name, FrontierExplorer::ROBOT_RADIUS);
   if (!entry) {
     return false;
   }
@@ -329,7 +330,9 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   RCLCPP_INFO(
     this->get_logger(), "Outside the safety zone (x=%.2f, y=%.2f), entering it first.",
     robot.x, robot.y);
-  const go2_nav::ZonePoint step = stepToward(*entry);
+  const go2_nav::ZonePoint step = go2_nav::step_on_own_map(
+    tf_buffer_, map_frame_, own_map_.get(), *entry,
+    FrontierExplorer::ROBOT_RADIUS + go2_nav::STEP_CLEARANCE_MARGIN);
   if (step.x != entry->x || step.y != entry->y) {
     RCLCPP_INFO(
       this->get_logger(), "The way in is off this robot's map: walking to (%.2f, %.2f) first.",
@@ -474,67 +477,6 @@ void FrontierExplorerNode::onCliffStop(const go2_msgs::msg::SafetyAlert & stop)
   // Not a Nav2 failure: the cancelled result is not counted.
   giving_way_ = true;
   nav_client_->async_cancel_all_goals();
-}
-
-go2_nav::ZonePoint FrontierExplorerNode::stepToward(const go2_nav::ZonePoint & goal)
-{
-  if (!own_map_) {
-    return goal;
-  }
-  go2_nav::OwnMap map;
-  try {
-    const auto t =
-      tf_buffer_.lookupTransform(map_frame_, own_map_->header.frame_id, tf2::TimePointZero);
-    const auto & q = t.transform.rotation;
-    map.frame_x = t.transform.translation.x;
-    map.frame_y = t.transform.translation.y;
-    map.frame_yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
-  } catch (const tf2::TransformException &) {
-    return goal;
-  }
-  map.cells = own_map_->data.data();
-  map.size = own_map_->data.size();
-  map.width = static_cast<int>(own_map_->info.width);
-  map.height = static_cast<int>(own_map_->info.height);
-  map.resolution = own_map_->info.resolution;
-  map.origin_x = own_map_->info.origin.position.x;
-  map.origin_y = own_map_->info.origin.position.y;
-  return go2_nav::step_toward(map, goal).value_or(goal);
-}
-
-std::string FrontierExplorerNode::robotName() const
-{
-  const auto slash = robot_frame_.rfind('/');
-  return slash == std::string::npos ? std::string() : robot_frame_.substr(0, slash);
-}
-
-std::vector<go2_nav::NamedPoint> FrontierExplorerNode::otherRobots()
-{
-  const std::string suffix = "/base_footprint";
-  std::vector<go2_nav::NamedPoint> robots;
-  for (const std::string & frame : tf_buffer_.getAllFrameNames()) {
-    if (frame == robot_frame_ || frame.size() <= suffix.size() ||
-      frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
-    {
-      continue;
-    }
-    try {
-      const auto t = tf_buffer_.lookupTransform(map_frame_, frame, tf2::TimePointZero);
-      // A robot that stopped publishing is not standing where it was last seen.
-      const auto now = this->get_clock()->now();
-      if (now - rclcpp::Time(t.header.stamp, now.get_clock_type()) >
-        rclcpp::Duration::from_seconds(OTHER_ROBOT_MAX_AGE_SEC))
-      {
-        continue;
-      }
-      robots.push_back(
-        {frame.substr(0, frame.size() - suffix.size()),
-          {t.transform.translation.x, t.transform.translation.y}});
-    } catch (const tf2::TransformException &) {
-      continue;  // a robot not placed yet
-    }
-  }
-  return robots;
 }
 
 bool FrontierExplorerNode::getRobotPose(geometry_msgs::msg::Pose & robot_pose)
