@@ -20,8 +20,22 @@ logger = logging.getLogger(__name__)
 latest_map = None
 
 
-def emit_state_update(robot_id, state):
+def _clear_geofence_for_returning_robot(robot_id: str) -> None:
+    """Clear the active fleet safety zone when a robot transitions to RETURNING."""
+    with geofence.lock:
+        if geofence.zone is None:
+            return
+        geofence.store(None)
+        emit_geofence_update()
+        for other_id in robot_client.robot_ids:
+            if other_id != robot_id:
+                resend_geofence(other_id)
+
+
+def emit_state_update(robot_id: str, state: RobotState) -> None:
     logger.debug("State update from %s: %s", robot_id, state)
+    if state == RobotState.RETURNING:
+        _clear_geofence_for_returning_robot(robot_id)
     reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
     details = {"reason": reason} if reason else {}
     if reason:
