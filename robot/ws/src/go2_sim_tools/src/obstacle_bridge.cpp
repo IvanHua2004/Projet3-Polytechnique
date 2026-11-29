@@ -214,8 +214,8 @@ private:
     const std::string name = shape.name;
     if (!spawned) {
       refuse(
-        out, spawner_->answered() ? "Gazebo refused the obstacle in world " + world_.name :
-        "Gazebo did not answer: is world " + world_.name + " running?");
+        out, spawner_->answered() ? "Gazebo a refusé l'obstacle dans le monde " + world_.name :
+        "Gazebo ne répond pas : le monde " + world_.name + " tourne-t-il ?");
       return;
     }
     registry_.add(shape);
@@ -223,7 +223,7 @@ private:
     out.name = name;
     out.x = shape.x;
     out.y = shape.y;
-    out.message = "spawned " + name + " at (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
+    out.message = "ajouté " + name + " en (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
     RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
   }
 
@@ -249,10 +249,10 @@ private:
       }
     }
     out.success = failed.empty();
-    out.message = "removed " + std::to_string(names.size() - failed.size()) + " obstacle" +
-      (names.size() - failed.size() == 1 ? "" : "s");
+    out.message = std::to_string(names.size() - failed.size()) + " obstacle" +
+      (names.size() - failed.size() == 1 ? " retiré" : "s retirés");
     for (const std::string & name : failed) {
-      out.message += "; Gazebo refused to remove " + name;
+      out.message += " ; Gazebo a refusé de retirer " + name;
     }
     RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
   }

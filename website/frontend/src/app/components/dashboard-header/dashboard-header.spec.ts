@@ -69,7 +69,7 @@ describe('DashboardHeader', () => {
     expect(text('.safety-alert-cause')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff]);
     expect(text('.safety-alert-time')).toMatch(/^\d{2}:\d{2}:\d{2}$/);
     expect(page().querySelector('.safety-alert-time')?.getAttribute('datetime')).toBe(CLIFF.at);
-    expect(text('.safety-alert-position')).toBe('près de (68.8, -0.2)');
+    expect(text('.safety-alert-position')).toBe('près de (68,8 ; -0,2)');
   });
 
   it('should leave the position out when the alert has none', async () => {

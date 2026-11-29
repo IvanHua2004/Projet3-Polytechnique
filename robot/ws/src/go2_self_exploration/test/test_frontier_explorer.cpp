@@ -337,3 +337,111 @@ TEST(FrontierExplorerTest, SkipsAFrontierSeenThroughAWall)
   }
   EXPECT_FALSE(explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5}).has_value());
 }
+
+namespace
+{
+go2_nav::Geofence zoneOf(double min_x, double min_y, double max_x, double max_y)
+{
+  const auto zone = go2_nav::Geofence::from(
+    {{min_x, min_y}, {max_x, min_y}, {max_x, max_y}, {min_x, max_y}});
+  EXPECT_TRUE(zone.has_value());
+  return *zone;
+}
+
+constexpr double ZONE_GOAL_DEPTH =
+  FrontierExplorer::ROBOT_RADIUS + FrontierExplorer::ZONE_GOAL_MARGIN;
+}  // namespace
+
+// Only the room's left half is the robot's: the large frontier on the right
+// is out of bounds, however useful.
+TEST(FrontierExplorerTest, KeepsGoalsInsideTheSafetyZone)
+{
+  FrontierExplorer explorer;
+  const auto zone = zoneOf(0.0, 0.0, 1.5, 2.0);
+  const auto goal = explorer.findNextGoal(
+    splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {}, zone);
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_LT(goal->pose.position.x, 1.5);
+  EXPECT_TRUE(zone.contains({goal->pose.position.x, goal->pose.position.y}, ZONE_GOAL_DEPTH));
+}
+
+TEST(FrontierExplorerTest, FindsNoGoalWhenEveryFrontierIsOutsideTheZone)
+{
+  FrontierExplorer explorer;
+  EXPECT_FALSE(
+    explorer.findNextGoal(
+      splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {},
+      zoneOf(0.0, 0.0, 1.2, 1.2)).has_value());
+}
+
+// The zone's line cuts the large frontier: its part inside is still explored,
+// from where the robot's body fits inside the zone.
+TEST(FrontierExplorerTest, AimsAtThePartOfAFrontierInsideTheZone)
+{
+  FrontierExplorer explorer;
+  const auto zone = zoneOf(0.0, 0.0, 2.4, 2.0);
+  const auto goal = explorer.findNextGoal(
+    splitRoom(false), Point2D{.x = 0.5, .y = 0.5}, {}, {}, {}, {}, zone);
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_GT(goal->pose.position.x, 1.0);
+  EXPECT_TRUE(zone.contains({goal->pose.position.x, goal->pose.position.y}, ZONE_GOAL_DEPTH));
+}
+
+// Row by row, the same cells as testing each one.
+TEST(FrontierExplorerTest, KeepsTheCellsWhereTheBodyFitsInsideTheZone)
+{
+  FrontierExplorer explorer;
+  const auto map = splitRoom(false);
+  const auto zone = go2_nav::Geofence::from({{1.5, 0.1}, {2.8, 1.0}, {1.5, 1.9}, {0.2, 1.0}});
+  ASSERT_TRUE(zone.has_value());
+  std::vector<bool> cells(map.data.size(), true);
+  FrontierExplorer::keepInsideZone(map, *zone, ZONE_GOAL_DEPTH, cells);
+  int kept = 0;
+  for (int row = 0; row < ROOM_HEIGHT; ++row) {
+    for (int column = 0; column < ROOM_WIDTH; ++column) {
+      const auto world = explorer.cellToWorld(
+        map, Point2D{.x = static_cast<double>(column), .y = static_cast<double>(row)});
+      const bool inside = zone->contains({world.x, world.y}, ZONE_GOAL_DEPTH);
+      EXPECT_EQ(cells[row * ROOM_WIDTH + column], inside) << column << ", " << row;
+      kept += inside;
+    }
+  }
+  EXPECT_GT(kept, 0);
+}
+
+// The right half is reachable only through a door outside the zone: Nav2 would not go there.
+TEST(FrontierExplorerTest, DoesNotReachThroughOutsideTheZone)
+{
+  FrontierExplorer explorer;
+  auto map = splitRoom(true);
+  for (int row = 22; row <= 37; ++row) {
+    map.data[row * ROOM_WIDTH + 30] = 0;
+  }
+  const Point2D robot_position{.x = 0.5, .y = 0.5};
+  const auto through_the_door = explorer.findNextGoal(map, robot_position);
+  ASSERT_TRUE(through_the_door.has_value());
+  EXPECT_GT(through_the_door->pose.position.x, 1.5);
+
+  const auto goal = explorer.findNextGoal(
+    map, robot_position, {}, {}, {}, {}, zoneOf(-0.5, -0.5, 3.5, 1.2));
+  EXPECT_TRUE(!goal.has_value() || goal->pose.position.x < 1.5);
+}
+
+TEST(FrontierExplorerTest, IsolatedSpecklesDoNotBlockReachableFrontier)
+{
+  constexpr int FIRST_SPECKLE_ROW = 5;
+  constexpr int SPECKLE_ROW_STEP = 10;
+  constexpr int SPECKLE_COLUMN = 25;
+  constexpr int OCCUPIED_CELL = 100;
+
+  FrontierExplorer explorer;
+  auto map = splitRoom(false);
+  // Line of isolated 1-cell speckles across column 25 (every 10 rows = 0.5 m apart,
+  // narrower than 2 * ROBOT_RADIUS = 0.70 m if inflated, but passable noise).
+  for (int row = FIRST_SPECKLE_ROW; row < ROOM_HEIGHT - 1; row += SPECKLE_ROW_STEP) {
+    map.data[row * ROOM_WIDTH + SPECKLE_COLUMN] = OCCUPIED_CELL;
+  }
+  const auto goal = explorer.findNextGoal(map, Point2D{.x = 0.5, .y = 0.5});
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_GT(goal->pose.position.x, 1.5);
+}

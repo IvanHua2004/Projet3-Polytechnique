@@ -91,6 +91,7 @@
 }
 
 .list-head {
+  position: relative;
   flex-shrink: 0;
   padding-top: 0.7rem;
   padding-bottom: 0.7rem;
@@ -214,6 +215,34 @@
   background: var(--cyan);
 }
 
+// Left of the row, outside its button: a checkbox may not sit inside a button.
+.mission-select {
+  position: absolute;
+  top: 1.1rem;
+  left: 0.75rem;
+  z-index: 1;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.list-head .mission-select {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.mission-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.list-head,
+.mission-row {
+  padding-left: 2.5rem;
+}
+
 .mission-row {
   width: 100%;
   font: inherit;
@@ -243,6 +272,11 @@
   font-weight: 700;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+.mission-kind {
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 .mission-time {
@@ -452,4 +486,65 @@
   .segmented {
     margin-left: 0;
   }
+}
+
+.delete-tools,
+.mission-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mission-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 clamp(1rem, 2.5vw, 1.5rem) 0.9rem;
+}
+
+.confirm-text {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.danger-btn,
+.secondary-btn {
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.35em 0.9em;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.danger-btn {
+  border: 1px solid var(--red);
+  background: var(--red);
+  color: var(--bg);
+}
+
+.danger-btn.outline {
+  background: transparent;
+  color: var(--red);
+}
+
+.secondary-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.danger-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.delete-result {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--green);
+}
+
+.delete-result.error {
+  color: var(--red);
 }

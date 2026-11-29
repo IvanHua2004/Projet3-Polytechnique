@@ -2,7 +2,7 @@ OK_CODE = 200
 # Started, not finished: a natural-language plan runs in the background.
 ACCEPTED_CODE = 202
 NOT_IMPLEMENTED_CODE = 418
-NOT_IMPLEMENTED_MESSAGE = "not implemented"
+NOT_IMPLEMENTED_MESSAGE = "pas encore implémenté"
 BAD_REQUEST_CODE = 400
 NOT_FOUND_CODE = 404
 

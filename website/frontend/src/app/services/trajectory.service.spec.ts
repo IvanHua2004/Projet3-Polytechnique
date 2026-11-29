@@ -4,7 +4,10 @@ import { TestBed } from '@angular/core/testing';
 import { TrajectoryService } from './trajectory.service';
 import { TrajectoryStatus, TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
+import { ApiEndpoint } from '@app/constants/const/api.const';
+import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
 const URL = `${environment.apiUrl}/robots/go2_1/trajectory`;
@@ -26,13 +29,21 @@ function update(status: TrajectoryStatus, waypointIndex = 0): TrajectoryUpdate {
 describe('TrajectoryService', () => {
   let service: TrajectoryService;
   let http: HttpTestingController;
+  let robotData: RobotDataService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     service = TestBed.inject(TrajectoryService);
+    robotData = TestBed.inject(RobotDataService);
     http = TestBed.inject(HttpTestingController);
+    http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).flush({
+      robots: [
+        { id: 'go2_1', state: ContractState.Idle, battery: null },
+        { id: 'go2_2', state: ContractState.Idle, battery: null },
+      ],
+    });
   });
 
   afterEach(() => http.verify());
@@ -58,7 +69,7 @@ describe('TrajectoryService', () => {
     });
     request.flush({ id: 'go2_1', accepted: true, message: 'Following 2 waypoint(s)' });
 
-    expect(service.lastResult()?.ok).toBe(true);
+    expect(service.results().map((result) => result.ok)).toEqual([true]);
     expect(service.draft()).toEqual([]);
   });
 
@@ -71,8 +82,51 @@ describe('TrajectoryService', () => {
       .expectOne(URL)
       .flush({ message: 'The robot is busy' }, { status: 409, statusText: 'Conflict' });
 
-    expect(service.lastResult()).toEqual({ ok: false, message: 'Refusé : The robot is busy' });
+    expect(service.results()).toEqual([
+      { ok: false, message: 'go2_1 : Refusé : The robot is busy' },
+    ]);
     expect(service.draft()).toEqual([{ x: 1, y: 2 }]);
+  });
+
+  it('should keep the draft of each robot while switching between them', () => {
+    service.selectRobot('go2_1');
+    service.addWaypoint({ x: 1, y: 2 });
+    service.selectRobot('go2_2');
+    service.addWaypoint({ x: 3, y: 4 });
+
+    expect(service.draft()).toEqual([{ x: 3, y: 4 }]);
+    service.selectRobot('go2_1');
+    expect(service.draft()).toEqual([{ x: 1, y: 2 }]);
+  });
+
+  it('should send every robot its own draft at once', () => {
+    service.selectRobot('go2_1');
+    service.addWaypoint({ x: 1, y: 2 });
+    service.selectRobot('go2_2');
+    service.addWaypoint({ x: 3, y: 4 });
+    expect(service.sendable()).toEqual(['go2_1', 'go2_2']);
+
+    service.sendAll();
+
+    const first = http.expectOne(URL);
+    const second = http.expectOne(`${environment.apiUrl}/robots/go2_2/trajectory`);
+    expect(first.request.body).toEqual({ waypoints: [{ x: 1, y: 2 }] });
+    expect(second.request.body).toEqual({ waypoints: [{ x: 3, y: 4 }] });
+    first.flush({ accepted: true });
+    second.flush({ message: 'The robot is busy' }, { status: 409, statusText: 'Conflict' });
+
+    expect(service.results().map((result) => result.ok)).toEqual([true, false]);
+    expect(service.drafts()).toEqual(new Map([['go2_2', [{ x: 3, y: 4 }]]]));
+  });
+
+  it('should not send a draft to a robot that cannot receive it', () => {
+    service.selectRobot('go2_1');
+    service.addWaypoint({ x: 1, y: 2 });
+    service.selectRobot('go2_2');
+    service.addWaypoint({ x: 3, y: 4 });
+    robotData.setStatus('go2_2', RobotStatus.Offline);
+
+    expect(service.sendable()).toEqual(['go2_1']);
   });
 
   it('should raise an alert when a trajectory is blocked and clear it once the robot moves again', () => {
@@ -125,6 +179,29 @@ describe('TrajectoryService', () => {
     expect(service.canReceive(robot)).toBe(false);
   });
 
+  it('should not let a robot receive a trajectory while another robot is in mission', () => {
+    robotData.setStatus('go2_2', RobotStatus.Mission);
+
+    expect(service.canReceive({ id: 'go2_1', status: RobotStatus.Online } as RobotStat)).toBe(
+      false,
+    );
+  });
+
+  it('should keep a blocked robot from being sent again until the others are done', () => {
+    service.update(update(TrajectoryStatus.Running));
+    robotData.setStatus('go2_2', RobotStatus.Mission);
+    service.update(update(TrajectoryStatus.Blocked, 1));
+    service.selectRobot('go2_1');
+    service.addWaypoint({ x: 1, y: 2 });
+
+    service.send();
+    http.expectNone(URL);
+
+    robotData.setStatus('go2_2', RobotStatus.Online);
+    service.send();
+    http.expectOne(URL).flush({ accepted: true });
+  });
+
   it('should stop the robot when its trajectory is cancelled', () => {
     service.cancel('go2_1');
 
@@ -133,27 +210,16 @@ describe('TrajectoryService', () => {
     request.flush({ accepted: true });
   });
 
-  it('should cancel the running trajectory and the draft when planning is quit', () => {
+  it('should only close the planner, keeping the robots moving and the drafts', () => {
     service.setPlanning(true);
     service.selectRobot('go2_1');
     service.addWaypoint({ x: 1, y: 1 });
     service.update(update(TrajectoryStatus.Running));
 
-    service.quitPlanning();
+    service.setPlanning(false);
 
     expect(service.planning()).toBe(false);
-    expect(service.draft()).toEqual([]);
-    const request = http.expectOne(URL);
-    expect(request.request.method).toBe('DELETE');
-    request.flush({ accepted: true });
-  });
-
-  it('should not stop a robot that is not following a trajectory when planning is quit', () => {
-    service.setPlanning(true);
-    service.update(update(TrajectoryStatus.Blocked));
-
-    service.quitPlanning();
-
+    expect(service.draft()).toEqual([{ x: 1, y: 1 }]);
     http.expectNone(URL);
   });
 });

@@ -114,6 +114,11 @@
   max-height: 100%;
 }
 
+.map-frame.drawing {
+  touch-action: none;
+  user-select: none;
+}
+
 .map-frame.editing {
   cursor: crosshair;
   outline: 2px dashed var(--cyan-dim);
@@ -172,6 +177,10 @@
   border: 1px solid rgba(34, 211, 238, 0.6);
 }
 
+.legend-swatch.zone {
+  border: 2px dashed var(--amber);
+}
+
 .legend-swatch.path {
   height: 0.2em;
   background: var(--teal);
@@ -212,6 +221,25 @@
   height: 100%;
   overflow: visible;
   pointer-events: none;
+}
+
+.zone-outside {
+  fill: rgba(2, 6, 23, 0.45);
+  stroke: none;
+}
+
+.zone-rect {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.zone-rect.draft {
+  fill: rgba(245, 158, 11, 0.12);
+  stroke: var(--cyan);
+  stroke-dasharray: 4 3;
 }
 
 .path-line {
@@ -257,11 +285,16 @@
   color: var(--bg);
   font-size: 0.65rem;
   font-weight: 700;
-  pointer-events: none;
+  cursor: default;
 }
 
 .waypoint.draft {
   background: var(--cyan);
+}
+
+.waypoint.draft.other,
+.path-line.draft.other {
+  opacity: 0.45;
 }
 
 .waypoint.reached {

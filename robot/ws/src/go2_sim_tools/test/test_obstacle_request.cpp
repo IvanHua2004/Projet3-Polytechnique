@@ -228,7 +228,7 @@ TEST(Place, even_forced_it_never_lands_on_a_robot)
   request.force = true;
   const auto refused = place(request, walking_east());
   EXPECT_FALSE(refused.shape);
-  EXPECT_NE(refused.reason.find("on a robot"), std::string::npos) << refused.reason;
+  EXPECT_NE(refused.reason.find("sur un robot"), std::string::npos) << refused.reason;
   request.x = -1.0;   // 0.5 m from its centre to the box's face
   EXPECT_TRUE(place(request, walking_east()).shape);
 }

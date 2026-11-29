@@ -1,3 +1,4 @@
+import { frenchDecimal } from '@app/utils/decimal';
 import { Component, computed, inject } from '@angular/core';
 import { ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
@@ -17,9 +18,12 @@ export class TrajectoryPlanner {
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
   protected readonly draft = this.trajectoryData.draft;
   protected readonly sending = this.trajectoryData.sending;
-  protected readonly result = this.trajectoryData.lastResult;
+  protected readonly results = this.trajectoryData.results;
+  protected readonly sendable = this.trajectoryData.sendable;
+  protected readonly missionInProgress = this.trajectoryData.missionInProgress;
   protected readonly maxWaypoints = this.trajectoryData.maxWaypoints;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
+  protected readonly decimal = frenchDecimal;
   protected readonly trajectoryStatus = TrajectoryStatus;
 
   protected readonly plannedRobot = computed(() =>
@@ -37,6 +41,10 @@ export class TrajectoryPlanner {
 
   protected isAvailable(robot: RobotStat | undefined): boolean {
     return this.trajectoryData.canReceive(robot);
+  }
+
+  protected draftSize(robotId: string): number {
+    return this.trajectoryData.draftOf(robotId).length;
   }
 
   protected select(robot: RobotStat): void {
@@ -57,6 +65,10 @@ export class TrajectoryPlanner {
 
   protected send(): void {
     this.trajectoryData.send();
+  }
+
+  protected sendAll(): void {
+    this.trajectoryData.sendAll();
   }
 
   protected stop(robotId: string): void {

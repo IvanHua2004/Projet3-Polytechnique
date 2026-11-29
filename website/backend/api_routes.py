@@ -23,13 +23,17 @@ from constants.http_status import (
 )
 from constants.mission import (
     DEFAULT_ALGORITHM_ID,
+    DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_MISSION_SORT,
     DESCENDING_ORDER,
     MISSION_ALREADY_RUNNING,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
+    MissionDeletion,
+    MissionKind,
 )
 from constants.mission_status import MissionStatus
+from constants.robot_state import RobotState
 from constants.obstacle import (
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
@@ -39,11 +43,11 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import alert_logger, mission_logger, obstacles, robot_client
+from extensions import alert_logger, geofence, mission_logger, obstacles, robot_client
 from mission_analysis import analyse
 from robot_client import RobotUnavailable, UnknownRobot
-from schemas import CommandPlanSchema, TrajectorySchema, validation_message
-from socket_events import emit_missions_update, emit_obstacles_update
+from schemas import CommandPlanSchema, TrajectorySchema, validation_message, GeofenceSchema
+from socket_events import emit_missions_update, emit_obstacles_update, emit_geofence_update, resend_geofence
 
 api = Blueprint("api", __name__)
 
@@ -77,10 +81,12 @@ def identify_robot(robot_id):
 
 @api.route("/api/robots/<robot_id>/return_home", methods=["POST"])
 @api.route("/api/robots/<robot_id>/return-to-base", methods=["POST"])
-def return_home_robot(robot_id):
+def return_home_robot(robot_id: str):
     try:
         accepted, message = robot_client.return_home(robot_id)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+        if accepted:
+            _clear_geofence_on_rth()
     except UnknownRobot as error:
         accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
     except RobotUnavailable as error:
@@ -91,6 +97,7 @@ def return_home_robot(robot_id):
 
 @api.route("/api/robots/<robot_id>/trajectory", methods=["POST"])
 def follow_trajectory(robot_id):
+    requested_at = time.monotonic()
     try:
         waypoints = _waypoints_from(request.get_json(silent=True))
     except ValidationError as error:
@@ -98,6 +105,9 @@ def follow_trajectory(robot_id):
     try:
         accepted, message = robot_client.follow_trajectory(robot_id, waypoints)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+        if accepted:
+            mission_logger.start([robot_id], requested_at, MissionKind.TRAJECTORY)
+            emit_missions_update()
     except UnknownRobot as error:
         accepted, message, status_code = False, str(error), MISSION_REFUSED_CODE
     except RobotUnavailable as error:
@@ -133,9 +143,66 @@ def get_robot_paths(robot_id):
     return _not_implemented()
 
 
-@api.route("/api/robots/<robot_id>/geofence", methods=["POST"])
-def set_robot_geofence(robot_id):
-    return _not_implemented()
+# --- Safety zone (R.F.19) ---
+
+
+@api.route("/api/geofence", methods=["GET"])
+def get_geofence():
+    return jsonify(zone=geofence.zone)
+
+
+@api.route("/api/geofence", methods=["PUT"])
+def set_geofence():
+    """One zone for the whole fleet: set on every robot, or on none if one of them refuses it."""
+    try:
+        zone = GeofenceSchema.model_validate(request.get_json(silent=True)).model_dump()
+    except ValidationError as error:
+        return jsonify(zone=geofence.zone, message=validation_message(error)), BAD_REQUEST_CODE
+
+    with geofence.lock:
+        checks = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, zone, validate_only=True),
+                             robot_client.robot_ids)
+        problem = _geofence_problem(checks)
+        if problem is not None:
+            status_code, message = problem
+            logger.info("Safety zone %s refused: %s", zone, message)
+            return jsonify(zone=geofence.zone, message=message, results=_results(checks)), status_code
+        geofence.store(zone)
+        ready = [robot_id for robot_id, (accepted, _, _) in checks.items() if accepted]
+        answers = {**checks, **_ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, zone), ready)}
+    return _geofence_changed(answers, "Zone de sécurité appliquée")
+
+
+@api.route("/api/geofence", methods=["DELETE"])
+def remove_geofence():
+    with geofence.lock:
+        geofence.store(None)
+        answers = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, None), robot_client.robot_ids)
+    return _geofence_changed(answers, "Zone de sécurité retirée")
+
+
+def _geofence_problem(checks):
+    """(status, message) if the fleet cannot take the zone. An OFFLINE robot gets it once back online."""
+    refusals = [f"{robot_id} : {message}" for robot_id, (accepted, message, unavailable) in checks.items()
+                if not accepted and not unavailable]
+    if refusals:
+        return MISSION_REFUSED_CODE, "; ".join(refusals)
+    silent = [f"{robot_id} : {message}" for robot_id, (_, message, unavailable) in checks.items()
+              if unavailable and robot_client.state(robot_id) != RobotState.OFFLINE]
+    if silent or not any(accepted for accepted, _, _ in checks.values()):
+        return ROBOT_UNAVAILABLE_CODE, "; ".join(silent) or "Aucun robot n'a pu être joint"
+    return None
+
+
+def _geofence_changed(answers, message):
+    # An online robot that missed the change will not come back online to get it.
+    for robot_id, (accepted, _, _) in answers.items():
+        if not accepted and robot_client.state(robot_id) != RobotState.OFFLINE:
+            resend_geofence(robot_id)
+    emit_geofence_update()
+    results = _results(answers)
+    logger.info("%s (%s): %s", message, geofence.zone, results)
+    return jsonify(zone=geofence.zone, message=message, results=results), OK_CODE
 
 
 # --- Missions ---
@@ -151,11 +218,23 @@ def end_mission():
     return _not_implemented()
 
 
+def _clear_geofence_on_rth() -> None:
+    """Clear the active fleet safety zone when a return-to-home command is accepted."""
+    with geofence.lock:
+        if geofence.zone is None:
+            return
+        geofence.store(None)
+        answers = _ask_robots(lambda robot_id: robot_client.set_geofence(robot_id, None), robot_client.robot_ids)
+    _geofence_changed(answers, "Zone de sécurité retirée (retour à la base)")
+
+
 @api.route("/api/missions/return-to-base", methods=["POST"])
 @api.route("/api/mission/return-to-base", methods=["POST"])
 @api.route("/api/mission/return_home", methods=["POST"])
 def return_to_base():
     robot_ids, results, status_code = _send_to_robots(robot_client.return_home, _requested_robots())
+    if any(result.get("accepted") for result in results.values()):
+        _clear_geofence_on_rth()
     logger.info("Return to base: %s", results)
     status = MissionStatus.RETURNING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
@@ -170,15 +249,15 @@ def save_mission():
 def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
-        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+        return jsonify(status=MissionStatus.ERROR, message="limit doit être un entier positif"), BAD_REQUEST_CODE
     sort = request.args.get("sort", DEFAULT_MISSION_SORT)
     if sort not in MISSION_SORT_ATTRIBUTES:
         return jsonify(status=MissionStatus.ERROR,
-                       message=f"sort must be one of {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
+                       message=f"sort doit valoir {', '.join(MISSION_SORT_ATTRIBUTES)}"), BAD_REQUEST_CODE
     order = request.args.get("order", DESCENDING_ORDER)
     if order not in MISSION_SORT_ORDERS:
         return jsonify(status=MissionStatus.ERROR,
-                       message=f"order must be one of {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
+                       message=f"order doit valoir {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
     return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
                    total=mission_logger.count())
 
@@ -193,11 +272,39 @@ def get_mission(mission_id):
     return _not_implemented()
 
 
+@api.route("/api/missions/<int:mission_id>", methods=["DELETE"])
+def delete_mission(mission_id):
+    deletion = mission_logger.delete(mission_id)
+    if deletion == MissionDeletion.MISSING:
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
+    if deletion == MissionDeletion.RUNNING:
+        message = f"La mission {mission_id} est en cours : terminez-la avant de la supprimer"
+        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
+    logger.info("Mission %s deleted", mission_id)
+    emit_missions_update()
+    return jsonify(id=mission_id, message=f"Mission {mission_id} supprimée"), OK_CODE
+
+
+@api.route("/api/missions", methods=["DELETE"])
+def delete_finished_missions():
+    """Every mission that is over, or those of ?ids=1,2,3; the ones running stay."""
+    ids = request.args.get("ids")
+    try:
+        chosen = None if ids is None else [int(mission_id) for mission_id in ids.split(",")]
+    except ValueError:
+        message = f"Identifiants de mission invalides : {ids}"
+        return jsonify(status=MissionStatus.ERROR, message=message), BAD_REQUEST_CODE
+    deleted = mission_logger.delete_finished(chosen)
+    logger.info("%d finished mission(s) deleted", deleted)
+    emit_missions_update()
+    return jsonify(deleted=deleted, message=f"{deleted} mission(s) supprimée(s)"), OK_CODE
+
+
 @api.route("/api/missions/<int:mission_id>/logs", methods=["GET"])
 def get_mission_logs(mission_id):
     mission = mission_logger.mission(mission_id)
     if mission is None:
-        return jsonify(status=MissionStatus.ERROR, message=f"Unknown mission '{mission_id}'"), NOT_FOUND_CODE
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
     return jsonify(mission)
 
 
@@ -205,7 +312,8 @@ def get_mission_logs(mission_id):
 def get_mission_map(mission_id):
     mission_map = mission_logger.mission_map(mission_id)
     if mission_map is None:
-        return jsonify(status=MissionStatus.ERROR, message=f"No map saved for mission '{mission_id}'"), NOT_FOUND_CODE
+        message = f"Aucune carte enregistrée pour la mission {mission_id}"
+        return jsonify(status=MissionStatus.ERROR, message=message), NOT_FOUND_CODE
     return jsonify(mission_map)
 
 
@@ -216,7 +324,7 @@ def get_mission_map(mission_id):
 def list_alerts():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
-        return jsonify(status=MissionStatus.ERROR, message="limit must be a positive integer"), BAD_REQUEST_CODE
+        return jsonify(status=MissionStatus.ERROR, message="limit doit être un entier positif"), BAD_REQUEST_CODE
     return jsonify(alerts=alert_logger.alerts(limit), total=alert_logger.count())
 
 
@@ -270,6 +378,9 @@ def _number(value):
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
+FIELD_NAMES = {"size": "la taille", "height": "la hauteur"}
+
+
 def _obstacle_from(body):
     """Return the requested obstacle and None, or None and why it is refused."""
     shape = body.get("shape", DEFAULT_SHAPE)
@@ -278,34 +389,60 @@ def _obstacle_from(body):
     height = body.get("height", DEFAULT_HEIGHT_M)
     x, y = body.get("x"), body.get("y")
     if shape not in SHAPES:
-        return None, f"shape must be one of {', '.join(SHAPES)}"
+        return None, f"la forme doit être {' ou '.join(SHAPES)}"
     if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        return None, "color must be #rrggbb"
+        return None, "la couleur doit être au format #rrggbb"
     for field, value, (low, high) in (("size", size, SIZE_RANGE_M), ("height", height, HEIGHT_RANGE_M)):
         if not _number(value) or not low <= value <= high:
-            return None, f"{field} must be a number from {low} to {high} m"
+            low_text, high_text = (f"{bound:g}".replace(".", ",") for bound in (low, high))
+            return None, f"{FIELD_NAMES[field]} doit être un nombre de {low_text} à {high_text} m"
     if not _number(x) or not _number(y):
-        return None, "x and y must be numbers"
+        return None, "x et y doivent être des nombres"
     return {"shape": shape, "color": color, "size": float(size), "height": float(height),
             "x": float(x), "y": float(y)}, None
 
 
 # --- Config ---
 
+_battery_threshold = DEFAULT_BATTERY_THRESHOLD
+
 
 @api.route("/api/config/battery-threshold", methods=["GET", "PUT"])
 def battery_threshold():
-    return _not_implemented()
+    global _battery_threshold
+    if request.method == "GET":
+        return jsonify(threshold=_battery_threshold)
+
+    body = request.get_json(silent=True) or {}
+    raw_value = body.get("threshold")
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+        return (
+            jsonify(
+                status=MissionStatus.ERROR,
+                message="threshold must be a number between 0 and 100",
+            ),
+            BAD_REQUEST_CODE,
+        )
+
+    threshold = float(raw_value)
+    if not (0.0 <= threshold <= 100.0):
+        return jsonify(status=MissionStatus.ERROR, message="threshold must be between 0 and 100"), BAD_REQUEST_CODE
+
+    _battery_threshold = threshold
+    robot_ids, results, status_code = _send_to_robots(
+        lambda robot_id: robot_client.set_battery_threshold(robot_id, threshold), _requested_robots())
+    logger.info("Battery threshold set to %.1f%%: %s", threshold, results)
+    status = MissionStatus.ERROR if status_code != OK_CODE else "ok"
+    return jsonify(status=status, threshold=_battery_threshold, robots=robot_ids, results=results), status_code
 
 
 def _requested_robots():
     return (request.get_json(silent=True) or {}).get("robots")
 
 
-def _send_to_robots(command, robot_ids=None):
-    """Send the command to each robot, every robot if robot_ids is empty."""
-    robot_ids = robot_ids or robot_client.robot_ids
 
+def _ask_robots(command, robot_ids):
+    """Send command to each robot at once; return {robot_id: (accepted, message, unavailable)}."""
     def send(robot_id):
         try:
             return (*command(robot_id), False)
@@ -314,12 +451,24 @@ def _send_to_robots(command, robot_ids=None):
         except RobotUnavailable as error:
             return False, str(error), True
 
-    # In parallel: each start can block up to a minute while its robot gets ready.
+    if not robot_ids:
+        return {}
+    # In parallel: a robot that does not answer holds the others up to its timeout.
     with ThreadPoolExecutor(max_workers=len(robot_ids)) as executor:
-        answers = dict(zip(robot_ids, executor.map(send, robot_ids)))
+        return dict(zip(robot_ids, executor.map(send, robot_ids)))
 
-    results = {robot_id: {"accepted": accepted, "message": message}
-               for robot_id, (accepted, message, _) in answers.items()}
+
+def _results(answers):
+    return {robot_id: {"accepted": accepted, "message": message}
+            for robot_id, (accepted, message, _) in answers.items()}
+
+
+def _send_to_robots(command, robot_ids=None):
+    """Send the command to each robot, every robot if robot_ids is empty."""
+    robot_ids = robot_ids or robot_client.robot_ids
+    answers = _ask_robots(command, robot_ids)
+
+    results = _results(answers)
     unavailable = sum(1 for _, _, was_unavailable in answers.values() if was_unavailable)
 
     if any(result["accepted"] for result in results.values()):

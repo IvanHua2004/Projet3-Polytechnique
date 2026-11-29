@@ -1,4 +1,6 @@
 // Copyright 2026 INF3995-102
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -28,6 +30,7 @@ void StateManager::cancel_rth_goal()
 
 void StateManager::reset_return_home()
 {
+  ++rth_send_sequence_;
   cancel_rth_retry();
   rth_retry_count_ = 0;
   cancel_rth_goal();
@@ -43,7 +46,8 @@ void StateManager::complete_return_home()
   navigation_active_ = false;
   stop_robot();
   transition_to(
-    RobotState::IDLE,
+    RobotState::IDLE, rth_entry_ ?
+    "Returned to the safety zone, nearest its starting point" :
     "Returned to starting point (within 1m) and immobilized in stable posture");
 }
 
@@ -78,6 +82,48 @@ double StateManager::distance_to_home() const
     current_home_frame_x(), current_home_frame_y(), home_pose_.position.x, home_pose_.position.y);
 }
 
+void StateManager::aim_return_home()
+{
+  rth_entry_.reset();
+  if (!geofence_) {
+    return;
+  }
+  // Base unknown (no transform yet): stay in the zone, at its point nearest the robot.
+  std::optional<go2_nav::ZonePoint> base = base_in_map();
+  if (!base) {
+    RCLCPP_WARN(get_logger(), "Base position in map unknown, returning to the safety zone");
+    base = robot_position_in_map();
+  }
+  if (base && !geofence_->contains(*base, robot_radius_)) {
+    rth_entry_ = geofence_->entry_point(*base, go2_nav::GEOFENCE_ENTRY_DEPTH);
+  }
+}
+
+bool StateManager::rth_arrived() const
+{
+  const double tolerance = rth_entry_ ?
+    std::min(home_tolerance_, go2_nav::GEOFENCE_ENTRY_DEPTH - robot_radius_) : home_tolerance_;
+  if (distance_to_rth_target() > tolerance) {
+    return false;
+  }
+  if (!geofence_) {
+    return true;
+  }
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  return position && geofence_->contains(*position, robot_radius_);
+}
+
+double StateManager::distance_to_rth_target() const
+{
+  if (!rth_entry_) {
+    return distance_to_home();
+  }
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  return position ?
+         std::hypot(position->x - rth_entry_->x, position->y - rth_entry_->y) :
+         std::numeric_limits<double>::infinity();
+}
+
 bool StateManager::return_home()
 {
   if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING || !has_initial_pose_ ||
@@ -92,7 +138,11 @@ bool StateManager::return_home()
     return false;
   }
 
+  if (geofence_) {
+    apply_geofence(std::nullopt);
+  }
   reset_return_home();
+  aim_return_home();
   rth_abort_count_ = 0;
   rth_abort_distance_ = std::numeric_limits<double>::infinity();
 
@@ -100,8 +150,10 @@ bool StateManager::return_home()
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions
+  rth_stop_pending_ = true;
   const bool waiting_for_stop = stop_active_behavior(
     [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture) {
+      rth_stop_pending_ = false;
       if (state_ != RobotState::RETURNING) {
         return;
       }
@@ -119,6 +171,7 @@ bool StateManager::return_home()
   if (waiting_for_stop) {
     return true;
   }
+  rth_stop_pending_ = false;
 
   send_return_home_goal();
   navigation_active_ = true;
@@ -133,17 +186,36 @@ void StateManager::send_return_home_goal()
 
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
-  goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
-  goal.pose.pose = home_pose_;
+  if (rth_entry_) {
+    goal.pose.header.frame_id = MAP_FRAME;
+    goal.pose.pose.position.x = rth_entry_->x;
+    goal.pose.pose.position.y = rth_entry_->y;
+  } else {
+    goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
+    goal.pose.pose = home_pose_;
+  }
   if (is_unset(goal.pose.pose.orientation)) {
     goal.pose.pose.orientation.w = 1.0;
   }
 
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  const uint64_t sequence = ++rth_send_sequence_;
   options.goal_response_callback =
-    std::bind(&StateManager::rth_goal_response_callback, this, std::placeholders::_1);
+    [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
+      if (sequence != rth_send_sequence_) {
+        if (goal_handle && nav_client_) {
+          nav_client_->async_cancel_goal(goal_handle);
+        }
+        return;
+      }
+      rth_goal_response_callback(goal_handle);
+    };
   options.result_callback =
-    std::bind(&StateManager::rth_result_callback, this, std::placeholders::_1);
+    [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+      if (sequence == rth_send_sequence_) {
+        rth_result_callback(result);
+      }
+    };
 
   nav_client_->async_send_goal(goal, options);
 }
@@ -172,7 +244,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
         get_logger(),
         "Nav2 rejected return-home goal after %d retries. Transitioning to ERROR.",
         max_rth_retries_);
-      abort_return_home("Nav2 rejected return-home goal");
+      abort_return_home("Nav2 a refusé le retour à la base");
     }
     return;
   }
@@ -189,10 +261,10 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     return;
   }
 
-  const double dist = distance_to_home();
+  const double dist = distance_to_rth_target();
   const bool retry =
     result.code == rclcpp_action::ResultCode::ABORTED && rth_abort_count_ < abort_limit_;
-  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || dist <= home_tolerance_) {
+  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
     RCLCPP_INFO(
       get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
       dist, home_tolerance_);
@@ -223,8 +295,9 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
       "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
       static_cast<int>(result.code), dist, home_tolerance_);
     abort_return_home(
-      "Return-to-home navigation failed before reaching starting point (dist=" +
-      std::to_string(dist) + "m > tolerance " + std::to_string(home_tolerance_) + "m)");
+      "Retour à la base échoué à " +
+      (std::isfinite(dist) ? french_decimal(dist) + " m" : std::string("une distance inconnue")) +
+      " du but (tolérance " + french_decimal(home_tolerance_) + " m)");
   }
 }
 
@@ -239,11 +312,11 @@ void StateManager::return_home_callback(
   }
   if (!has_initial_pose_) {
     response->success = false;
-    response->message = "No initial pose recorded from /odom yet";
+    response->message = "Aucune position de départ enregistrée : pas encore d'odométrie";
     return;
   }
   response->success = return_home();
-  response->message = response->success ? "Return-home started" : "Return-home rejected";
+  response->message = response->success ? "Retour à la base lancé" : "Retour à la base refusé";
 }
 
 }  // namespace go2_state_manager

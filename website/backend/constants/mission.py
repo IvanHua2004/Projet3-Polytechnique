@@ -1,3 +1,5 @@
+from enum import StrEnum
+
 from constants.robot_types import AlgorithmId
 
 MISSION_DB_PATH = "data/missions.json"
@@ -10,8 +12,20 @@ DESCENDING_ORDER = "desc"
 DEFAULT_ALGORITHM_ID = AlgorithmId.FRONTIER_EXPLORATION
 # One mission at a time: a second one would take the first one's robots out of its record.
 MISSION_ALREADY_RUNNING = "Une mission est déjà en cours ({robots}) : arrêtez-la avant d'en démarrer une autre."
+DEFAULT_BATTERY_THRESHOLD = 30.0
 
 # How often a robot's battery and distance are saved while it is in a mission.
 TELEMETRY_PERIOD_SEC = 5.0
 # A robot standing still reports a pose that jitters: shorter moves are not counted as distance.
 MIN_STEP_M = 0.05
+
+
+class MissionKind(StrEnum):
+    EXPLORATION = "EXPLORATION"
+    TRAJECTORY = "TRAJECTORY"
+
+
+class MissionDeletion(StrEnum):
+    DELETED = "DELETED"
+    MISSING = "MISSING"
+    RUNNING = "RUNNING"

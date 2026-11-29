@@ -1,6 +1,7 @@
 import { MissionLimitOption } from '@app/constants/interfaces/mission-limit-option.interface';
 import { MissionSortOption } from '@app/constants/interfaces/mission-sort-option.interface';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 
 export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
@@ -9,6 +10,11 @@ export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
   [MissionStatus.Finished]: 'Terminée',
   [MissionStatus.Failed]: 'Échouée',
   [MissionStatus.Interrupted]: 'Interrompue',
+};
+
+export const MISSION_KIND_LABEL: Record<MissionKind, string> = {
+  [MissionKind.Exploration]: 'Exploration',
+  [MissionKind.Trajectory]: 'Trajectoire manuelle',
 };
 
 export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';
@@ -34,3 +40,5 @@ export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const DISTANCE_FORMAT = '1.1-1';
 
+// A mission still recording cannot be deleted.
+export const RUNNING_MISSION_STATUSES = [MissionStatus.Starting, MissionStatus.InProgress];

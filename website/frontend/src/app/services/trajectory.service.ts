@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, catchError, map, of } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, tap } from 'rxjs';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { ApiEndpoint } from '@app/constants/const/api.const';
@@ -11,6 +11,7 @@ import {
   TrajectoryUpdate,
   Waypoint,
 } from '@app/constants/interfaces/trajectory.interface';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
 const SHOWN_ON_MAP = [TrajectoryStatus.Running, TrajectoryStatus.Blocked];
@@ -18,25 +19,43 @@ const SHOWN_ON_MAP = [TrajectoryStatus.Running, TrajectoryStatus.Blocked];
 @Injectable({ providedIn: 'root' })
 export class TrajectoryService {
   private readonly http = inject(HttpClient);
+  private readonly robotData = inject(RobotDataService);
   private readonly latest = signal<ReadonlyMap<string, TrajectoryUpdate>>(new Map());
   private readonly blockedAlerts = signal<TrajectoryUpdate[]>([]);
   private readonly isPlanning = signal(false);
   private readonly robotId = signal<string | null>(null);
-  private readonly waypoints = signal<Waypoint[]>([]);
+  // One draft per robot, kept while another robot is being planned.
+  private readonly waypoints = signal<ReadonlyMap<string, Waypoint[]>>(new Map());
   private readonly busy = signal(false);
-  private readonly outcome = signal<TrajectoryResult | null>(null);
+  private readonly outcome = signal<TrajectoryResult[]>([]);
 
   readonly planning = this.isPlanning.asReadonly();
   readonly plannedRobotId = this.robotId.asReadonly();
-  readonly draft = this.waypoints.asReadonly();
+  readonly drafts = this.waypoints.asReadonly();
+  readonly draft = computed(() => this.draftOf(this.robotId()));
   readonly sending = this.busy.asReadonly();
-  readonly lastResult = this.outcome.asReadonly();
+  readonly results = this.outcome.asReadonly();
   readonly alerts = this.blockedAlerts.asReadonly();
   readonly maxWaypoints = MAX_WAYPOINTS;
+  // Robots launched together share the same moment; no robot gets a new trajectory until all are done.
+  readonly missionInProgress = this.robotData.missionInProgress;
 
   readonly shownOnMap = computed(() =>
     [...this.latest().values()].filter((trajectory) => SHOWN_ON_MAP.includes(trajectory.status)),
   );
+
+  readonly sendable = computed(() =>
+    [...this.waypoints()]
+      .filter(
+        ([robotId, points]) =>
+          points.length > 0 && this.canReceive(this.robotData.getById(robotId)),
+      )
+      .map(([robotId]) => robotId),
+  );
+
+  draftOf(robotId: string | null): Waypoint[] {
+    return robotId === null ? [] : (this.waypoints().get(robotId) ?? []);
+  }
 
   trajectoryOf(robotId: string): TrajectoryUpdate | undefined {
     return this.latest().get(robotId);
@@ -45,6 +64,7 @@ export class TrajectoryService {
   canReceive(robot: RobotStat | undefined): boolean {
     return (
       robot?.status === RobotStatus.Online &&
+      !this.missionInProgress() &&
       this.trajectoryOf(robot.id)?.status !== TrajectoryStatus.Running
     );
   }
@@ -59,57 +79,68 @@ export class TrajectoryService {
 
   setPlanning(planning: boolean): void {
     this.isPlanning.set(planning);
-    this.outcome.set(null);
-  }
-
-  quitPlanning(): void {
-    for (const trajectory of this.latest().values()) {
-      if (trajectory.status === TrajectoryStatus.Running) {
-        this.cancel(trajectory.id);
-      }
-    }
-    this.waypoints.set([]);
-    this.setPlanning(false);
+    this.outcome.set([]);
   }
 
   selectRobot(robotId: string): void {
-    if (this.robotId() !== robotId) {
-      this.robotId.set(robotId);
-      this.waypoints.set([]);
-    }
-    this.outcome.set(null);
+    this.robotId.set(robotId);
+    this.outcome.set([]);
   }
 
   addWaypoint(point: Waypoint): void {
-    if (this.robotId() === null || this.waypoints().length >= MAX_WAYPOINTS) {
+    const robotId = this.robotId();
+    if (robotId === null || this.draftOf(robotId).length >= MAX_WAYPOINTS) {
       return;
     }
-    this.waypoints.update((current) => [...current, point]);
-    this.outcome.set(null);
+    this.setDraft(robotId, [...this.draftOf(robotId), point]);
+    this.outcome.set([]);
+  }
+
+  refuse(message: string): void {
+    this.outcome.set([{ ok: false, message }]);
   }
 
   removeWaypoint(index: number): void {
-    this.waypoints.update((current) => current.filter((_, position) => position !== index));
+    this.editDraft((current) => current.filter((_, position) => position !== index));
   }
 
   removeLastWaypoint(): void {
-    this.waypoints.update((current) => current.slice(0, -1));
+    this.editDraft((current) => current.slice(0, -1));
   }
 
   clearDraft(): void {
-    this.waypoints.set([]);
-    this.outcome.set(null);
+    this.editDraft(() => []);
+    this.outcome.set([]);
   }
 
   replan(robotId: string): void {
     this.isPlanning.set(true);
     this.robotId.set(robotId);
-    this.waypoints.set([]);
-    this.outcome.set(null);
+    this.setDraft(robotId, []);
+    this.outcome.set([]);
     this.request(
       this.http.delete(this.url(robotId)),
       `${robotId} est prêt pour une nouvelle trajectoire`,
     );
+  }
+
+  private editDraft(change: (current: Waypoint[]) => Waypoint[]): void {
+    const robotId = this.robotId();
+    if (robotId !== null) {
+      this.setDraft(robotId, change(this.draftOf(robotId)));
+    }
+  }
+
+  private setDraft(robotId: string, points: Waypoint[]): void {
+    this.waypoints.update((current) => {
+      const next = new Map(current);
+      if (points.length > 0) {
+        next.set(robotId, points);
+      } else {
+        next.delete(robotId);
+      }
+      return next;
+    });
   }
 
   private dismiss(robotId: string): void {
@@ -118,18 +149,43 @@ export class TrajectoryService {
 
   send(): void {
     const robotId = this.robotId();
-    const waypoints = this.waypoints();
-    if (robotId === null || waypoints.length === 0 || this.busy()) {
+    if (robotId !== null) {
+      this.sendTo([robotId]);
+    }
+  }
+
+  sendAll(): void {
+    this.sendTo(this.sendable());
+  }
+
+  private sendTo(robotIds: string[]): void {
+    const ready = robotIds.filter(
+      (robotId) =>
+        this.draftOf(robotId).length > 0 && this.canReceive(this.robotData.getById(robotId)),
+    );
+    if (ready.length === 0 || this.busy()) {
       return;
     }
+    const requests = ready.map((robotId) => this.follow(robotId, this.draftOf(robotId)));
     this.busy.set(true);
-    this.request(
+    forkJoin(requests).subscribe((results) => {
+      this.busy.set(false);
+      this.outcome.set(results);
+    });
+  }
+
+  private follow(robotId: string, waypoints: Waypoint[]): Observable<TrajectoryResult> {
+    return this.answer(
       this.http.post(this.url(robotId), { waypoints }),
       `Trajectoire de ${waypoints.length} point(s) envoyée à ${robotId}`,
-      () => {
-        this.dismiss(robotId);
-        this.waypoints.set([]);
-      },
+      robotId,
+    ).pipe(
+      tap((result) => {
+        if (result.ok) {
+          this.dismiss(robotId);
+          this.setDraft(robotId, []);
+        }
+      }),
     );
   }
 
@@ -141,24 +197,25 @@ export class TrajectoryService {
     return `${environment.apiUrl}${ApiEndpoint.Robots}/${encodeURIComponent(robotId)}/${TRAJECTORY_PATH}`;
   }
 
-  private request(request: Observable<unknown>, success: string, onSuccess?: () => void): void {
-    request
-      .pipe(
-        map((): TrajectoryResult => ({ ok: true, message: success })),
-        catchError((error: HttpErrorResponse) => {
-          const reason = (error.error as { message?: string } | null)?.message;
-          return of({
-            ok: false,
-            message: reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas',
-          });
-        }),
-      )
-      .subscribe((result) => {
-        this.busy.set(false);
-        this.outcome.set(result);
-        if (result.ok) {
-          onSuccess?.();
-        }
-      });
+  private request(request: Observable<unknown>, success: string): void {
+    this.answer(request, success).subscribe((result) => this.outcome.set([result]));
+  }
+
+  private answer(
+    request: Observable<unknown>,
+    success: string,
+    robotId?: string,
+  ): Observable<TrajectoryResult> {
+    return request.pipe(
+      map((): TrajectoryResult => ({ ok: true, message: success })),
+      catchError((error: HttpErrorResponse) => {
+        const reason = (error.error as { message?: string } | null)?.message;
+        const prefix = robotId ? `${robotId} : ` : '';
+        return of({
+          ok: false,
+          message: `${prefix}${reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas'}`,
+        });
+      }),
+    );
   }
 }

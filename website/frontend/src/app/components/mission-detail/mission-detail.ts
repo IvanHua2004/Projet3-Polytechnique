@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, KeyValuePipe } from '@angular/common';
+import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
 import { Component, Resource, computed, input } from '@angular/core';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
@@ -7,7 +7,8 @@ import {
   EVENT_TIME_FORMAT,
   MISSION_STATUS_LABEL,
 } from '@app/constants/const/mission.const';
-import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
+import { TRAJECTORY_BLOCKED_EVENT, TRAJECTORY_BLOCKED_LABEL } from '@app/constants/const/trajectory.const';
 import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
@@ -21,7 +22,7 @@ import { formatDuration } from '@app/utils/duration';
 
 @Component({
   selector: 'app-mission-detail',
-  imports: [DatePipe, DecimalPipe, KeyValuePipe],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe],
   templateUrl: './mission-detail.html',
   styleUrl: './mission-detail.scss',
 })
@@ -54,10 +55,17 @@ export class MissionDetail {
   protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly statusLabel = MISSION_STATUS_LABEL;
 
-  // An alert among the events is spelled out; a robot state is shown as the log file has it.
+  // An alert among the events is spelled out, a robot state named as on the dashboard.
   protected eventLabel(event: MissionEventName): string {
+    if (event === TRAJECTORY_BLOCKED_EVENT) {
+      return TRAJECTORY_BLOCKED_LABEL;
+    }
     const cause = this.alertCause(event);
-    return cause === undefined ? event : SAFETY_CAUSE_LABEL[cause];
+    if (cause !== undefined) {
+      return SAFETY_CAUSE_LABEL[cause];
+    }
+    const status = STATUS_FOR_STATE.get(event as ContractState);
+    return status === undefined ? event : ROBOT_STATUS_LABEL[status];
   }
 
   // Where an alert's hazard is, or why a robot went to ERROR; empty for the rest.
@@ -70,7 +78,7 @@ export class MissionDetail {
 
   // A state is coloured like its status on the dashboard.
   protected eventClass(event: MissionEventName): string {
-    return this.alertCause(event) === undefined
+    return this.alertCause(event) === undefined && event !== TRAJECTORY_BLOCKED_EVENT
       ? `status-${STATUS_FOR_STATE.get(event as ContractState)}`
       : 'event-alert';
   }
