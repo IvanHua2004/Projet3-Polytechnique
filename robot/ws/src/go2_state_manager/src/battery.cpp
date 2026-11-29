@@ -78,7 +78,6 @@ void StateManager::return_home_on_low_battery()
 
 bool StateManager::away_from_home()
 {
-  aim_return_home();
   return !rth_arrived();
 }
 

@@ -14,6 +14,9 @@
     <span class="summary-item status-mission"
       >En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span
     >
+    <span class="summary-item status-moving"
+      >En déplacement: <strong>{{ count(robotStatus.Moving) }}</strong></span
+    >
     <span class="summary-item status-returning"
       >Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span
     >
@@ -116,15 +119,6 @@
             (keydown.space)="$event.stopPropagation()"
           >
             Identifier
-          </button>
-          <button
-            class="rth-button"
-            [disabled]="!canReturnHome(robot)"
-            (click)="returnRobotToHome($event, robot)"
-            (keydown.enter)="$event.stopPropagation()"
-            (keydown.space)="$event.stopPropagation()"
-          >
-            RTH
           </button>
         </div>
         @if (identifyError(robot.id); as message) {
@@ -281,14 +275,14 @@
       }
     </span>
     <div class="mission-action-buttons">
+      <button
+        class="rth-mission-btn"
+        [disabled]="returningHome() || !canReturnFleetHome()"
+        (click)="returnToHome()"
+      >
+        Retour à la base
+      </button>
       @if (missionRunning()) {
-        <button
-          class="rth-mission-btn"
-          [disabled]="returnHomeRequested() || !canReturnMissionHome()"
-          (click)="returnToHome()"
-        >
-          Retour à la base
-        </button>
         <button class="stop-mission-btn" (click)="stopMission()">Terminer la mission</button>
       } @else {
         <button

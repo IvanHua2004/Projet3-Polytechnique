@@ -99,10 +99,6 @@ STATE_MANAGER_INTERNALS:
   void complete_return_home();
   void abort_return_home(const std::string & reason);
   double distance_to_home() const;
-  // To the safety zone's point nearest the base when the base is outside the zone, else home.
-  void aim_return_home();
-  double distance_to_rth_target() const;
-  // Near enough the target, and with the body inside the safety zone if there is one.
   bool rth_arrived() const;
   double current_home_frame_x() const;
   double current_home_frame_y() const;
@@ -144,7 +140,6 @@ STATE_MANAGER_INTERNALS:
   std::vector<go2_nav::ZonePoint> other_robot_positions() const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
-  std::optional<go2_nav::ZonePoint> base_in_map() const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
@@ -233,8 +228,6 @@ STATE_MANAGER_INTERNALS:
   bool entering_geofence_{false};
   // The automatic return home under the battery threshold was sent; cleared above it.
   bool low_battery_return_sent_{false};
-  // Where a return home stops when the base is outside the safety zone (map frame).
-  std::optional<go2_nav::ZonePoint> rth_entry_;
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};

@@ -16,7 +16,6 @@ namespace
 using go2_msgs::msg::RobotState;
 using go2_msgs::msg::TrajectoryStatus;
 using NavigateToPose = nav2_msgs::action::NavigateToPose;
-using GoalHandleResult = go2_state_manager::GoalHandleNavigateToPose::WrappedResult;
 
 constexpr double EPSILON = 1e-6;
 
@@ -136,27 +135,32 @@ TEST_F(GeofenceTest, TakesAZoneAwayFromItsBase)
   EXPECT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0), true)->success);
 }
 
-// RTH removes any active safety zone so the robot returns all the way home
-// and the operator must define a new zone afterwards.
 TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
 {
+  std::vector<geometry_msgs::msg::PolygonStamped> zones;
+  auto subscription = exploration_node->create_subscription<geometry_msgs::msg::PolygonStamped>(
+    "geofence", rclcpp::QoS(1).reliable().transient_local(),
+    [&zones](const geometry_msgs::msg::PolygonStamped & zone) {zones.push_back(zone);});
   ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
-  ASSERT_TRUE(manager->geofence_.has_value());
   ASSERT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, RobotState::RETURNING);
   EXPECT_FALSE(manager->geofence_.has_value());
-  EXPECT_FALSE(manager->rth_entry_.has_value());
   EXPECT_FALSE(manager->reentry_pending_);
+  EXPECT_TRUE(manager->rth_arrived());
+  spin_nodes();
+  ASSERT_FALSE(zones.empty());
+  EXPECT_TRUE(zones.back().polygon.points.empty());
 
-  // A new zone set while returning still aims as far as the new zone allows.
-  ASSERT_TRUE(set(rectangle(3.0, -1.0, 6.0, 1.0))->success);
-  EXPECT_EQ(manager->state_, RobotState::RETURNING);
-  ASSERT_TRUE(manager->rth_entry_.has_value());
-  EXPECT_NEAR(manager->rth_entry_->x, 3.0 + go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
+  const auto refused = set(rectangle(3.0, -1.0, 6.0, 1.0));
+  EXPECT_FALSE(refused->success);
+  EXPECT_EQ(
+    refused->message, "La zone de sécurité est indisponible pendant le retour à la base");
+  EXPECT_FALSE(manager->geofence_.has_value());
+  EXPECT_TRUE(set({})->success);
 
-  // The zone removed: home again.
-  ASSERT_TRUE(set({})->success);
-  EXPECT_FALSE(manager->rth_entry_.has_value());
+  manager->complete_return_home();
+  EXPECT_EQ(manager->state_, RobotState::IDLE);
+  EXPECT_FALSE(manager->geofence_.has_value());
 }
 
 TEST_F(GeofenceTest, ClearsGeofenceEvenWhenBaseIsInsideTheZone)
@@ -164,17 +168,6 @@ TEST_F(GeofenceTest, ClearsGeofenceEvenWhenBaseIsInsideTheZone)
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
   EXPECT_FALSE(manager->geofence_.has_value());
-  EXPECT_FALSE(manager->rth_entry_.has_value());
-}
-
-TEST_F(GeofenceTest, FindsABaseKeptInTheRobotsOwnMap)
-{
-  manager->home_frame_id_ = "go2/map";
-  place("map", "go2/map", 2.5, 0.0);
-  const auto base = manager->base_in_map();
-  ASSERT_TRUE(base.has_value());
-  EXPECT_NEAR(base->x, 2.5, EPSILON);
-  EXPECT_NEAR(base->y, 0.0, EPSILON);
 }
 
 TEST_F(GeofenceTest, ValidateOnlyAppliesNothing)
@@ -360,56 +353,6 @@ TEST_F(GeofenceTest, RemovingTheZoneEndsTheWalkIn)
   EXPECT_EQ(manager->state_, RobotState::IDLE);
   EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité a été retirée");
   EXPECT_FALSE(manager->reentry_pending_);
-}
-
-TEST_F(GeofenceTest, TurnsABaseKeptInARotatedMap)
-{
-  manager->home_frame_id_ = "go2/map";
-  manager->home_pose_.position.x = 1.0;
-  geometry_msgs::msg::TransformStamped transform;
-  transform.header.frame_id = "map";
-  transform.child_frame_id = "go2/map";
-  transform.transform.translation.x = 2.0;
-  transform.transform.rotation.z = std::sin(M_PI / 4.0);
-  transform.transform.rotation.w = std::cos(M_PI / 4.0);
-  manager->tf_buffer_->setTransform(transform, "test", true);
-
-  const auto base = manager->base_in_map();
-  ASSERT_TRUE(base.has_value());
-  EXPECT_NEAR(base->x, 2.0, EPSILON);
-  EXPECT_NEAR(base->y, 1.0, EPSILON);
-}
-
-TEST_F(GeofenceTest, ArrivesOnlyWithItsBodyInsideTheZone)
-{
-  ASSERT_TRUE(manager->return_home());
-  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
-  place_robot(2.0, 0.0);
-  EXPECT_FALSE(manager->rth_arrived());
-  place_robot(2.6, 0.0);
-  EXPECT_TRUE(manager->rth_arrived());
-}
-
-TEST_F(GeofenceTest, AnUnknownDistanceIsSaidSo)
-{
-  ASSERT_TRUE(manager->return_home());
-  ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
-  GoalHandleResult result;
-  result.code = rclcpp_action::ResultCode::CANCELED;
-  manager->rth_result_callback(result);
-  EXPECT_EQ(manager->state_, RobotState::ERROR);
-  EXPECT_NE(manager->error_reason_.find("distance inconnue"), std::string::npos)
-    << manager->error_reason_;
-}
-
-TEST_F(GeofenceTest, AimsInsideTheZoneWithoutTheBasesPosition)
-{
-  manager->home_frame_id_ = "go2/map";
-  place_robot(5.0, 0.0);
-  ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
-  manager->aim_return_home();
-  ASSERT_TRUE(manager->rth_entry_.has_value());
-  EXPECT_NEAR(manager->rth_entry_->x, 3.0 - go2_nav::GEOFENCE_ENTRY_DEPTH, EPSILON);
 }
 
 // Two robots outside: the one nearer the zone takes its nearest point, the other one keeps clear.

@@ -1,9 +1,7 @@
 // Copyright 2026 INF3995-102
 // The operator's safety zone (R.F.19), published latched for the costmaps and the explorer.
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -94,16 +92,7 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
     RCLCPP_INFO(get_logger(), "Zone de sécurité retirée");
   }
 
-  if (state_ == RobotState::RETURNING) {
-    reset_return_home();
-    aim_return_home();
-    rth_abort_count_ = 0;
-    rth_abort_distance_ = std::numeric_limits<double>::infinity();
-    // A stop still pending sends the goal once Nav2 has settled.
-    if (!rth_stop_pending_) {
-      send_return_home_goal();
-    }
-  } else if (state_ == RobotState::NAVIGATING) {
+  if (state_ == RobotState::NAVIGATING) {
     if (entering_geofence_) {
       // Sent again towards the new zone at the next tick.
       end_trajectory(
@@ -216,29 +205,6 @@ std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
   }
 }
 
-std::optional<go2_nav::ZonePoint> StateManager::base_in_map() const
-{
-  if (!has_initial_pose_) {
-    return std::nullopt;
-  }
-  const go2_nav::ZonePoint base{home_pose_.position.x, home_pose_.position.y};
-  if (home_frame_id_.empty() || home_frame_id_ == MAP_FRAME) {
-    return base;
-  }
-  try {
-    const auto t = tf_buffer_->lookupTransform(
-      MAP_FRAME, home_frame_id_, tf2::TimePointZero).transform;
-    const double yaw = std::atan2(
-      2.0 * (t.rotation.w * t.rotation.z + t.rotation.x * t.rotation.y),
-      1.0 - 2.0 * (t.rotation.y * t.rotation.y + t.rotation.z * t.rotation.z));
-    return go2_nav::ZonePoint{
-      t.translation.x + std::cos(yaw) * base.x - std::sin(yaw) * base.y,
-      t.translation.y + std::sin(yaw) * base.x + std::cos(yaw) * base.y};
-  } catch (const tf2::TransformException &) {
-    return std::nullopt;
-  }
-}
-
 void StateManager::set_geofence_callback(
   const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
   std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response)
@@ -246,6 +212,11 @@ void StateManager::set_geofence_callback(
   if (!valid_robot(request->robot_id)) {
     response->success = false;
     response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (state_ == RobotState::RETURNING && !request->vertices.empty()) {
+    response->success = false;
+    response->message = "La zone de sécurité est indisponible pendant le retour à la base";
     return;
   }
   std::optional<go2_nav::Geofence> zone;

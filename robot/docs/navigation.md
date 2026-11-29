@@ -445,9 +445,9 @@ shared `map` frame. It also:
   does so to a robot back online) changes nothing, and a low battery does not
   turn the walk in into a return home.
 
-A return home goes to the base when the robot's body fits there inside the
-zone, and otherwise to the zone's point nearest the base, 0.7 m inside: it
-never leaves the zone. A new zone during the return aims it again.
+A return home overrides the zone: the robot drops it and goes straight to its
+base, and while `RETURNING` it refuses a new zone but takes its removal. The
+backend removes the zone for the whole fleet on a return to base.
 
 `go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
 the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
