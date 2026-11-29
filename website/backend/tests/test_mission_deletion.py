@@ -6,6 +6,7 @@ from constants.mission import MissionDeletion
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
 from main import app
+from schemas import parse_mission_ids
 
 
 @pytest.fixture
@@ -90,6 +91,13 @@ def test_only_the_missions_chosen_are_deleted(client, missions):
 def test_mission_ids_that_are_not_a_list_of_numbers_are_refused(client, missions, ids):
     assert client.delete(f"/api/missions?ids={ids}").status_code == BAD_REQUEST_CODE
     assert missions.mission(1) is not None
+
+
+def test_mission_ids_are_read_in_order_and_no_list_means_none():
+    assert parse_mission_ids("3,1,3") == [3, 1, 3]
+    assert parse_mission_ids(None) is None
+    with pytest.raises(ValueError, match="« 1,x »"):
+        parse_mission_ids("1,x")
 
 
 def test_a_running_mission_chosen_is_kept(client, missions):

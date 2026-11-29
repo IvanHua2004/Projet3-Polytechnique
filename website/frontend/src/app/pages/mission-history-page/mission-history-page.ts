@@ -90,7 +90,9 @@ export class MissionHistoryPage {
   );
 
   // Checked and still deletable: a mission that started running or went away drops out.
-  protected readonly selection = computed(() => this.deletableIds().filter((id) => this.checked().has(id)));
+  protected readonly selection = computed(() =>
+    this.deletableIds().filter((id) => this.checked().has(id)),
+  );
 
   protected readonly allSelected = computed(
     () => this.deletableIds().length > 0 && this.selection().length === this.deletableIds().length,
@@ -137,7 +139,9 @@ export class MissionHistoryPage {
 
   protected sortBy(sort: MissionSort): void {
     if (this.sort() === sort) {
-      this.order.update((order) => (order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending));
+      this.order.update((order) =>
+        order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending,
+      );
       return;
     }
     this.sort.set(sort);
@@ -215,7 +219,7 @@ export class MissionHistoryPage {
     request.subscribe({
       next: (answer) => {
         if (chosen !== null) {
-          this.checked.update((current) => new Set([...current].filter((checkedId) => !chosen.includes(checkedId))));
+          this.uncheck(chosen);
         }
         this.finishDelete({ accepted: true, message: answer.message });
         this.missionList.reload();
@@ -233,6 +237,11 @@ export class MissionHistoryPage {
         });
       },
     });
+  }
+
+  private uncheck(ids: readonly number[]): void {
+    const removed = new Set(ids);
+    this.checked.update((current) => new Set([...current].filter((id) => !removed.has(id))));
   }
 
   private finishDelete(result: MissionCommandResult): void {

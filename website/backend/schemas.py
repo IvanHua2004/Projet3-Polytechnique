@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -5,6 +6,7 @@ from pydantic_core import PydanticCustomError
 
 from constants.command import MAX_PLAN_STEPS, MAX_WAIT_SEC, CommandAction, DashboardPage
 from constants.geofence import MAX_COORDINATE_M, MIN_AREA_M2, MIN_SIDE_M, SIZE_TOLERANCE_M
+from constants.mission import MISSION_IDS_PATTERN
 from constants.server import ROBOT_IDS
 from constants.trajectory import MAX_WAYPOINTS
 
@@ -108,3 +110,12 @@ def validation_message(error: ValidationError) -> str:
     message = french(first.get("ctx") or {}) if french else first["msg"]
     location = ".".join(str(part) for part in first["loc"])
     return f"{location} : {message}" if location else message
+
+
+def parse_mission_ids(raw: str | None) -> list[int] | None:
+    """The missions of "1,2,3", None for no list at all; ValueError if malformed or empty."""
+    if raw is None:
+        return None
+    if not re.fullmatch(MISSION_IDS_PATTERN, raw):
+        raise ValueError(f"Identifiants de mission invalides : « {raw} »")
+    return [int(mission_id) for mission_id in raw.split(",")]

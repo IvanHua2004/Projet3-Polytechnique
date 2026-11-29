@@ -4,6 +4,7 @@ import math
 import threading
 import time
 from collections import deque
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from tinydb import TinyDB
@@ -246,7 +247,7 @@ class MissionLogger:
             self._missions.remove(doc_ids=[mission_id])
             return MissionDeletion.DELETED
 
-    def delete_finished(self, mission_ids=None):
+    def delete_finished(self, mission_ids: Iterable[int] | None = None) -> int:
         """Delete every mission that is over, or those of mission_ids; return how many."""
         with self._lock:
             if mission_ids is None:

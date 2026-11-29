@@ -13,6 +13,9 @@ DEFAULT_ALGORITHM_ID = AlgorithmId.FRONTIER_EXPLORATION
 # One mission at a time: a second one would take the first one's robots out of its record.
 MISSION_ALREADY_RUNNING = "Une mission est déjà en cours ({robots}) : arrêtez-la avant d'en démarrer une autre."
 DEFAULT_BATTERY_THRESHOLD = 30.0
+# ?ids= of DELETE /api/missions: digits and commas only, so an empty or malformed list never reads as
+# "every mission".
+MISSION_IDS_PATTERN = r"\d+(,\d+)*"
 
 # How often a robot's battery and distance are saved while it is in a mission.
 TELEMETRY_PERIOD_SEC = 5.0
