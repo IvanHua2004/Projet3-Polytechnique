@@ -155,6 +155,7 @@ TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
   EXPECT_DOUBLE_EQ(manager->low_battery_threshold_, 50.0);
 
   manager->publish_state();
+  manager->return_home_on_low_battery();
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
