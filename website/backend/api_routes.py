@@ -49,7 +49,8 @@ from path_planner import PlanningError, robot_obstacles
 from robot_client import RobotUnavailable, UnknownRobot
 from fleet import ask_robots, remove_geofence, results, return_home, share_geofence
 from socket_events import emit_missions_update, emit_obstacles_update
-from schemas import CommandPlanSchema, GeofenceSchema, TrajectorySchema, validation_message
+from schemas import CommandPlanSchema, GeofenceSchema, TrajectorySchema, parse_mission_ids, validation_message
+
 api = Blueprint("api", __name__)
 
 logger = logging.getLogger(__name__)
@@ -274,14 +275,12 @@ def delete_mission(mission_id):
 
 
 @api.route("/api/missions", methods=["DELETE"])
-def delete_finished_missions():
+def delete_finished_missions() -> tuple[Response, int]:
     """Every mission that is over, or those of ?ids=1,2,3; the ones running stay."""
-    ids = request.args.get("ids")
     try:
-        chosen = None if ids is None else [int(mission_id) for mission_id in ids.split(",")]
-    except ValueError:
-        message = f"Identifiants de mission invalides : {ids}"
-        return jsonify(status=MissionStatus.ERROR, message=message), BAD_REQUEST_CODE
+        chosen = parse_mission_ids(request.args.get("ids"))
+    except ValueError as error:
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), BAD_REQUEST_CODE
     deleted = mission_logger.delete_finished(chosen)
     logger.info("%d finished mission(s) deleted", deleted)
     emit_missions_update()

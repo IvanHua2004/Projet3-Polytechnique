@@ -371,7 +371,7 @@ To test the low-battery return-home threshold without waiting for the battery
 model to drain, start the simulation at or below the default 30% threshold:
 
 ```bash
-ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
+ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30.0
 ```
 
 To keep the value fixed for the entire run, add

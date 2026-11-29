@@ -139,14 +139,32 @@ target_link_libraries(go2_nav_cliff_layer
   ${sensor_msgs_TARGETS}
 )
 
-# The operator's safety zone as plane geometry (R.F.19). Free of ROS, so it is
+# The operator's safety zone as plane geometry (R.F.19), and how far toward a goal off a
+# robot's own map Nav2 can go. Free of ROS, so it is
 # unit tested; exported, as the state manager and the explorer use it too.
-add_library(go2_nav_geofence STATIC src/geofence.cpp)
+add_library(go2_nav_geofence STATIC src/geofence.cpp src/map_reach.cpp)
 target_include_directories(go2_nav_geofence PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
 set_target_properties(go2_nav_geofence PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The robots in TF and the step toward a goal on a robot's own map, shared by the state manager
+# and the explorer.
+add_library(go2_nav_robot_frames STATIC src/robot_frames.cpp)
+target_include_directories(go2_nav_robot_frames PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+target_link_libraries(go2_nav_robot_frames PUBLIC
+  go2_nav_geofence
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+)
+set_target_properties(go2_nav_robot_frames PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Outside the safety zone made lethal in both costmaps, loaded by Nav2's costmaps.
 add_library(go2_nav_geofence_layer SHARED src/geofence_layer.cpp)
@@ -171,14 +189,16 @@ install(TARGETS cliff_guard ground_filter map_merger robot_scan_filter
 install(TARGETS go2_nav_escape go2_nav_cliff_layer go2_nav_geofence_layer
   LIBRARY DESTINATION lib
 )
-install(TARGETS go2_nav_geofence
+install(TARGETS go2_nav_geofence go2_nav_robot_frames
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
 )
-install(FILES include/go2_nav/geofence.hpp
+install(FILES include/go2_nav/geofence.hpp include/go2_nav/map_reach.hpp
+  include/go2_nav/robot_frames.hpp
   DESTINATION include/${PROJECT_NAME}/go2_nav
 )
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(geometry_msgs nav_msgs rclcpp tf2 tf2_ros)
 
 install(DIRECTORY behavior_trees config launch maps
   DESTINATION share/${PROJECT_NAME}
@@ -210,6 +230,12 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_geofence test/test_geofence.cpp)
   target_link_libraries(test_geofence go2_nav_geofence)
+
+  ament_add_gtest(test_map_reach test/test_map_reach.cpp)
+  target_link_libraries(test_map_reach go2_nav_geofence)
+
+  ament_add_gtest(test_robot_frames test/test_robot_frames.cpp)
+  target_link_libraries(test_robot_frames go2_nav_robot_frames)
 
   ament_add_gtest(test_geofence_layer test/test_geofence_layer.cpp)
   target_link_libraries(test_geofence_layer go2_nav_geofence_layer)

@@ -22,6 +22,8 @@
 
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_nav/geofence.hpp"
+#include "go2_nav/map_reach.hpp"
+#include "go2_nav/robot_frames.hpp"
 #include "go2_self_exploration/frontier_explorer.hpp"
 #include "go2_msgs/msg/exploration_goal.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
@@ -88,8 +90,6 @@ private:
   // at most MAX_ROUTE_CHANGES times per goal, or wriggling between two routes would never end.
   static constexpr double ROUTE_CHANGE_DISTANCE = 3.0;
   static constexpr int MAX_ROUTE_CHANGES = 3;
-  // Between two robots' entry points into the safety zone, beyond their two bodies (m).
-  static constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
 
   FrontierExplorer explorer_;
   nav_msgs::msg::OccupancyGrid::SharedPtr latest_map_;
@@ -106,6 +106,9 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
   rclcpp::Subscription<geometry_msgs::msg::PolygonStamped>::SharedPtr zone_subscription_;
   std::optional<go2_nav::Geofence> zone_;
+  // This robot's own SLAM map, the only one its Nav2 plans on; latest_map_ is the merged one.
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
   rclcpp::Service<go2_msgs::srv::StartExploration>::SharedPtr start_service_;
   rclcpp::Service<go2_msgs::srv::StopExploration>::SharedPtr stop_service_;
   GoalHandleNavigateToPose::SharedPtr active_goal_handle_;
@@ -132,6 +135,9 @@ private:
   // Only the latest goal's feedback and result count.
   uint64_t goal_sequence_{0};
   int entry_attempts_{0};
+  // Nearest the robot has come to the zone's entry: getting closer resets entry_attempts_.
+  double entry_distance_{std::numeric_limits<double>::infinity()};
+  std::optional<go2_nav::ZonePoint> last_entry_;
   robot_utils::Point2D last_goal_position_{0.0, 0.0};
   rclcpp::Time last_goal_sent_at_{0, 0, RCL_ROS_TIME};
   std::vector<BannedGoal> banned_goals_;
@@ -161,8 +167,6 @@ private:
   void onZone(const geometry_msgs::msg::PolygonStamped & zone);
   bool sendZoneEntryGoal(const robot_utils::Point2D & robot_position);
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
-  // In the map frame, from TF: every other <ns>/base_footprint.
-  std::vector<go2_nav::ZonePoint> otherRobotPositions();
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry = false);
   void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);
