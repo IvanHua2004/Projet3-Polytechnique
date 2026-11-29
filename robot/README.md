@@ -62,12 +62,19 @@ cd robot
   else
     printf 'COMPOSE_FILE=docker-compose.yml\n'
   fi; } > .env
-ln -sf robot/.env ../.env
+if command -v nvidia-smi > /dev/null && nvidia-smi -L > /dev/null 2>&1 &&
+   command -v nvidia-ctk > /dev/null; then
+  sed '/^COMPOSE_FILE=/s|$|:website/docker-compose.nvidia.yml|' .env > ../.env
+else
+  cp .env ../.env
+fi
 ```
 
-The link gives the whole system, started from the repository root, the same
-settings. Docker Compose reads `.env` automatically, so this is a one-off, and
-it is why none of the commands in this file need `-f` flags. Do not skip it.
+The second `.env`, at the repository root, gives the whole system the same
+settings, plus the website's language model on an NVIDIA GPU when there is one.
+Docker Compose reads `.env` automatically, so this is a one-off, and it is why
+none of the commands in this file need `-f` flags. Do not skip it. Rerun the
+whole snippet after changing GPU, rather than editing one of the two files.
 Three things depend on it:
 
 - `UID` and `GID`. Bash does not set `GID` at all and makes `UID` readonly, so
@@ -75,10 +82,11 @@ Three things depend on it:
   falls back to uid 1000, which is wrong for anyone whose account is not 1000
   and leaves root-owned files in `ws/build` and `ws/install`. If that already
   happened: `sudo chown -R $USER:$USER ws`.
-- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU. The snippet
-  detects this for you. The website's language model runs on an NVIDIA GPU by
-  default; without one, add `website/docker-compose.cpu.yml` to it, as that
-  file explains.
+- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU, and, in the
+  root `.env`, an NVIDIA GPU for the website's language model when you have one
+  and the NVIDIA Container Toolkit (`nvidia-ctk`). The snippet detects both for
+  you. Without them, the model runs on the CPU, at about a minute per plan; see
+  [website/docker-compose.nvidia.yml](../website/docker-compose.nvidia.yml).
 - `RENDER_GID` and `VIDEO_GID`. `/dev/dri/renderD128` is owned by `root:render`
   with mode 660, so mounting the device is not enough on its own; the container
   user has to be in that group. These ids differ between machines. Get them

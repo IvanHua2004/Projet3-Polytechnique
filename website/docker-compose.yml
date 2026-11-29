@@ -36,10 +36,8 @@ services:
   # A download cut short by stopping the stack resumes at the next start.
   ollama:
     image: ollama/ollama:0.40.16
-    # On the CPU, next to Gazebo, a plan takes about a minute; on an NVIDIA GPU, a few
-    # seconds. This needs the NVIDIA Container Toolkit: without it (a Mac, an AMD or
-    # Intel GPU) the container does not start, so use docker-compose.cpu.yml there.
-    gpus: all
+    # On the CPU here, so that it starts on any machine: next to Gazebo, a plan takes
+    # about a minute. docker-compose.nvidia.yml moves it to an NVIDIA GPU (a few seconds).
     volumes:
       - ollama:/root/.ollama
     ports:
