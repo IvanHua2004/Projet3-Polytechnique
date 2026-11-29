@@ -93,6 +93,11 @@ class MissionLogger:
                         self._record(entry, distance)
             return mission_id
 
+    def running_robots(self):
+        """The robots still in a mission running, whatever its kind; empty when none is."""
+        with self._lock:
+            return set().union(*(mission["robots"] for mission in self._open_missions.values()))
+
     def log(self, robot_id, event, distance=None, **details):
         """Record an event and its details (a reason, a position); return whether it went into the mission running."""
         with self._lock:

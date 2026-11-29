@@ -10,6 +10,8 @@ DEFAULT_MISSION_SORT = "date"
 MISSION_SORT_ORDERS = ("asc", "desc")
 DESCENDING_ORDER = "desc"
 DEFAULT_ALGORITHM_ID = AlgorithmId.FRONTIER_EXPLORATION
+# One mission at a time: a second one would take the first one's robots out of its record.
+MISSION_ALREADY_RUNNING = "Une mission est déjà en cours ({robots}) : arrêtez-la avant d'en démarrer une autre."
 DEFAULT_BATTERY_THRESHOLD = 30.0
 
 # How often a robot's battery and distance are saved while it is in a mission.

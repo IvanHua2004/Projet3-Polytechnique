@@ -2,14 +2,18 @@ import logging
 import math
 import re
 import time
-from collections.abc import Callable
 
 from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
 
+import command_executor
+import nl_translator
+from constants.command import MAX_INSTRUCTION_LENGTH, CommandAction, CommandStatus
 from constants.geofence import GEOFENCE_LOCKED_MESSAGE
 from constants.http_status import (
+    ACCEPTED_CODE,
     BAD_REQUEST_CODE,
+    COMMAND_UNAVAILABLE_CODE,
     MISSION_REFUSED_CODE,
     NOT_FOUND_CODE,
     NOT_IMPLEMENTED_CODE,
@@ -22,6 +26,7 @@ from constants.mission import (
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_MISSION_SORT,
     DESCENDING_ORDER,
+    MISSION_ALREADY_RUNNING,
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
     MissionDeletion,
@@ -44,8 +49,7 @@ from path_planner import PlanningError, robot_obstacles
 from robot_client import RobotUnavailable, UnknownRobot
 from fleet import ask_robots, remove_geofence, results, return_home, share_geofence
 from socket_events import emit_missions_update, emit_obstacles_update
-from schemas import GeofenceSchema, TrajectorySchema, validation_message
-
+from schemas import CommandPlanSchema, GeofenceSchema, TrajectorySchema, validation_message
 api = Blueprint("api", __name__)
 
 logger = logging.getLogger(__name__)
@@ -414,16 +418,19 @@ def battery_threshold():
 
     _battery_threshold = threshold
     robot_ids, results, status_code = _send_to_robots(
-        lambda robot_id: robot_client.set_battery_threshold(robot_id, threshold))
+        lambda robot_id: robot_client.set_battery_threshold(robot_id, threshold), _requested_robots())
     logger.info("Battery threshold set to %.1f%%: %s", threshold, results)
     status = MissionStatus.ERROR if status_code != OK_CODE else "ok"
     return jsonify(status=status, threshold=_battery_threshold, robots=robot_ids, results=results), status_code
 
 
-def _send_to_robots(command: Callable[[str], tuple[bool, str]],
-                    skip: Callable[[str], bool] = lambda robot_id: False) -> tuple[list[str], dict, int]:
-    requested = (request.get_json(silent=True) or {}).get("robots") or robot_client.robot_ids
-    robot_ids = [robot_id for robot_id in requested if not skip(robot_id)]
+def _requested_robots():
+    return (request.get_json(silent=True) or {}).get("robots")
+
+
+def _send_to_robots(command, robot_ids=None, skip=lambda robot_id: False):
+    """Send the command to robot_ids (every robot if empty), except those skip() excludes."""
+    robot_ids = [robot_id for robot_id in (robot_ids or robot_client.robot_ids) if not skip(robot_id)]
     answers = ask_robots(command, robot_ids)
     return robot_ids, results(answers), _fleet_status_code(answers)
 
@@ -438,18 +445,29 @@ def _fleet_status_code(answers: dict) -> int:
     return MISSION_REFUSED_CODE
 
 
-@api.route("/api/mission/start", methods=["POST"])
-def start_mission():
+def _start_robots(robot_ids):
+    """Start a mission on the robots and record it, whether the dashboard or a plan asked."""
+    running = mission_logger.running_robots()
+    if running:
+        message = MISSION_ALREADY_RUNNING.format(robots=", ".join(sorted(running)))
+        robot_ids = robot_ids or robot_client.robot_ids
+        return robot_ids, {robot_id: {"accepted": False, "message": message} for robot_id in robot_ids}, \
+            MISSION_REFUSED_CODE, None
     requested_at = time.monotonic()
     robot_ids, results, status_code = _send_to_robots(
-        lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID))
+        lambda robot_id: robot_client.start_mission(robot_id, DEFAULT_ALGORITHM_ID), robot_ids)
     logger.info("Mission start: %s", results)
     mission_id = None
     if status_code == OK_CODE:
         mission_id = mission_logger.start(
             [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
         emit_missions_update()
+    return robot_ids, results, status_code, mission_id
 
+
+@api.route("/api/mission/start", methods=["POST"])
+def start_mission():
+    robot_ids, results, status_code, mission_id = _start_robots(_requested_robots())
     status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, algorithmId=DEFAULT_ALGORITHM_ID,
                    results=results, missionId=mission_id), status_code
@@ -457,9 +475,54 @@ def start_mission():
 
 @api.route("/api/mission/stop", methods=["POST"])
 def stop_mission() -> tuple[Response, int]:
+    # The operator's stop wins over a natural-language plan's next steps.
+    command_executor.cancel()
     robot_ids, results, status_code = _send_to_robots(
-        robot_client.stop_mission, robot_client.is_following_trajectory)
+        robot_client.stop_mission, _requested_robots(), skip=robot_client.is_following_trajectory)
+
     logger.info("Mission stop: %s", results)
 
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
+
+
+# --- Natural-language commands (R.F.21) ---
+
+
+# The robot actions a plan can hold; command_executor runs wait and open_page itself.
+_COMMAND_ACTIONS = {
+    CommandAction.START_MISSION: lambda robot_ids: _start_robots(robot_ids)[:3],
+    CommandAction.STOP_MISSION: lambda robot_ids: _send_to_robots(robot_client.stop_mission, robot_ids),
+    CommandAction.RETURN_TO_BASE: lambda robot_ids: _send_to_robots(robot_client.return_home, robot_ids),
+    CommandAction.IDENTIFY: lambda robot_ids: _send_to_robots(robot_client.identify, robot_ids),
+}
+
+
+@api.route("/api/command/interpret", methods=["POST"])
+def interpret_command():
+    body = request.get_json(silent=True)
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_INSTRUCTION_LENGTH:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"text must be 1 to {MAX_INSTRUCTION_LENGTH} characters"), BAD_REQUEST_CODE
+    in_mission = mission_logger.running_robots()
+    robots = [{**robot, "in_mission": robot["id"] in in_mission} for robot in robot_client.robots()]
+    try:
+        plan = nl_translator.interpret(text.strip(), robots)
+    except nl_translator.TranslationUnavailable as error:
+        logger.warning("Instruction %r not translated: %s", text, error)
+        return jsonify(status=MissionStatus.ERROR, message=str(error)), COMMAND_UNAVAILABLE_CODE
+    return jsonify(plan), OK_CODE
+
+
+@api.route("/api/command/execute", methods=["POST"])
+def execute_command():
+    # Checked again: the steps come back from the browser, not straight from the model.
+    try:
+        steps = CommandPlanSchema.model_validate(request.get_json(silent=True)).model_dump(mode="json")["steps"]
+    except ValidationError as error:
+        return jsonify(status=MissionStatus.ERROR, message=validation_message(error)), BAD_REQUEST_CODE
+    if not command_executor.start(steps, _COMMAND_ACTIONS):
+        return jsonify(status=MissionStatus.ERROR, message="Another plan is still running"), MISSION_REFUSED_CODE
+    logger.info("Natural-language plan started: %s", [step["action"] for step in steps])
+    return jsonify(status=CommandStatus.RUNNING, steps=len(steps)), ACCEPTED_CODE
