@@ -45,6 +45,7 @@ IN_MISSION = [{**robot, "in_mission": True} for robot in ROBOTS]
 DURING_MISSION = [
     ("Va à la page missions", [("open_page", [], 0, "missions")]),
     ("Montre-moi la carte", [("open_page", [], 0, "maps")]),
+    ("Open the analysis", [("open_page", [], 0, "analysis")]),
     ("Arrête la mission", [(STOP, [], 0, "")]),
 ]
 

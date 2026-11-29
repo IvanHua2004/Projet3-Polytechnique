@@ -20,6 +20,7 @@ export const PAGE_ROUTE = new Map<DashboardPage, RoutePath>([
   [DashboardPage.RobotStats, RoutePath.RobotStats],
   [DashboardPage.Missions, RoutePath.Missions],
   [DashboardPage.History, RoutePath.History],
+  [DashboardPage.Analysis, RoutePath.Analysis],
   [DashboardPage.Maps, RoutePath.Cartes],
 ]);
 
@@ -28,6 +29,7 @@ export const PAGE_LABEL = new Map<DashboardPage, string>([
   [DashboardPage.RobotStats, 'Robot Stats'],
   [DashboardPage.Missions, 'Missions'],
   [DashboardPage.History, 'Historique'],
+  [DashboardPage.Analysis, 'Analyses'],
   [DashboardPage.Maps, 'Cartes'],
 ]);
 

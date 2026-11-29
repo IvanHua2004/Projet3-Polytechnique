@@ -31,6 +31,9 @@ NO_SUCH_ROBOT = "Ce robot n'existe pas : la flotte compte"
 # "robot 1", "robots 1 et 2", "robot n°2", "robots 1, 2 and 3"; not "les robots 2 minutes".
 ROBOT_NUMBERS = re.compile(r"\brobots?\s*(?:n[°o]\s*)?(\d+(?:\s*(?:,|et|and|&)\s*\d+)*)(?!\d)"
                            r"(?!\s*(?:min|sec|s\b|h\b|heure|hour))", re.IGNORECASE)
+# "les robots", "tous les robots", "all robots", "both robots"; not "les robots 1 et 2", which names them.
+ALL_ROBOTS = re.compile(r"\b(?:les|tous\s+les|all(?:\s+the)?|the|both(?:\s+the)?|every)\s+robots?\b"
+                        r"(?!\s*(?:n[°o]\s*)?\d)", re.IGNORECASE)
 
 SYSTEM_PROMPT = """You translate an operator's instruction for a fleet of Unitree Go2 robots into a plan.
 The instruction is in French or English. Use only these actions:
@@ -41,7 +44,8 @@ The instruction is in French or English. Use only these actions:
 - identify: the robots make a visible gesture to show which one they are (identifie, montre-toi)
 - wait: wait `seconds` before the next step (attends, pendant)
 - open_page: show a dashboard page (affiche, montre, ouvre): home (accueil), robot_stats (Robot Stats),
-  missions (Missions), history (Historique), maps (Cartes, carte)
+  missions (Missions), history (Historique), analysis (Analyses, statistiques des missions),
+  maps (Cartes, carte)
   The dashboard opens the page itself, so open_page is always possible, with or without a mission.
   Example: "montre-moi la carte" gives one step {"action": "open_page", "robots": [], "seconds": 0, "page": "maps"}.
 Never refuse because of a robot's state or battery: the robots check that themselves.
@@ -127,7 +131,8 @@ def interpret(text, robots):
         logger.warning("Plan for %r refused: %s", text, error)
         return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
     steps = plan.model_dump(mode="json")["steps"]
-    if named and not _targets_only(steps, named):
+    # "les robots ... puis le robot 1": a step may then target every robot, the others only robot 1.
+    if named and not _targets_only(steps, set(ROBOT_IDS) if ALL_ROBOTS.search(text) else named):
         logger.warning("Plan for %r refused: it does not target only %s: %s", text, sorted(named), steps)
         return {"understood": False, "summary": NOT_UNDERSTOOD, "steps": []}
     running = sorted(robot["id"] for robot in robots if robot.get("in_mission"))
@@ -164,10 +169,10 @@ def _durations_as_waits(steps):
     return fixed + ([_step(CommandAction.WAIT, seconds=carried)] if carried else [])
 
 
-def _targets_only(steps, named):
-    """Every robot step names its robots, all among those the instruction named."""
+def _targets_only(steps, allowed):
+    """Every robot step targets only robots among those allowed; an empty list means every robot."""
     robot_steps = [step for step in steps if step["action"] not in (CommandAction.WAIT, CommandAction.OPEN_PAGE)]
-    return all(step["robots"] and set(step["robots"]) <= named for step in robot_steps)
+    return all(set(step["robots"] or ROBOT_IDS) <= allowed for step in robot_steps)
 
 
 def _starts_before_stopping(steps):

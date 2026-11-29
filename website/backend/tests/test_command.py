@@ -317,3 +317,45 @@ def test_stopping_the_mission_cancels_the_rest_of_the_plan(client, monkeypatch):
 
     assert command_executor.run(EXPLORE_THEN_RETURN, api_routes._COMMAND_ACTIONS) == CommandStatus.CANCELLED
     assert len(sleeps) == 1
+
+
+def test_the_analysis_page_can_be_opened(client, monkeypatch):
+    plan = [{"action": "open_page", "robots": [], "seconds": 0, "page": "analysis"}]
+    model_answers(monkeypatch, {"understood": True, "summary": "Affiche la page Analyses.", "steps": plan})
+
+    body = client.post("/api/command/interpret", json={"text": "Ouvre les analyses"}).get_json()
+
+    assert (body["understood"], body["steps"]) == (True, plan)
+
+
+MIXED = "Commence une mission avec les robots puis je veux que le robot 1 revienne a la base apres 30s"
+
+
+def test_a_plan_for_every_robot_then_one_robot_is_kept(client, monkeypatch):
+    plan = [step("start_mission", ["go2_1", "go2_2"]), step("wait", seconds=30), step("return_to_base", ["go2_1"])]
+    model_answers(monkeypatch, {"understood": True, "summary": "", "steps": plan})
+
+    body = client.post("/api/command/interpret", json={"text": MIXED}).get_json()
+
+    assert (body["understood"], body["steps"]) == (True, plan)
+
+
+def test_a_plan_sending_every_robot_when_only_one_is_named_is_refused(client, monkeypatch):
+    model_answers(monkeypatch, {"understood": True, "summary": "",
+                                "steps": [step("start_mission", ["go2_1", "go2_2"])]})
+
+    body = client.post("/api/command/interpret", json={"text": "Explore avec le robot 1"}).get_json()
+
+    assert body["understood"] is False
+
+
+@pytest.mark.parametrize("text, every_robot", [
+    ("Commence avec les robots puis le robot 1", True),
+    ("Tous les robots explorent, puis robot 2 revient", True),
+    ("Start all robots then bring robot 1 back", True),
+    ("Both robots explore", True),
+    ("Arrête les robots 1 et 2", False),
+    ("Explore avec le robot 1", False),
+])
+def test_an_instruction_about_every_robot_is_recognised(text, every_robot):
+    assert bool(nl_translator.ALL_ROBOTS.search(text)) is every_robot

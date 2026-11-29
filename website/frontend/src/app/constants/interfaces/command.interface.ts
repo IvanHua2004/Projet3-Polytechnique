@@ -15,6 +15,7 @@ export enum DashboardPage {
   RobotStats = 'robot_stats',
   Missions = 'missions',
   History = 'history',
+  Analysis = 'analysis',
   Maps = 'maps',
 }
 

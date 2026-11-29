@@ -171,7 +171,7 @@ confirms it. No internet is needed once the model is downloaded.
 // A step. robots [] means every robot; seconds only for wait, page only for open_page.
 { "action": "wait",   // start_mission | stop_mission | return_to_base | identify | wait | open_page
   "robots": [], "seconds": 120,
-  "page": "" }        // "" | home | robot_stats | missions | history | maps (opened by the dashboard)
+  "page": "" }        // "" | home | robot_stats | missions | history | analysis | maps (opened by the dashboard)
 ```
 
 The plan stops at the first step no robot accepts. `POST /api/mission/stop`

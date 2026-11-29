@@ -33,6 +33,7 @@ class DashboardPage(StrEnum):
     ROBOT_STATS = "robot_stats"
     MISSIONS = "missions"
     HISTORY = "history"
+    ANALYSIS = "analysis"
     MAPS = "maps"
 
 
