@@ -46,6 +46,7 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "slam_toolbox/srv/pause.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
@@ -174,6 +175,13 @@ STATE_MANAGER_INTERNALS:
     const std::shared_ptr<go2_msgs::srv::StartPatrol::Request> request,
     std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response);
 
+  bool patrolling() const;
+  // A patrol goes over ground already mapped: SLAM takes no new scan while one runs. The lidar
+  // itself stays on, Nav2 and the odometry need it.
+  void sync_mapping();
+  uint64_t begin_mapping_request();
+  void toggle_mapping();
+
   bool self_identify();
   void play_identify();
   void stop_identify(uint8_t next_state = RobotState::IDLE);
@@ -264,6 +272,12 @@ STATE_MANAGER_INTERNALS:
   double patrol_dwell_{defaults::PATROL_DWELL_SECONDS};
   // The last camera frame received during the pause at a checkpoint.
   sensor_msgs::msg::Image::SharedPtr last_frame_;
+  // As last read from slam_toolbox; empty while that is not known.
+  std::optional<bool> mapping_paused_;
+  bool mapping_request_pending_{false};
+  std::chrono::steady_clock::time_point mapping_request_sent_;
+  // Only the latest request's answer counts.
+  uint64_t mapping_request_sequence_{0};
   uint8_t previous_state_{RobotState::IDLE};
   double robot_radius_{defaults::ROBOT_RADIUS};
   std::optional<go2_nav::Geofence> geofence_;
@@ -316,6 +330,8 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
+  rclcpp::Client<slam_toolbox::srv::Pause>::SharedPtr pause_mapping_client_;
+  rclcpp::AsyncParametersClient::SharedPtr slam_parameters_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr nav2_timer_;

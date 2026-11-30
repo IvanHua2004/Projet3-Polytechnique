@@ -196,6 +196,15 @@ given up on every checkpoint in a row, it stops with `trajectory_status`
 `BLOCKED`. A fall, a low battery or an empty one end the patrol as they end a
 trajectory.
 
+A patrol does not map. While it runs, pauses included, the state manager keeps
+slam_toolbox from taking new scans, and lets it again however the patrol ends:
+`ros2 param get /go2_1/slam_toolbox paused_new_measurements` tells. The lidar
+itself stays on, since the collision monitor stops a robot without it, and the
+costmaps, the cliff guard and the odometry need it. Two consequences: nothing
+corrects `map` to `odom` during a patrol, which relies on the lidar odometry
+alone ([mapping.md](mapping.md#lidar-odometry)), and a checkpoint beyond the
+edge of the robot's own map, which no longer grows, is skipped.
+
 The camera bridge is lazy: Gazebo still renders the camera, but its frames,
 raw 640 x 480 RGB ten times a second, are converted and sent only while the
 state manager listens, during the pauses. `exploration.launch.py` keeps the

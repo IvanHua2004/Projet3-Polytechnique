@@ -15,6 +15,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(slam_toolbox REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -34,11 +35,15 @@ set(STATE_MANAGER_DEPENDENCIES
   tf2_ros
 )
 
+# Only its services: ament_target_dependencies would link its RViz plugin too.
+set(SLAM_TOOLBOX_SERVICES slam_toolbox::slam_toolbox__rosidl_typesupport_cpp)
+
 set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
   src/geofence.cpp
   src/identify.cpp
+  src/mapping.cpp
   src/mission.cpp
   src/odometry.cpp
   src/patrol.cpp
@@ -59,7 +64,7 @@ ament_target_dependencies(state_manager_math geometry_msgs)
 add_library(state_manager_component SHARED ${STATE_MANAGER_SOURCES})
 target_include_directories(state_manager_component PUBLIC include)
 target_link_libraries(state_manager_component state_manager_math go2_nav::go2_nav_geofence
-  go2_nav::go2_nav_robot_frames)
+  go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
 ament_target_dependencies(state_manager_component ${STATE_MANAGER_DEPENDENCIES})
 rclcpp_components_register_node(state_manager_component
   PLUGIN "go2_state_manager::StateManager"
@@ -90,7 +95,7 @@ if(BUILD_TESTING)
   target_include_directories(state_manager_testable PUBLIC include)
   target_compile_definitions(state_manager_testable PUBLIC STATE_MANAGER_INTERNALS=public)
   target_link_libraries(state_manager_testable state_manager_math go2_nav::go2_nav_geofence
-  go2_nav::go2_nav_robot_frames)
+  go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
   ament_add_gtest(test_state_manager
@@ -107,6 +112,9 @@ if(BUILD_TESTING)
     TIMEOUT 180
   )
   target_link_libraries(test_state_manager state_manager_testable)
+
+  ament_add_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
+  target_link_libraries(test_patrol_mapping state_manager_testable)
 
   ament_add_gtest(test_state_manager_math
     test/test_battery_model.cpp

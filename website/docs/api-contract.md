@@ -139,7 +139,8 @@ the frontend receives.
 Each robot walks its own ordered list of checkpoints, in the shared map frame, and
 starts over after the last one until the operator stops the patrol. At each
 checkpoint it stands still for `patrol_dwell_seconds` (3 s, never under 2 s) and
-photographs it with its mono camera. The robots of one start are one mission, of
+photographs it with its mono camera. Its map stays as it was until the patrol ends:
+a patrolling robot does not map. The robots of one start are one mission, of
 kind `PATROL`, which keeps their checkpoints and the photos' details; the pictures
 are JPEG files under `data/snapshots/<missionId>/<snapshotId>.jpg`.
 

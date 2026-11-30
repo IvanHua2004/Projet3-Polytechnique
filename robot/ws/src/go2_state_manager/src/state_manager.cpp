@@ -155,6 +155,8 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
   patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
     robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
+  pause_mapping_client_ = create_client<slam_toolbox::srv::Pause>(services::PAUSE_MAPPING);
+  slam_parameters_ = std::make_shared<rclcpp::AsyncParametersClient>(this, SLAM_NODE);
   std::string frame_prefix = get_namespace();
   frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
   robot_frame_ = frame_prefix.empty() ? "base_footprint" : frame_prefix + "/base_footprint";
@@ -170,6 +172,7 @@ void StateManager::create_interfaces()
       return_home_on_low_battery();
       enter_geofence_if_outside();
       reaim_geofence_entry();
+      sync_mapping();
     });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
     auto & clients = behavior_clients_[algorithm_id];

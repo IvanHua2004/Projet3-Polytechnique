@@ -25,6 +25,8 @@ inline constexpr const char * DEFAULT_BEHAVIOR = "frontier_exploration";
 inline constexpr const char * NODE_NAME = "state_manager";
 inline constexpr const char * FALLBACK_ROBOT_ID = "go2";
 inline constexpr const char * MAP_FRAME = "map";
+inline constexpr const char * SLAM_NODE = "slam_toolbox";
+inline constexpr const char * SLAM_PAUSED_PARAMETER = "paused_new_measurements";
 
 namespace topics
 {
@@ -59,6 +61,7 @@ inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * START_PATROL = "start_patrol";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * PAUSE_MAPPING = "slam_toolbox/pause_new_measurements";
 }  // namespace services
 
 namespace actions
@@ -104,6 +107,7 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds MAPPING_REQUEST_TIMEOUT{10};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};
