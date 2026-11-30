@@ -137,7 +137,7 @@ if(BUILD_TESTING)
   set(PANEL_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/models")
   foreach(test test_avoidance test_clock_throttle test_command_line test_map_compare
       test_obstacle_request test_trial_files test_world_geometry)
-    ament_add_gtest(${test} test/${test}.cpp)
+    ament_add_gtest(${test} test/${test}.cpp ENV GZ_SIM_RESOURCE_PATH=${PANEL_MODELS})
     target_link_libraries(${test} go2_sim_tools_geometry)
     target_compile_definitions(${test} PRIVATE
       ARENA_SDF="${ARENA_SDF}"

@@ -69,6 +69,7 @@ class MissionLogger:
         # Robots report their first states just before their answer to the start: start() copies them from here.
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
         self._latest_map = None
+        self._semantic_objects = []
         # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
         self._odometers = {}
         # TinyDB is not thread-safe.
@@ -83,11 +84,14 @@ class MissionLogger:
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
+            # robots empties as each one finishes; team keeps who took part.
             self._open_missions[mission_id] = {
-                "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
+                "robots": set(robot_ids), "team": frozenset(robot_ids), "started": time.monotonic(),
+                "distances": {}}
             for robot_id in robot_ids:
                 self._odometers.pop(robot_id, None)
             self._latest_map = None
+            self._semantic_objects = []
             if since is not None:
                 for arrived_at, entry, distance in self._recent:
                     if arrived_at >= since and entry["robot"] in robot_ids:
@@ -145,6 +149,10 @@ class MissionLogger:
         with self._lock:
             self._latest_map = latest_map
 
+    def update_semantic_objects(self, objects):
+        with self._lock:
+            self._semantic_objects = list(objects)
+
     def _mission_of(self, robot_id):
         return next((mission_id for mission_id, mission in self._open_missions.items()
                      if robot_id in mission["robots"]), None)
@@ -172,6 +180,11 @@ class MissionLogger:
         closing = {"ended_at": _now(), "duration": round(time.monotonic() - mission["started"])}
         if self._latest_map is not None:
             closing["map"] = self._latest_map
+        # Only what this mission's robots found: another mission may run alongside.
+        found = [obj for obj in self._semantic_objects
+                 if mission["team"] & set(obj["detectedBy"].split(", "))]
+        if found:
+            closing["semantic_objects"] = found
         if mission["distances"]:
             closing["distances"] = mission["distances"]
         self._missions.update(closing, doc_ids=[mission_id])
@@ -235,7 +248,8 @@ class MissionLogger:
             return None
         return {"id": mission_id, "startedAt": document["started_at"], "events": document["events"],
                 "distances": document.get("distances", {}), "duration": document.get("duration"),
-                "robots": _robots(document), "status": status}
+                "robots": _robots(document), "status": status,
+                "semanticObjects": document.get("semantic_objects", [])}
 
     def delete(self, mission_id):
         """Delete a mission that is over: a running one is kept."""

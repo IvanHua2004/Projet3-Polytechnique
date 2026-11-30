@@ -4,11 +4,17 @@ project(go2_sim_world)
 find_package(ament_cmake REQUIRED)
 
 # models: the obstacles of the Gazebo window's Resource Spawner panel, which
-# gui/gui.config adds and world.launch.py points Gazebo at, and the terrain
+# gui/gui.config adds and world.launch.py points Gazebo at, the objects of
+# interest and look-alikes the semantic map is tested on, and the terrain
 # meshes tunnels.sdf finds there as model://terrain_meshes.
 install(DIRECTORY gui models worlds
   DESTINATION share/${PROJECT_NAME}
 )
+
+# Sourcing the workspace puts the models on Gazebo's resource path, so a tool
+# run outside world.launch.py (map_world, go_to) still finds the model:// URIs
+# of a generated world.
+ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/${PROJECT_NAME}.dsv.in")
 
 # lib/<package> is where ros2 run looks, so the generator is reachable as
 #   ros2 run go2_sim_world generate_world.py
