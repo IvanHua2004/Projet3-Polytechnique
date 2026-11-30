@@ -286,8 +286,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "disable_camera",
             default_value="false",
-            description="Leave out the RGB camera to reduce Gazebo load; "
-                        "required for semantic object detection.",
+            description="Leave out the RGB camera, and with it the semantic map's "
+                        "detector, to lighten Gazebo.",
         ),
         DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),

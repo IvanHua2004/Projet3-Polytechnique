@@ -126,15 +126,18 @@
             </sensor>
         </gazebo>
 
-        <!-- Camera Plugin-->
+        <!-- Camera Plugin. go2_semantic_mapping reads it at 320 px wide every
+             0.4 s, so 320x240 at 5 Hz loses it nothing: at 640x480 and 10 Hz
+             the two robots' cameras made Gazebo render eight times the pixels
+             and slowed the whole simulation. -->
         <gazebo reference="camera_link">
             <sensor name="rgb_camera" type="camera">
                 <pose>0 0.0 0 0 0 0</pose>
                 <camera>
                     <horizontal_fov>1.367</horizontal_fov>
                     <image>
-                        <width>640</width>
-                        <height>480</height>
+                        <width>320</width>
+                        <height>240</height>
                     </image>
                     <clip>
                         <near>0.05</near>
@@ -143,8 +146,8 @@
                 </camera>
                 <gz_frame_id>${prefix}camera_link</gz_frame_id>
                 <always_on>1</always_on>
-                <update_rate>10</update_rate>
-                <visualize>1</visualize>
+                <update_rate>5</update_rate>
+                <visualize>0</visualize>
                 <topic>${prefix}rgb_image</topic>
             </sensor>
         </gazebo>
