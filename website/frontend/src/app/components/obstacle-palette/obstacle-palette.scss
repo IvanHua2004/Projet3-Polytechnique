@@ -156,3 +156,9 @@
   margin-top: 0.2rem;
   color: var(--red);
 }
+
+@media (pointer: coarse) {
+  .check {
+    min-height: 44px;
+  }
+}

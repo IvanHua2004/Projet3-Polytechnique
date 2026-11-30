@@ -1,7 +1,7 @@
 :host {
   display: block;
   flex-shrink: 0;
-  padding: 0 clamp(1rem, 3vw, 2rem) 1rem;
+  padding: 0.85rem clamp(1rem, 3vw, 2rem) 0.25rem;
 }
 
 .command-box {
@@ -21,6 +21,7 @@
   border-radius: 999px;
   padding: 0.6em 1.2em;
   font: inherit;
+  text-overflow: ellipsis;
   color: var(--text);
   background: var(--surface);
 }
@@ -31,6 +32,7 @@
 }
 
 .command-btn {
+  flex-shrink: 0;
   border: 1px solid var(--cyan);
   border-radius: 999px;
   padding: 0.5em 1.3em;
@@ -62,6 +64,11 @@
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   background: var(--surface);
+}
+
+.command-summary,
+.command-steps {
+  overflow-wrap: anywhere;
 }
 
 .command-summary {
