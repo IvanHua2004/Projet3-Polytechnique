@@ -256,6 +256,9 @@
                 <span class="marker-text">
                   <span class="marker-name">{{ marker.robot.name }}</span>
                   <span class="marker-zone">{{ marker.robot.zone }}</span>
+                  @if (slopeLabel[marker.robot.slope]; as slope) {
+                    <span class="marker-slope" role="status">{{ slope }}</span>
+                  }
                 </span>
               </button>
             }

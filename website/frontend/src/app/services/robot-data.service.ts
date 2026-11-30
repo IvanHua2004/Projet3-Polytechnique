@@ -10,6 +10,7 @@ import { RobotPosition } from '@app/constants/interfaces/robot-position.interfac
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotSummary } from '@app/constants/interfaces/robot-summary.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { Slope } from '@app/constants/types/slope.type';
 import { environment } from '@environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -96,8 +97,15 @@ export class RobotDataService {
           ...robot,
           position: position ?? null,
           distanceToHome: position?.distanceToHome ?? robot.distanceToHome,
+          slope: position?.slope ?? robot.slope,
         };
       }),
+    );
+  }
+
+  setSlope(id: string, slope: Slope): void {
+    this.robots.update((current) =>
+      current.map((robot) => (robot.id === id ? { ...robot, slope } : robot)),
     );
   }
 
@@ -153,6 +161,7 @@ export class RobotDataService {
       id: robot.id,
       name: robot.id,
       status: STATUS_FOR_STATE.get(robot.state) ?? RobotStatus.Offline,
+      slope: Slope.Flat,
       battery: Math.round(robot.battery ?? 0),
       distanceToHome: robot.distanceToHome ?? null,
       zone: '-',
