@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
 #include <chrono>
+#include <functional>
 #include <memory>
 
 #include "action_msgs/msg/goal_status_array.hpp"
@@ -7,6 +8,48 @@
 #include "state_manager_fixture.hpp"
 
 using namespace std::chrono_literals;
+
+namespace
+{
+
+constexpr auto DISCOVERY_TIMEOUT = 10s;
+constexpr auto POLL_TIMEOUT = 1s;
+constexpr auto SPIN_STEP = 10ms;
+constexpr int POLL_ATTEMPTS = 10;
+
+bool spin_until(
+  rclcpp::executors::SingleThreadedExecutor & executor,
+  const std::function<bool()> & done,
+  std::chrono::milliseconds timeout = DISCOVERY_TIMEOUT)
+{
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline && !done()) {
+    executor.spin_some();
+    rclcpp::sleep_for(SPIN_STEP);
+  }
+  return done();
+}
+
+bool poll_nav2(
+  rclcpp::executors::SingleThreadedExecutor & executor,
+  go2_state_manager::StateManager & waiting, const int & checks)
+{
+  for (int attempt = 0; attempt < POLL_ATTEMPTS; ++attempt) {
+    const int before = checks;
+    waiting.check_nav2_active();
+    const auto answered = [&waiting, &checks, before]() {
+        return checks > before && !waiting.nav2_check_pending_;
+      };
+    if (spin_until(executor, answered, POLL_TIMEOUT)) {
+      return true;
+    }
+    waiting.nav2_active_client_->prune_pending_requests();
+    waiting.nav2_check_pending_ = false;
+  }
+  return false;
+}
+
+}  // namespace
 
 TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
 {
@@ -61,6 +104,8 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   options.append_parameter_override("robot_id", "go2");
   options.append_parameter_override("wait_for_nav2", true);
   auto waiting = std::make_shared<go2_state_manager::StateManager>(options);
+  ASSERT_NE(waiting->nav2_timer_, nullptr);
+  waiting->nav2_timer_->cancel();
   rclcpp::NodeOptions nav2_options;
   nav2_options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_ready"});
   auto nav2 = std::make_shared<rclcpp::Node>("fake_nav2", nav2_options);
@@ -77,34 +122,36 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(waiting);
   executor.add_node(nav2);
-  const auto spin = [&executor]() {
-      for (int cycle = 0; cycle < 50; ++cycle) {
-        executor.spin_some();
-        rclcpp::sleep_for(10ms);
-      }
-    };
-  ASSERT_TRUE(waiting->nav_client_->wait_for_action_server(5s));
+  ASSERT_TRUE(
+    spin_until(executor, [&waiting]() {return waiting->nav_client_->action_server_is_ready();}));
   waiting->check_nav2_active();
-  spin();
+  executor.spin_some();
   EXPECT_FALSE(waiting->ready());
 
   bool active = false;
-  auto is_active = nav2->create_service<std_srvs::srv::Trigger>(
+  int checks = 0;
+  using Trigger = std_srvs::srv::Trigger;
+  auto is_active = nav2->create_service<Trigger>(
     "lifecycle_manager_navigation/is_active",
-    [&active](
-      const std::shared_ptr<std_srvs::srv::Trigger::Request>,
-      std::shared_ptr<std_srvs::srv::Trigger::Response> response) {response->success = active;});
-  ASSERT_TRUE(waiting->nav2_active_client_->wait_for_service(5s));
-  waiting->check_nav2_active();
-  spin();
+    [&active, &checks](const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr reply) {
+      ++checks;
+      reply->success = active;
+    });
+  ASSERT_TRUE(
+    spin_until(executor, [&waiting]() {return waiting->nav2_active_client_->service_is_ready();}));
+  ASSERT_TRUE(poll_nav2(executor, *waiting, checks));
   EXPECT_FALSE(waiting->ready());
 
   active = true;
+<<<<<<< HEAD
   const auto deadline = std::chrono::steady_clock::now() + 5s;
   while (!waiting->ready() && std::chrono::steady_clock::now() < deadline) {
     waiting->check_nav2_active();
     spin();
   }
+=======
+  ASSERT_TRUE(poll_nav2(executor, *waiting, checks));
+>>>>>>> 6d78ac462c0082fa7ab846bc1ce840e50559e36a
   EXPECT_TRUE(waiting->ready());
 }
 
