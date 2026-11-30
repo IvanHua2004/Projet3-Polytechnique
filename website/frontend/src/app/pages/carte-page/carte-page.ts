@@ -7,7 +7,7 @@ import { PageShell } from '@app/components/page-shell/page-shell';
 import { SemanticMarker } from '@app/components/semantic-marker/semantic-marker';
 import { GEOFENCE_WAYPOINT_MARGIN_M } from '@app/constants/const/geofence.const';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
-import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
+import { OBSTACLE_DRAG_TYPE, OBSTACLE_MODEL_LABEL } from '@app/constants/const/obstacle.const';
 import { LEGEND_STATUSES, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
 import {
   DEFAULT_SEMANTIC_META,
@@ -225,6 +225,9 @@ export class CartePage {
         obstacle,
         point: toMapPercent(map, obstacle.x, obstacle.y),
         extent: lengthOnMap(map, obstacle.size),
+        title: obstacle.model
+          ? `${OBSTACLE_MODEL_LABEL.get(obstacle.model) ?? obstacle.model} (${obstacle.name})`
+          : obstacle.name,
       }))
       .filter((marker) => isInsideMap(marker.point));
   });

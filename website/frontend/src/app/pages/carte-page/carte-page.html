@@ -100,12 +100,13 @@
               <div
                 class="placed-obstacle"
                 [class.cylinder]="marker.obstacle.shape === 'cylinder'"
+                [style.outline-style]="marker.obstacle.model ? 'dashed' : null"
                 [style.left.%]="marker.point.left"
                 [style.top.%]="marker.point.top"
                 [style.width.%]="marker.extent.width"
                 [style.height.%]="marker.extent.height"
-                [style.background]="marker.obstacle.color"
-                [title]="marker.obstacle.name"
+                [style.background]="marker.obstacle.model ? null : marker.obstacle.color"
+                [title]="marker.title"
               ></div>
             }
 

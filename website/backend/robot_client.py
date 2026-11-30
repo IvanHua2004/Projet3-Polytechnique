@@ -19,6 +19,7 @@ from constants.obstacle import (
 )
 from constants.robot_state import STATE_NAMES, RobotState
 from constants.semantic import (
+    SEMANTIC_CATEGORIES,
     SEMANTIC_MERGE_RADIUS_M,
     SEMANTIC_OBJECTS_TOPIC_SUFFIX,
     SEMANTIC_OBJECTS_TYPE,
@@ -62,6 +63,24 @@ class _RobotInterface(NamedTuple):
     trajectory: roslibpy.Topic
     alert: roslibpy.Topic
     semantic_objects: roslibpy.Topic
+
+
+def _semantic_report(robot_id, raw):
+    """One robot's report of an object, or None unless it is of a known category at a finite place."""
+    try:
+        x, y, confidence = (float(raw.get(field, 0.0)) for field in ("x", "y", "confidence"))
+    except (TypeError, ValueError):
+        return None
+    category = raw.get("category")
+    if category not in SEMANTIC_CATEGORIES or not all(map(math.isfinite, (x, y, confidence))):
+        return None
+    # The robot names each object it tracks; one that does not is named after where it stands.
+    name = raw.get("id") or f"{robot_id}:{category}:{x:.1f},{y:.1f}"
+    return {"id": str(name), "category": category, "x": x, "y": y, "confidence": confidence}
+
+
+def _distance(a, b):
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
 
 
 class RobotClient:
@@ -125,18 +144,12 @@ class RobotClient:
             self._semantic_objects = []
 
     def record_semantic_objects(self, robot_id, message):
-        """Merge semantic detections across robots; return list if changed, else None."""
-        incoming = [
-            {
-                "category": str(obj.get("category", "")),
-                "x": float(obj.get("x", 0.0)),
-                "y": float(obj.get("y", 0.0)),
-                "confidence": float(obj.get("confidence", 0.0)),
-                "detectedBy": str(obj.get("detected_by") or robot_id),
-            }
-            for obj in (message.get("objects") or [])
-            if obj.get("category")
-        ]
+        """Merge one robot's confirmed objects with the others'; return the list if it changed, else None.
+
+        A robot that goes offline keeps its objects on the map: what it found is still there.
+        """
+        incoming = [found for found in (_semantic_report(robot_id, raw) for raw in message.get("objects") or [])
+                    if found is not None]
         with self._status_lock:
             self._semantic_by_robot[robot_id] = incoming
             merged = self._merge_semantic_objects(self._semantic_by_robot)
@@ -350,12 +363,16 @@ class RobotClient:
         with self._status_lock:
             return self._status[robot_id]["state"]
 
-    def spawn_obstacle(self, shape, color, size, height, x, y, force=False):
-        """Return the bridge's answer: success, message, and the obstacle's name, x, y."""
+    def spawn_obstacle(self, shape, color, size, height, x, y, force=False, model=""):
+        """Return the bridge's answer: success, message, and the obstacle's name, x, y.
+
+        With a model (a go2_sim_world model name), the bridge places that model and ignores
+        shape, color, size and height.
+        """
         return self._request(
             self._spawn_obstacle,
             {"at_position": True, "x": x, "y": y, "shape": shape, "color": color,
-             "size": size, "height": height, "force": force},
+             "size": size, "height": height, "force": force, "model": model},
             OBSTACLE_SERVICE_TIMEOUT_SEC)
 
     def remove_obstacle(self, name=""):
@@ -400,46 +417,29 @@ class RobotClient:
 
     @staticmethod
     def _merge_semantic_objects(by_robot):
+        """One marker per object: reports of one category within the merge radius, from different robots.
+
+        Two objects one robot reports stay two: its tracker already merged what it saw twice. A marker
+        keeps the id of its first report in robot order, so it does not change as other reports join.
+        """
         clusters = []
         for robot_id in sorted(by_robot):
-            for obj in by_robot[robot_id]:
-                matched = None
-                for cluster in clusters:
-                    if (cluster["category"] == obj["category"] and
-                            math.hypot(cluster["x"] - obj["x"], cluster["y"] - obj["y"]) <= SEMANTIC_MERGE_RADIUS_M):
-                        matched = cluster
-                        break
-                if matched is not None:
-                    count = matched["count"]
-                    matched["x"] = (matched["x"] * count + obj["x"]) / (count + 1)
-                    matched["y"] = (matched["y"] * count + obj["y"]) / (count + 1)
-                    matched["confidence"] = max(matched["confidence"], obj["confidence"])
-                    matched["count"] = count + 1
-                    if obj["detectedBy"] not in matched["robots"]:
-                        matched["robots"].append(obj["detectedBy"])
-                else:
-                    clusters.append({
-                        "category": obj["category"],
-                        "x": obj["x"],
-                        "y": obj["y"],
-                        "confidence": obj["confidence"],
-                        "count": 1,
-                        "robots": [obj["detectedBy"]],
-                    })
-        counts = {}
-        result = []
-        for cluster in clusters:
-            category = cluster["category"]
-            counts[category] = counts.get(category, 0) + 1
-            result.append({
-                "id": f"{category}-{counts[category]}",
-                "category": category,
-                "x": round(cluster["x"], 2),
-                "y": round(cluster["y"], 2),
-                "confidence": round(cluster["confidence"], 2),
-                "detectedBy": ", ".join(sorted(cluster["robots"])),
-            })
-        return result
+            for report in by_robot[robot_id]:
+                joinable = [cluster for cluster in clusters
+                            if cluster["category"] == report["category"] and robot_id not in cluster["robots"]
+                            and _distance(cluster, report) <= SEMANTIC_MERGE_RADIUS_M]
+                if not joinable:
+                    clusters.append({**report, "robots": [robot_id]})
+                    continue
+                cluster = min(joinable, key=lambda candidate: _distance(candidate, report))
+                count = len(cluster["robots"])
+                cluster["x"] = (cluster["x"] * count + report["x"]) / (count + 1)
+                cluster["y"] = (cluster["y"] * count + report["y"]) / (count + 1)
+                cluster["confidence"] = max(cluster["confidence"], report["confidence"])
+                cluster["robots"].append(robot_id)
+        return [{"id": cluster["id"], "category": cluster["category"], "x": round(cluster["x"], 2),
+                 "y": round(cluster["y"], 2), "confidence": round(cluster["confidence"], 2),
+                 "detectedBy": ", ".join(sorted(cluster["robots"]))} for cluster in clusters]
 
     def _robot(self, robot_id):
         if robot_id not in self._robots:

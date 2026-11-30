@@ -1,28 +1,12 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
-import { ApiEndpoint } from '@app/constants/const/api.const';
+import { Injectable, signal } from '@angular/core';
 import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
-import { environment } from '@environments/environment';
 
+// The list comes from the socket, on connect and after every change, as the obstacles' does.
 @Injectable({ providedIn: 'root' })
 export class SemanticObjectService {
-  private readonly http = inject(HttpClient);
   private readonly objects = signal<SemanticObject[]>([]);
 
   readonly all = this.objects.asReadonly();
-
-  constructor() {
-    this.load();
-  }
-
-  load(): void {
-    this.http
-      .get<{ objects: SemanticObject[] }>(`${environment.apiUrl}${ApiEndpoint.SemanticObjects}`)
-      .subscribe({
-        next: ({ objects }) => this.objects.set(objects ?? []),
-        error: () => undefined,
-      });
-  }
 
   set(objects: SemanticObject[]): void {
     this.objects.set(objects);

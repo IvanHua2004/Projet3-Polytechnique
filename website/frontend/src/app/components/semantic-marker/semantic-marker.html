@@ -23,5 +23,13 @@
         y {{ object().y | number: positionFormat }}<span class="card-unit">m</span>
       </span>
     </span>
+    <span class="card-row">
+      <span class="card-label">Confiance</span>
+      <span class="card-value">{{ confidencePercent() }}<span class="card-unit">%</span></span>
+    </span>
+    <span class="card-row">
+      <span class="card-label">Vu par</span>
+      <span class="card-value">{{ object().detectedBy }}</span>
+    </span>
   </span>
 </div>

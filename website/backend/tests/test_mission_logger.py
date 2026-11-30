@@ -11,10 +11,12 @@ MAP = {"image": "data:image/png;base64,iVBORw0KGgo=", "width": 2, "height": 1, "
        "origin": {"x": -6.1, "y": -5.1}}
 OLDER_MAP = {**MAP, "width": 1}
 NEWER_MAP = {**MAP, "width": 3}
-HAZARD = {"id": "hazard-1", "category": "hazard", "x": 1.0, "y": 2.0, "confidence": 0.9, "detectedBy": "go2_1"}
-CRATE = {"id": "crate-1", "category": "crate", "x": -3.0, "y": 0.5, "confidence": 0.7, "detectedBy": "go2_2"}
-HAZARD = {"id": "hazard-1", "category": "hazard", "x": 1.0, "y": 2.0, "confidence": 0.9, "detectedBy": "go2_1"}
-CRATE = {"id": "crate-1", "category": "crate", "x": -3.0, "y": 0.5, "confidence": 0.7, "detectedBy": "go2_2"}
+HAZARD = {"id": "go2_1:hazard:1", "category": "hazard", "x": 1.0, "y": 2.0, "confidence": 0.9,
+          "detectedBy": "go2_1"}
+CRATE = {"id": "go2_1:crate:2", "category": "crate", "x": -3.0, "y": 0.5, "confidence": 0.7,
+         "detectedBy": "go2_1, go2_2"}
+PILLAR_OF_GO2_2 = {"id": "go2_2:pillar:1", "category": "pillar", "x": 4.0, "y": -1.0, "confidence": 0.8,
+                   "detectedBy": "go2_2"}
 
 
 @pytest.fixture
@@ -513,6 +515,14 @@ def test_a_mission_saves_the_last_semantic_objects_it_got_before_it_ended(logger
     logger.update_semantic_objects([])
 
     assert logger.mission(1)["semanticObjects"] == [HAZARD, CRATE]
+
+
+def test_a_mission_saves_only_what_its_own_robots_found(logger):
+    logger.start(["go2_1"])
+    logger.update_semantic_objects([HAZARD, PILLAR_OF_GO2_2])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission(1)["semanticObjects"] == [HAZARD]
 
 
 def test_a_mission_still_running_has_no_semantic_objects_yet(logger):

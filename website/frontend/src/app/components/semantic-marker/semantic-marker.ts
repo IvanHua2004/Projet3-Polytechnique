@@ -26,6 +26,9 @@ export class SemanticMarker {
   protected readonly tooltipId = `semantic-tooltip-${nextTooltipId++}`;
   protected readonly positionFormat = SEMANTIC_POSITION_FORMAT;
 
+  protected readonly confidencePercent = computed(() =>
+    Math.round(this.object().confidence * FULL_PERCENT),
+  );
   protected readonly below = computed(() => this.top() < SEMANTIC_TOOLTIP_FLIP_PERCENT);
   protected readonly alignStart = computed(() => this.left() < SEMANTIC_TOOLTIP_EDGE_PERCENT);
   protected readonly alignEnd = computed(

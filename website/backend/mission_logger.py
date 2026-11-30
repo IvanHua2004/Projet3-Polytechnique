@@ -84,8 +84,10 @@ class MissionLogger:
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
+            # robots empties as each one finishes; team keeps who took part.
             self._open_missions[mission_id] = {
-                "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
+                "robots": set(robot_ids), "team": frozenset(robot_ids), "started": time.monotonic(),
+                "distances": {}}
             for robot_id in robot_ids:
                 self._odometers.pop(robot_id, None)
             self._latest_map = None
@@ -178,8 +180,11 @@ class MissionLogger:
         closing = {"ended_at": _now(), "duration": round(time.monotonic() - mission["started"])}
         if self._latest_map is not None:
             closing["map"] = self._latest_map
-        if self._semantic_objects:
-            closing["semantic_objects"] = self._semantic_objects
+        # Only what this mission's robots found: another mission may run alongside.
+        found = [obj for obj in self._semantic_objects
+                 if mission["team"] & set(obj["detectedBy"].split(", "))]
+        if found:
+            closing["semantic_objects"] = found
         if mission["distances"]:
             closing["distances"] = mission["distances"]
         self._missions.update(closing, doc_ids=[mission_id])

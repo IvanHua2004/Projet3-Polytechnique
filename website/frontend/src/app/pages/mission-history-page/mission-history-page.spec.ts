@@ -149,9 +149,12 @@ describe('MissionHistoryPage', () => {
     events: object[],
     map: object | null = null,
     distances: Record<string, number> = {},
+    semanticObjects: object[] = [],
   ): Promise<void> {
     const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === id)[0];
-    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots, status });
+    http
+      .expectOne(`${MISSIONS_URL}/${id}/logs`)
+      .flush({ id, startedAt, events, distances, duration, robots, status, semanticObjects });
     flushMap(id, map);
     await fixture.whenStable();
   }
@@ -431,18 +434,9 @@ describe('MissionHistoryPage', () => {
     await answerList();
 
     await click(missionRow(0));
-    http.expectOne(`${MISSIONS_URL}/2/logs`).flush({
-      id: 2,
-      startedAt: MISSIONS[0].startedAt,
-      events: [],
-      distances: {},
-      duration: MISSIONS[0].duration,
-      robots: MISSIONS[0].robots,
-      status: MISSIONS[0].status,
-      semanticObjects: [{ id: 'hazard-1', category: 'hazard', x: 1.25, y: -2, confidence: 0.9, detectedBy: 'go2_1' }],
-    });
-    http.expectOne(`${MISSIONS_URL}/2/map`).flush(null);
-    await fixture.whenStable();
+    await answerMission(2, [], null, {}, [
+      { id: 'go2_1:hazard:1', category: 'hazard', x: 1.25, y: -2, confidence: 0.9, detectedBy: 'go2_1' },
+    ]);
 
     expect(page().querySelectorAll('.semantic-list li').length).toBe(1);
     expect(text('.semantic-name')).toBe('Extincteur');

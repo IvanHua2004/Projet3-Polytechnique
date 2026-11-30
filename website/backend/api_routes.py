@@ -35,11 +35,13 @@ from constants.mission_status import MissionStatus
 from constants.robot_state import RobotState
 from constants.trajectory import TrajectoryMode
 from constants.obstacle import (
+    CYLINDER_SHAPE,
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
     DEFAULT_SHAPE,
     DEFAULT_SIZE_M,
     HEIGHT_RANGE_M,
+    MODEL_FOOTPRINTS_M,
     SHAPES,
     SIZE_RANGE_M,
 )
@@ -370,6 +372,8 @@ FIELD_NAMES = {"size": "la taille", "height": "la hauteur"}
 
 def _obstacle_from(body):
     """Return the requested obstacle and None, or None and why it is refused."""
+    if "model" in body:
+        return _model_from(body)
     shape = body.get("shape", DEFAULT_SHAPE)
     color = body.get("color", DEFAULT_COLOR)
     size = body.get("size", DEFAULT_SIZE_M)
@@ -387,6 +391,17 @@ def _obstacle_from(body):
         return None, "x et y doivent être des nombres"
     return {"shape": shape, "color": color, "size": float(size), "height": float(height),
             "x": float(x), "y": float(y)}, None
+
+
+def _model_from(body):
+    """A go2_sim_world model to place, kept clear as the disc it stands in."""
+    model, x, y = body.get("model"), body.get("x"), body.get("y")
+    if not isinstance(model, str) or model not in MODEL_FOOTPRINTS_M:
+        return None, f"le modèle doit être l'un de : {', '.join(MODEL_FOOTPRINTS_M)}"
+    if not _number(x) or not _number(y):
+        return None, "x et y doivent être des nombres"
+    return {"model": model, "shape": CYLINDER_SHAPE, "color": DEFAULT_COLOR,
+            "size": MODEL_FOOTPRINTS_M[model], "height": DEFAULT_HEIGHT_M, "x": float(x), "y": float(y)}, None
 
 
 # --- Config ---

@@ -25,5 +25,4 @@ export enum ApiEndpoint {
   CommandInterpret = '/command/interpret',
   CommandExecute = '/command/execute',
   Geofence = '/geofence',
-  SemanticObjects = '/semantic-objects',
 }

@@ -1,7 +1,7 @@
-export type SemanticCategory = 'hazard' | 'pillar' | 'crate';
+import { SemanticCategory } from '@app/constants/types/semantic-category.type';
 
 export interface SemanticCategoryMeta {
-  category: SemanticCategory;
+  category: SemanticCategory | 'unknown';
   label: string;
   badge: string;
   color: string;
@@ -10,7 +10,7 @@ export interface SemanticCategoryMeta {
 export const SEMANTIC_CATEGORIES: readonly SemanticCategoryMeta[] = [
   { category: 'hazard', label: 'Extincteur', badge: 'E', color: '#ef4444' },
   { category: 'pillar', label: 'Cône de signalisation', badge: '▲', color: '#f97316' },
-  { category: 'crate', label: 'Caisse en carton', badge: 'C', color: '#a16207' },
+  { category: 'crate', label: 'Boîte en carton', badge: 'C', color: '#a16207' },
 ];
 
 export const SEMANTIC_CATEGORY_MAP = new Map<string, SemanticCategoryMeta>(
@@ -18,7 +18,7 @@ export const SEMANTIC_CATEGORY_MAP = new Map<string, SemanticCategoryMeta>(
 );
 
 export const DEFAULT_SEMANTIC_META: SemanticCategoryMeta = {
-  category: 'crate',
+  category: 'unknown',
   label: 'Objet détecté',
   badge: '?',
   color: '#a855f7',
