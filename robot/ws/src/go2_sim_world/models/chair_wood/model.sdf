@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<!-- A distractor for the semantic map: a wooden chair, the hue of cardboard on an open frame. -->
+<sdf version="1.9">
+  <model name="chair_wood">
+    <static>true</static>
+    <link name="link">
+      <visual name="seat">
+        <pose>0 0 0.45 0 0 0</pose>
+        <geometry><box><size>0.44 0.42 0.04</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="leg_1">
+        <pose>0.19 0.18 0.215 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.43</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="leg_2">
+        <pose>0.19 -0.18 0.215 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.43</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="leg_3">
+        <pose>-0.19 0.18 0.215 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.43</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="leg_4">
+        <pose>-0.19 -0.18 0.215 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.43</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="post_1">
+        <pose>-0.19 0.18 0.695 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.45</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="post_2">
+        <pose>-0.19 -0.18 0.695 0 0 0</pose>
+        <geometry><box><size>0.04 0.04 0.45</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="rail_1">
+        <pose>-0.19 0 0.88 0 0 0</pose>
+        <geometry><box><size>0.03 0.4 0.06</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="rail_2">
+        <pose>-0.19 0 0.66 0 0 0</pose>
+        <geometry><box><size>0.03 0.4 0.06</size></box></geometry>
+        <material>
+          <ambient>0.58 0.42 0.20 1</ambient>
+          <diffuse>0.58 0.42 0.20 1</diffuse>
+        </material>
+      </visual>
+      <collision name="collision">
+        <pose>0 0 0.46 0 0 0</pose>
+        <geometry><box><size>0.46 0.44 0.92</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

@@ -6,6 +6,7 @@ import { GeofenceService } from './geofence.service';
 import { Geofence } from '@app/constants/interfaces/geofence.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { Slope } from '@app/constants/types/slope.type';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { environment } from '@environments/environment';
 
@@ -29,6 +30,7 @@ describe('GeofenceService', () => {
       id: 'go2_1',
       name: 'go2_1',
       status,
+      slope: Slope.Flat,
       battery: 80,
       distanceToHome: null,
       zone: '',

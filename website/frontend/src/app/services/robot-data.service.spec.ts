@@ -6,6 +6,7 @@ import { RobotDataService } from './robot-data.service';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { Slope } from '@app/constants/types/slope.type';
 import { environment } from '@environments/environment';
 
 const REPORTED_BATTERY = 87.6;
@@ -55,6 +56,18 @@ describe('RobotDataService', () => {
     expect(service.getById('go2')?.battery).toBe(75);
     service.setBattery('go2', null);
     expect(service.getById('go2')?.battery).toBe(0);
+  });
+
+  it('should follow the slope each robot is crossing', () => {
+    answerRobots([{ id: 'go2_1', state: ContractState.Navigating, battery: 80 }]);
+    expect(service.getById('go2_1')?.slope).toBe(Slope.Flat);
+
+    service.setSlope('go2_1', Slope.Up);
+    expect(service.getById('go2_1')?.slope).toBe(Slope.Up);
+    service.setPositions([{ id: 'go2_1', x: 50, y: 0, yaw: 0, slope: Slope.Down }]);
+    expect(service.getById('go2_1')?.slope).toBe(Slope.Down);
+    service.setPositions([{ id: 'go2_1', x: 50, y: 0, yaw: 0 }]);
+    expect(service.getById('go2_1')?.slope).toBe(Slope.Down);
   });
 
   it('should ignore a robot it does not know', () => {

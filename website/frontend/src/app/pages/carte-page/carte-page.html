@@ -100,13 +100,23 @@
               <div
                 class="placed-obstacle"
                 [class.cylinder]="marker.obstacle.shape === 'cylinder'"
+                [style.outline-style]="marker.obstacle.model ? 'dashed' : null"
                 [style.left.%]="marker.point.left"
                 [style.top.%]="marker.point.top"
                 [style.width.%]="marker.extent.width"
                 [style.height.%]="marker.extent.height"
-                [style.background]="marker.obstacle.color"
-                [title]="marker.obstacle.name"
+                [style.background]="marker.obstacle.model ? null : marker.obstacle.color"
+                [title]="marker.title"
               ></div>
+            }
+
+            @for (marker of semanticMarkers(); track marker.object.id) {
+              <app-semantic-marker
+                [object]="marker.object"
+                [meta]="marker.meta"
+                [left]="marker.point.left"
+                [top]="marker.point.top"
+              />
             }
 
             <svg
@@ -246,6 +256,9 @@
                 <span class="marker-text">
                   <span class="marker-name">{{ marker.robot.name }}</span>
                   <span class="marker-zone">{{ marker.robot.zone }}</span>
+                  @if (slopeLabel[marker.robot.slope]; as slope) {
+                    <span class="marker-slope" role="status">{{ slope }}</span>
+                  }
                 </span>
               </button>
             }
@@ -306,6 +319,17 @@
               <span class="legend-swatch grid"></span>
               <span>Case de {{ gridSpacingM }} m</span>
             </div>
+          </div>
+        </section>
+        <section class="legend-section" aria-label="Carte sémantique">
+          <span class="legend-title">Objets</span>
+          <div class="legend-items">
+            @for (entry of semanticCategories; track entry.category) {
+              <div class="legend-item">
+                <span class="semantic-legend-badge" [style.background]="entry.color">{{ entry.badge }}</span>
+                <span>{{ entry.label }}</span>
+              </div>
+            }
           </div>
         </section>
       </div>

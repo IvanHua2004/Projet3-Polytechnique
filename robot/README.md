@@ -25,6 +25,7 @@ past that lives in [`docs/`](docs/):
 |---|---|
 | [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `state_manager`, `node_controller`, adding a mission algorithm |
 | [nav2-settings.md](docs/nav2-settings.md) | why each Nav2 setting has its value, with the measurements |
+| [semantic-map.md](docs/semantic-map.md) | semantic object categories, camera detection, and 2D map projection |
 | [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, cliff guard, geofencing, health checks, the settings navigation depends on |
 | [mapping.md](docs/mapping.md) | building and saving a map, lidar odometry, map merging, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |

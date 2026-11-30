@@ -323,13 +323,13 @@ Translates French or English operator instructions into a structured plan via lo
 
 ## Socket.IO Events (Backend → Frontend)
 
-All real-time streams share a single Socket.IO connection on port `5050` (`website/backend/socket_events.py` ↔ `website/frontend/src/app/services/robot-socket.service.ts`). On `(re)connect`, the backend immediately emits the current `state_update`, `battery_update`, `map_update` (if available), `obstacles_update`, active `trajectory_update`s, and `geofence_update`.
+All real-time streams share a single Socket.IO connection on port `5050` (`website/backend/socket_events.py` ↔ `website/frontend/src/app/services/robot-socket.service.ts`). On `(re)connect`, the backend immediately emits the current `state_update`, `battery_update`, `map_update` (if available), `obstacles_update`, active `trajectory_update`s, `geofence_update`, and `slope_update`.
 
 | Event (`SocketEvent`) | Payload | Trigger / Rate |
 |---|---|---|
 | `state_update` | `{ id, state, reason? }` | On state transition (and on connect); `reason` included when `state === "ERROR"` |
 | `battery_update` | `{ id, battery }` | Whenever battery changes by $\ge 0.1\,\%$, `null` when `OFFLINE`, and on connect |
-| `robot_positions` | `[{ id, x, y, yaw, distanceToHome }, …]` | Broadcast periodically (`POSITIONS_PERIOD_SEC = 0.5 s`, 2 Hz) |
+| `robot_positions` | `[{ id, x, y, yaw, distanceToHome, slope }, …]` | Broadcast periodically (`POSITIONS_PERIOD_SEC = 1.0 s`, 1 Hz) |
 | `map_update` | `{ image, width, height, resolution, origin: { x, y } }` | Whenever `/map` updates (throttled to 1 Hz, encoded as `data:image/png;base64,...`) |
 | `trajectory_update` | `{ id, status, mode, waypointIndex, waypointCount, waypoints, message }` | On change and on connect (`status`: `RUNNING` \| `SUCCEEDED` \| `BLOCKED` \| `CANCELED`) |
 | `safety_alert` | `{ id, robot, cause, at, distance, position }` | Once per safety stop or fall (not replayed on connect; fetched via `GET /api/alerts`) |
@@ -337,6 +337,7 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 | `obstacles_update` | `[obstacle, …]` | On add/remove and on connect |
 | `missions_update` | *(none)* | When a mission starts, logs an event, finishes, or is deleted; prompts dashboard refresh |
 | `command_progress` | `{ step, status, message }` | Step-by-step execution updates (`running`, `done`, `failed`, `cancelled`) and final plan summary (`step: null`) |
+| `slope_update` | `{ id, slope }` | `FLAT`, `UP` or `DOWN` (R.F.28), on every change and on connect |
 
 ---
 
@@ -362,7 +363,7 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 
 | Topic | ROS 2 Type | Published by | Purpose |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state_manager` (2 Hz) → `node_controller` (+ TF `pose`) | Live state, battery %, map-frame pose, `mission_distance`, `distance_to_home`, and error `reason` (R.F.3) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state_manager` (2 Hz) → `node_controller` (+ TF `pose`) | Live state, battery %, map-frame pose, `mission_distance`, `distance_to_home`, `slope` (`SLOPE_FLAT`, `SLOPE_UP`, `SLOPE_DOWN`), and error `reason` (R.F.3, R.F.28) |
 | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus` | `state_manager` (2 Hz) | Current waypoint index, total count, waypoints, and trajectory status |
 | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cliff_guard`, `state_manager` | Edge-of-drop stop (`CLIFF`), depth camera silence (`SENSOR_SILENT`), or IMU fall (`FALLEN`) |
 | `/map` | `nav_msgs/msg/OccupancyGrid` | `map_merger` (multi-robot) or `slam_toolbox` (single-robot) | Live occupancy grid rendered to PNG (`map_image.py`) and used by `path_planner.py` (R.F.8, R.F.9, R.F.14) |

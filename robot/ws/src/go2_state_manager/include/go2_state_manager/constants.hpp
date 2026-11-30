@@ -34,6 +34,7 @@ inline constexpr const char * CMD_VEL = "cmd_vel";
 inline constexpr const char * ODOM = "odom";
 inline constexpr const char * IMU = "imu/data";
 inline constexpr const char * SAFETY_ALERT = "safety_alert";
+inline constexpr const char * CLIFF_STOP = "cliff_stop";
 inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
@@ -83,6 +84,10 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+inline constexpr double SLOPE_ENTER_DEG = 4.0;
+inline constexpr double SLOPE_EXIT_DEG = 2.0;
+inline constexpr double SLOPE_TIME_CONSTANT_SECONDS = 0.5;
+inline constexpr double SLOPE_MOVING_SPEED = 0.05;
 inline constexpr double ROBOT_RADIUS = 0.35;
 // How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
 // alone makes the robot ready.
@@ -107,6 +112,7 @@ inline constexpr seconds RTH_ABORT_RETRY_DELAY{3};
 inline constexpr milliseconds ENTRY_REJECTION_RETRY_DELAY{1000};
 inline constexpr int ENTRY_REJECTION_LIMIT = 30;
 inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
+inline constexpr double CLIFF_GRACE_SECONDS = 2.0;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
 }  // namespace timing

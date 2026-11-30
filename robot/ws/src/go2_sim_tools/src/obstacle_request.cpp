@@ -60,16 +60,22 @@ Placement place(
   const std::string & name)
 {
   Placement result;
+  const bool modelled = !request.model.empty();
   const std::string shape = request.shape.empty() ? "box" : request.shape;
-  const double size = or_default(request.size, DEFAULT_SIZE);
+  const double size = modelled ? 2 * request.model_reach : or_default(request.size, DEFAULT_SIZE);
   const double height = or_default(request.height, DEFAULT_HEIGHT);
   const double lead = or_default(request.lead, DEFAULT_LEAD);
-  if (shape != "box" && shape != "cylinder") {
+  if (modelled && request.model_reach <= 0.0) {
+    result.reason = "aucun modèle " + request.model + " à poser : introuvable, ou sans "
+      "collision en boîte ou en cylindre posée au sol";
+    return result;
+  }
+  if (!modelled && shape != "box" && shape != "cylinder") {
     result.reason = "la forme doit être box ou cylinder, pas " + shape;
     return result;
   }
   const auto color = avoidance::parse_color(request.color);
-  if (!color) {
+  if (!modelled && !color) {
     result.reason = "la couleur doit être red, green, blue, yellow, orange, purple, white, black, "
       "grey ou #rrggbb, pas " + request.color;
     return result;
@@ -97,7 +103,8 @@ Placement place(
     std::tie(x, y) = avoidance::drop_point(here.x, here.y, yaw, lead, request.offset, size);
   }
 
-  const Shape candidate = shape == "cylinder" ?
+  // A model is kept clear as the disc it turns in.
+  const Shape candidate = modelled || shape == "cylinder" ?
     Shape::cylinder(name, x, y, size / 2) :
     Shape::box(name, x, y, size, size, yaw);
   for (const Point & position : robots) {
@@ -118,7 +125,8 @@ Placement place(
   }
   result.shape = candidate;
   result.height = height;
-  result.color = *color;
+  result.color = color.value_or(avoidance::DEFAULT_COLOR);
+  result.model = request.model;
   return result;
 }
 

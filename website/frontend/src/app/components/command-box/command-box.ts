@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import {
   ACTION_LABEL,
   ALL_ROBOTS_LABEL,
@@ -7,7 +7,7 @@ import {
   PLAN_STATUS_LABEL,
   STEP_STATUS_LABEL,
 } from '@app/constants/const/command.const';
-import { CommandAction, CommandStep } from '@app/constants/interfaces/command.interface';
+import { CommandAction, CommandStatus, CommandStep } from '@app/constants/interfaces/command.interface';
 import { CommandService } from '@app/services/command.service';
 
 @Component({
@@ -23,6 +23,9 @@ export class CommandBox {
   protected readonly status = this.command.status;
   protected readonly sending = this.command.sending;
   protected readonly error = this.command.error;
+  protected readonly expanded = this.command.expanded;
+  // Folded while a plan runs: the toggle says so.
+  protected readonly running = computed(() => this.command.status() === CommandStatus.Running);
   protected readonly maxLength = MAX_INSTRUCTION_LENGTH;
   protected readonly stepStatusLabel = STEP_STATUS_LABEL;
   protected readonly planStatusLabel = PLAN_STATUS_LABEL;
@@ -30,6 +33,10 @@ export class CommandBox {
   protected send(event: Event, input: HTMLInputElement): void {
     event.preventDefault();
     this.command.interpret(input.value);
+  }
+
+  protected toggle(): void {
+    this.command.toggleExpanded();
   }
 
   protected confirm(): void {

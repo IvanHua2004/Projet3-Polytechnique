@@ -3,6 +3,7 @@
 
 import argparse
 from collections import deque
+import functools
 import math
 import os
 import random
@@ -34,11 +35,30 @@ MAX_ATTEMPTS = 200
 
 WALL_COLOUR = "0.55 0.58 0.62"
 OBSTACLE_COLOURS = (
-    "0.85 0.55 0.2",
-    "0.3 0.45 0.75",
-    "0.7 0.35 0.45",
-    "0.4 0.6 0.45",
+    "0.45 0.47 0.50",
+    "0.62 0.60 0.57",
+    "0.38 0.40 0.43",
 )
+
+# The objects of interest the semantic map has to find, one per category in
+# each world, its model drawn at random. Each model's radius is the disc kept
+# clear around it, from its collision footprint (test_generate_world checks it).
+ARTIFACTS = {
+    "hazard": (("fire_extinguisher", 0.15), ("fire_extinguisher_large", 0.2)),
+    "pillar": (("construction_cone", 0.36), ("construction_cone_small", 0.26)),
+    "crate": (("cardboard_box", 0.65), ("cardboard_box_cube", 0.36),
+              ("cardboard_box_tall", 0.4)),
+}
+# Look-alikes the semantic map must not report: the colours of the objects of
+# interest on other shapes, to show the detector reads more than colour.
+DISTRACTORS = (
+    ("chair_wood", 0.32),
+    ("chair_red", 0.32),
+    ("traffic_barrel", 0.3),
+    ("trash_bin", 0.25),
+)
+DISTRACTOR_COUNT = 2
+ARTIFACT_WALL_GAP = 0.3
 
 
 class Box:
@@ -93,6 +113,25 @@ class Cylinder:
                     f"            </cylinder>")
         return _model_sdf(self.name, self.x, self.y, self.length / 2, 0.0,
                           geometry, self.colour)
+
+
+class Artifact(Cylinder):
+    """A Gazebo model of an object of interest, kept clear as a disc."""
+
+    def __init__(self, name, x, y, model, radius, yaw):
+        super().__init__(name, x, y, radius, 0.0)
+        self.model = model
+        self.yaw = yaw
+
+    def to_sdf(self):
+        """Render this object as an include of its model."""
+        return f"""    <include>
+      <uri>model://{self.model}</uri>
+      <name>{self.name}</name>
+      <pose>{self.x:.3f} {self.y:.3f} 0 0 0 {self.yaw:.4f}</pose>
+      <static>true</static>
+    </include>
+"""
 
 
 def _model_sdf(name, x, y, z, yaw, geometry, colour):
@@ -241,6 +280,32 @@ def random_obstacles(rng, count, spawns, walls=()):
     return obstacles
 
 
+def _random_model(rng, name, model, radius):
+    """Place a model anywhere in the arena, turned at random."""
+    x = rng.uniform(-HALF_WIDTH + 1.0, HALF_WIDTH - 1.0)
+    y = rng.uniform(-HALF_HEIGHT + 1.0, HALF_HEIGHT - 1.0)
+    return Artifact(name, x, y, model, radius, rng.uniform(0.0, 2 * math.pi))
+
+
+def random_artifacts(rng, spawns, walls=(), obstacles=()):
+    """Place one object of interest per category and a few distractors.
+
+    Each is kept clear of the walls, the obstacles and the others, so a robot
+    can walk around it and the camera sees it whole.
+    """
+    choices = [rng.choice(models) for models in ARTIFACTS.values()]
+    choices += rng.sample(DISTRACTORS, DISTRACTOR_COUNT)
+    artifacts = []
+    for model, radius in choices:
+        make = functools.partial(_random_model, rng, model, model, radius)
+        artifact = _draw(make, spawns, keep_clear=[
+            (walls, ARTIFACT_WALL_GAP), (obstacles, MIN_CORRIDOR), (artifacts, MIN_CORRIDOR)])
+        if artifact is None:
+            return None
+        artifacts.append(artifact)
+    return artifacts
+
+
 def evaluate(shapes, spawns):
     """Rasterise a layout and report whether a robot could use all of it.
 
@@ -301,7 +366,10 @@ def build(rng, wall_count, obstacle_count, spawns):
     obstacles = random_obstacles(rng, obstacle_count, spawns, walls)
     if obstacles is None:
         return None
-    return exterior_walls() + walls + obstacles
+    artifacts = random_artifacts(rng, spawns, walls, obstacles)
+    if artifacts is None:
+        return None
+    return exterior_walls() + walls + obstacles + artifacts
 
 
 def render(shapes, seed, area):
