@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #pragma once
 
 #include <memory>
@@ -49,7 +50,7 @@ private:
   SegmenterConfig segmenter_config_;
   ObjectTracker tracker_;
   std::optional<rclcpp::Time> last_processed_;
-  std::size_t last_published_count_{0};
+  std::vector<TrackedObject> last_published_;
   bool published_once_{false};
   std::optional<uint8_t> last_state_;
 

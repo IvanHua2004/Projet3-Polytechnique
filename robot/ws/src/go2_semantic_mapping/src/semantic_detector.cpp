@@ -1,9 +1,13 @@
+// Copyright 2026 INF3995-102
 #include "go2_semantic_mapping/semantic_detector.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "cv_bridge/cv_bridge.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
@@ -11,6 +15,21 @@
 
 namespace go2_semantic_mapping
 {
+
+namespace
+{
+
+bool same_report(const std::vector<TrackedObject> & a, const std::vector<TrackedObject> & b)
+{
+  return std::equal(
+    a.begin(), a.end(), b.begin(), b.end(), [](const TrackedObject & x, const TrackedObject & y) {
+      return x.id == y.id &&
+             std::hypot(x.position.x - y.position.x,
+          x.position.y - y.position.y) < REPORT_MOVE_TOLERANCE;
+    });
+}
+
+}  // namespace
 
 SemanticDetector::SemanticDetector(const rclcpp::NodeOptions & options)
 : rclcpp::Node(NODE_NAME, options),
@@ -26,8 +45,15 @@ SemanticDetector::SemanticDetector(const rclcpp::NodeOptions & options)
   tracker_(
     declare_parameter<std::string>("robot_id", DEFAULT_ROBOT_ID),
     declare_parameter<double>("merge_radius", DEFAULT_MERGE_RADIUS),
-    static_cast<int>(declare_parameter<int>("min_observations", DEFAULT_MIN_OBSERVATIONS)))
+    static_cast<int>(declare_parameter<int>("min_observations", DEFAULT_MIN_OBSERVATIONS)),
+    declare_parameter<double>("max_miss_ratio", DEFAULT_MAX_MISS_RATIO))
 {
+  if (horizontal_fov_ <= 0.0 || horizontal_fov_ >= M_PI) {
+    RCLCPP_ERROR(
+      get_logger(), "horizontal_fov %.3f rad is not a camera's; using %.3f", horizontal_fov_,
+      DEFAULT_HORIZONTAL_FOV);
+    horizontal_fov_ = DEFAULT_HORIZONTAL_FOV;
+  }
   tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
@@ -63,12 +89,11 @@ void SemanticDetector::on_frame(
   if (last_processed_ && stamp - *last_processed_ < process_period_) {
     return;
   }
-  last_processed_ = stamp;
 
-  const std::string & scan_frame = scan->header.frame_id;
-  const auto camera_in_scan = lookup_pose(scan_frame, camera_frame_, image->header.stamp);
-  const auto scan_in_map = lookup_pose(map_frame_, scan_frame, scan->header.stamp);
-  if (!camera_in_scan || !scan_in_map) {
+  // Each pose at its own message's time: the robot may turn between the two.
+  const auto camera = lookup_pose(map_frame_, camera_frame_, image->header.stamp);
+  const auto scan_origin = lookup_pose(map_frame_, scan->header.frame_id, scan->header.stamp);
+  if (!camera || !scan_origin) {
     return;
   }
 
@@ -81,22 +106,34 @@ void SemanticDetector::on_frame(
       error.what());
     return;
   }
+  last_processed_ = stamp;
 
-  const auto points = scan_points(
-    scan->ranges,
-    ScanGeometry{scan->angle_min, scan->angle_increment, scan->range_min, scan->range_max});
+  const auto points = transform_points(
+    *scan_origin,
+    scan_points(
+      scan->ranges,
+      ScanGeometry{scan->angle_min, scan->angle_increment, scan->range_min, scan->range_max}));
+  const double focal = focal_length(frame->image.cols, horizontal_fov_);
 
+  std::vector<Detection> detections;
   for (const auto & blob : segment(frame->image, segmenter_config_)) {
-    const auto bearing = blob_bearing(blob.center_x, blob.width, frame->image.cols,
-        horizontal_fov_);
-    const auto hit = locate_from_camera(bearing, points, *camera_in_scan);
-    if (hit) {
-      tracker_.update(blob.category, transform_point(*scan_in_map, *hit), blob.confidence);
+    const SizeRule & size = definition_of(blob.category).size;
+    const auto centre = locate_from_camera(
+      blob_bearing(blob.center_x, blob.width, frame->image.cols, horizontal_fov_),
+      distance_window(blob.width, blob.height, focal, size), size.radius, points, *camera);
+    if (centre) {
+      detections.push_back({blob.category, *centre, blob.confidence});
     }
   }
+  tracker_.integrate(
+    detections, [&](const TrackedObject & object) {
+      return in_clear_view(
+        object.position, definition_of(object.category).size.radius, *camera, horizontal_fov_,
+        points);
+    });
 
   const auto confirmed = tracker_.confirmed();
-  if (!published_once_ || confirmed.size() != last_published_count_) {
+  if (!published_once_ || !same_report(confirmed, last_published_)) {
     publish(confirmed);
   }
 }
@@ -107,6 +144,8 @@ void SemanticDetector::on_state(const RobotState::ConstSharedPtr & message)
     message->state == RobotState::STARTING && last_state_ != RobotState::STARTING;
   last_state_ = message->state;
   if (mission_starting) {
+    // A restarted simulation's clock goes back: forget the last frame's time too.
+    last_processed_.reset();
     tracker_.reset();
     publish({});
   }
@@ -146,7 +185,7 @@ void SemanticDetector::publish(const std::vector<TrackedObject> & objects)
     message.objects.push_back(std::move(item));
   }
   publisher_->publish(message);
-  last_published_count_ = objects.size();
+  last_published_ = objects;
   published_once_ = true;
 }
 

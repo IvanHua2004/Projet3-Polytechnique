@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -32,6 +33,11 @@ const cv::Scalar EXTINGUISHER_RED = hsv_colour(1, 234, 40);
 const cv::Scalar EXTINGUISHER_MAGENTA_RED = hsv_colour(172, 230, 60);
 const cv::Scalar CONE_ORANGE = hsv_colour(6, 245, 90);
 const cv::Scalar CARDBOARD_BROWN = hsv_colour(19, 157, 64);
+// Between the cone's measured hue (6-7) and the cardboard's (19-20): a sunlit
+// cone face lands here.
+const cv::Scalar SUNLIT_CONE_ORANGE = hsv_colour(12, 230, 160);
+// A shadow with an orange cast: too dark for its hue to mean anything.
+const cv::Scalar DARK_ORANGE_SHADOW = hsv_colour(6, 245, 30);
 
 cv::Mat wall_image()
 {
@@ -97,6 +103,38 @@ TEST(ColorSegmenter, JoinsAStripedConeIntoOneObject)
   ASSERT_EQ(blobs.size(), 1U);
   EXPECT_EQ(blobs.front().category, Category::Pillar);
   EXPECT_NEAR(blobs.front().center_x, 320.0, 4.0);
+}
+
+TEST(ColorSegmenter, ReportsTheBlobHeightInTheOriginalImageScale)
+{
+  cv::Mat image = wall_image();
+  paint(image, cv::Rect(300, 150, 40, 120), EXTINGUISHER_RED);
+
+  const auto blobs = segment(image);
+
+  ASSERT_EQ(blobs.size(), 1U);
+  EXPECT_NEAR(blobs.front().height, 120.0, 4.0);
+}
+
+TEST(ColorSegmenter, FindsAConeWhoseOrangeLiesBetweenTheConeAndCardboardHues)
+{
+  cv::Mat image = wall_image();
+  const std::vector<cv::Point> corners{{320, 60}, {380, 360}, {260, 360}};
+  cv::fillConvexPoly(image, corners, SUNLIT_CONE_ORANGE);
+
+  const auto blobs = segment(image);
+
+  ASSERT_EQ(blobs.size(), 1U);
+  EXPECT_EQ(blobs.front().category, Category::Pillar);
+}
+
+TEST(ColorSegmenter, IgnoresDarkShadowsWithAConeHue)
+{
+  cv::Mat image = wall_image();
+  const std::vector<cv::Point> corners{{320, 60}, {380, 360}, {260, 360}};
+  cv::fillConvexPoly(image, corners, DARK_ORANGE_SHADOW);
+
+  EXPECT_TRUE(segment(image).empty());
 }
 
 TEST(ColorSegmenter, RecognisesRedOnBothSidesOfTheHueWheel)

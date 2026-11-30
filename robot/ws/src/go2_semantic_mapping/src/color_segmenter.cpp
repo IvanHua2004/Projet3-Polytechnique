@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include "go2_semantic_mapping/color_segmenter.hpp"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ cv::Mat hue_mask(const cv::Mat & hsv, const HueRange & hue, const CategoryDefini
   cv::Mat mask;
   cv::inRange(
     hsv,
-    cv::Scalar(hue.low, definition.min_saturation, MIN_VALUE),
+    cv::Scalar(hue.low, definition.min_saturation, definition.min_value),
     cv::Scalar(hue.high, definition.max_saturation, MAX_CHANNEL),
     mask);
   return mask;
@@ -105,6 +106,7 @@ std::vector<Blob> segment(const cv::Mat & bgr, const SegmenterConfig & config)
           definition.category,
           (box.x + box.width / 2.0) * scale,
           box.width * scale,
+          box.height * scale,
           area,
           std::min(1.0, area / full_confidence_area),
         });

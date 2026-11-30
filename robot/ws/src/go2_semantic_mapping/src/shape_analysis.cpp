@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include "go2_semantic_mapping/shape_analysis.hpp"
 
 #include <algorithm>
