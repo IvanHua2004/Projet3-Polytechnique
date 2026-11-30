@@ -3,6 +3,7 @@
 
 import argparse
 from collections import deque
+import functools
 import math
 import os
 import random
@@ -39,11 +40,24 @@ OBSTACLE_COLOURS = (
     "0.38 0.40 0.43",
 )
 
-ARTIFACTS = (
-    ("fire_extinguisher", 0.15),
-    ("construction_cone", 0.3),
-    ("cardboard_box", 0.65),
+# The objects of interest the semantic map has to find, one per category in
+# each world, its model drawn at random. Each model's radius is the disc kept
+# clear around it, from its collision footprint (test_generate_world checks it).
+ARTIFACTS = {
+    "hazard": (("fire_extinguisher", 0.15), ("fire_extinguisher_large", 0.2)),
+    "pillar": (("construction_cone", 0.36), ("construction_cone_small", 0.26)),
+    "crate": (("cardboard_box", 0.65), ("cardboard_box_cube", 0.36),
+              ("cardboard_box_tall", 0.4)),
+}
+# Look-alikes the semantic map must not report: the colours of the objects of
+# interest on other shapes, to show the detector reads more than colour.
+DISTRACTORS = (
+    ("chair_wood", 0.32),
+    ("chair_red", 0.32),
+    ("traffic_barrel", 0.3),
+    ("trash_bin", 0.25),
 )
+DISTRACTOR_COUNT = 2
 ARTIFACT_WALL_GAP = 0.3
 
 
@@ -266,15 +280,24 @@ def random_obstacles(rng, count, spawns, walls=()):
     return obstacles
 
 
-def random_artifacts(rng, spawns, walls=(), obstacles=()):
-    """Place one of each object of interest, clear of walls and obstacles."""
-    artifacts = []
-    for model, radius in ARTIFACTS:
-        def make(model=model, radius=radius):
-            x = rng.uniform(-HALF_WIDTH + 1.0, HALF_WIDTH - 1.0)
-            y = rng.uniform(-HALF_HEIGHT + 1.0, HALF_HEIGHT - 1.0)
-            return Artifact(model, x, y, model, radius, rng.uniform(0.0, 2 * math.pi))
+def _random_model(rng, name, model, radius):
+    """Place a model anywhere in the arena, turned at random."""
+    x = rng.uniform(-HALF_WIDTH + 1.0, HALF_WIDTH - 1.0)
+    y = rng.uniform(-HALF_HEIGHT + 1.0, HALF_HEIGHT - 1.0)
+    return Artifact(name, x, y, model, radius, rng.uniform(0.0, 2 * math.pi))
 
+
+def random_artifacts(rng, spawns, walls=(), obstacles=()):
+    """Place one object of interest per category and a few distractors.
+
+    Each is kept clear of the walls, the obstacles and the others, so a robot
+    can walk around it and the camera sees it whole.
+    """
+    choices = [rng.choice(models) for models in ARTIFACTS.values()]
+    choices += rng.sample(DISTRACTORS, DISTRACTOR_COUNT)
+    artifacts = []
+    for model, radius in choices:
+        make = functools.partial(_random_model, rng, model, model, radius)
         artifact = _draw(make, spawns, keep_clear=[
             (walls, ARTIFACT_WALL_GAP), (obstacles, MIN_CORRIDOR), (artifacts, MIN_CORRIDOR)])
         if artifact is None:

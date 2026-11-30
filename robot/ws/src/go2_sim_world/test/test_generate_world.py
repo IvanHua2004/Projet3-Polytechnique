@@ -10,6 +10,7 @@ without a Python package around it.
 """
 
 import importlib.util
+import math
 import os
 from xml.etree import ElementTree
 
@@ -17,6 +18,7 @@ import pytest
 
 SCRIPT = os.path.join(os.path.dirname(__file__), "..", "scripts",
                       "generate_world.py")
+MODELS = os.path.join(os.path.dirname(__file__), "..", "models")
 
 
 def _load():
@@ -257,13 +259,61 @@ def test_evaluate_rejects_a_sealed_pocket():
     assert "walled off" in reason
 
 
-@pytest.mark.parametrize("seed", SEEDS)
-def test_every_world_holds_each_object_of_interest(seed):
-    """The semantic map needs one of each real Gazebo object to find."""
-    sdf, _, _ = gw.generate(seed)
+def _included_models(sdf):
     includes = ElementTree.fromstring(sdf).find("world").findall("include")
-    models = sorted(include.findtext("uri") for include in includes)
-    assert models == sorted(f"model://{model}" for model, _ in gw.ARTIFACTS)
+    return [include.findtext("uri").removeprefix("model://") for include in includes]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_world_holds_one_object_of_interest_per_category(seed):
+    """The semantic map needs one real Gazebo object of each category to find."""
+    models = _included_models(gw.generate(seed)[0])
+    for category, variants in gw.ARTIFACTS.items():
+        found = [model for model in models if model in dict(variants)]
+        assert len(found) == 1, (category, models)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_world_holds_distractors(seed):
+    """Look-alikes show whether the detector reads shapes or only colours."""
+    models = _included_models(gw.generate(seed)[0])
+    distractors = [model for model in models if model in dict(gw.DISTRACTORS)]
+    assert len(distractors) == gw.DISTRACTOR_COUNT
+    assert len(set(distractors)) == gw.DISTRACTOR_COUNT
+
+
+def test_the_worlds_use_every_variant():
+    """Over enough seeds each kind of cone, box and extinguisher shows up."""
+    seen = set()
+    for seed in range(40):
+        seen.update(_included_models(gw.generate(seed)[0]))
+    every = {model for variants in gw.ARTIFACTS.values() for model, _ in variants}
+    assert every <= seen
+
+
+def _collision_reach(model):
+    """How far a model's collisions reach from its origin, on the floor."""
+    path = os.path.join(MODELS, model, "model.sdf")
+    reach = 0.0
+    for collision in ElementTree.parse(path).getroot().iter("collision"):
+        x, y = (float(value) for value in (collision.findtext("pose") or "0 0").split()[:2])
+        geometry = collision.find("geometry")
+        if geometry.find("box") is not None:
+            size_x, size_y = (float(v) for v in geometry.findtext("box/size").split()[:2])
+            reach = max(reach, math.hypot(abs(x) + size_x / 2, abs(y) + size_y / 2))
+        elif geometry.find("cylinder") is not None:
+            reach = max(reach, math.hypot(x, y) + float(geometry.findtext("cylinder/radius")))
+        else:
+            pytest.fail(f"{model}: world_geometry only reads box and cylinder collisions")
+    return reach
+
+
+@pytest.mark.parametrize(
+    "model, radius",
+    [pair for variants in gw.ARTIFACTS.values() for pair in variants] + list(gw.DISTRACTORS))
+def test_each_model_is_kept_clear_of_its_whole_footprint(model, radius):
+    """A radius smaller than the model would let walls and robots overlap it."""
+    assert _collision_reach(model) <= radius + 1e-6
 
 
 @pytest.mark.parametrize("seed", SEEDS)

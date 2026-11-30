@@ -1,24 +1,21 @@
-<?xml version="1.0" ?>
-<sdf version="1.6">
+<?xml version="1.0"?>
+<!-- A 1.089 m construction cone, the Fuel mesh at scale 10. Category pillar of the semantic map. -->
+<sdf version="1.9">
   <model name="construction_cone">
     <static>true</static>
     <link name="link">
-      <collision name="collision">
-        <geometry>
-          <mesh>
-            <scale>10 10 10</scale>
-            <uri>model://construction_cone/meshes/construction_cone.dae</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name="visual">
         <geometry>
           <mesh>
-            <scale>10 10 10</scale>
             <uri>model://construction_cone/meshes/construction_cone.dae</uri>
+            <scale>10 10 10</scale>
           </mesh>
         </geometry>
       </visual>
+      <collision name="collision">
+        <pose>0 0 0.5445 0 0 0</pose>
+        <geometry><cylinder><radius>0.25</radius><length>1.089</length></cylinder></geometry>
+      </collision>
     </link>
   </model>
 </sdf>
