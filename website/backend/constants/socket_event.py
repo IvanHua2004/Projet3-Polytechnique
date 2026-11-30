@@ -12,3 +12,4 @@ class SocketEvent(StrEnum):
     COMMAND_PROGRESS = "command_progress"
     GEOFENCE_UPDATE = "geofence_update"
     SLOPE_UPDATE = "slope_update"
+    SEMANTIC_OBJECTS_UPDATE = "semantic_objects_update"

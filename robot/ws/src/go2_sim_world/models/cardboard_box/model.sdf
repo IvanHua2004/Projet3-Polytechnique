@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- A 1.0 x 0.8 x 0.6 m cardboard box: the mesh of cardboard_box, scaled. Category crate of the semantic map. -->
+<sdf version="1.9">
+  <model name="cardboard_box">
+    <static>true</static>
+    <link name="link">
+      <visual name="visual">
+        <geometry>
+          <mesh>
+            <uri>model://cardboard_box/meshes/cardboard_box.dae</uri>
+            <scale>2.518892 2.015113 1.511335</scale>
+          </mesh>
+        </geometry>
+      </visual>
+      <collision name="collision">
+        <pose>0 0 0.3 0 0 0</pose>
+        <geometry><box><size>1.0 0.8 0.6</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>
