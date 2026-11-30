@@ -127,7 +127,7 @@
         </gazebo>
 
         <!-- Camera Plugin. go2_semantic_mapping reads it at 320 px wide every
-             0.4 s, so 320x240 at 5 Hz loses it nothing: at 640x480 and 10 Hz
+             0.4 s, so 320x240 at 5 Hz loses it nothing. At 640x480 and 10 Hz
              the two robots' cameras made Gazebo render eight times the pixels
              and slowed the whole simulation. -->
         <gazebo reference="camera_link">
