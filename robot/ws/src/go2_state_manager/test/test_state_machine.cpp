@@ -1,4 +1,5 @@
 // Copyright 2026 INF3995-102
+#include <chrono>
 #include <memory>
 
 #include "action_msgs/msg/goal_status_array.hpp"
@@ -99,8 +100,11 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   EXPECT_FALSE(waiting->ready());
 
   active = true;
-  waiting->check_nav2_active();
-  spin();
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!waiting->ready() && std::chrono::steady_clock::now() < deadline) {
+    waiting->check_nav2_active();
+    spin();
+  }
   EXPECT_TRUE(waiting->ready());
 }
 
