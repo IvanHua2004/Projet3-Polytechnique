@@ -39,6 +39,7 @@
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav2_msgs/srv/manage_lifecycle_nodes.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -71,6 +72,7 @@ STATE_MANAGER_INTERNALS:
 
   bool ready() const;
   void check_nav2_active();
+  void restart_nav2_if_still_inactive();
   void check_controller_active();
   bool valid_robot(const std::string & requested_robot_id) const;
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
@@ -216,6 +218,13 @@ STATE_MANAGER_INTERNALS:
   std::chrono::steady_clock::time_point nav2_check_sent_;
   std::chrono::steady_clock::time_point nav2_wait_started_;
   double nav2_service_grace_{defaults::NAV2_SERVICE_GRACE_SEC};
+  double nav2_restart_delay_{defaults::NAV2_RESTART_DELAY_SEC};
+  int nav2_restart_limit_{defaults::NAV2_RESTART_LIMIT};
+  int nav2_restarts_{0};
+  bool nav2_restart_pending_{false};
+  bool nav2_gave_up_{false};
+  std::chrono::steady_clock::time_point nav2_restart_sent_;
+  std::optional<std::chrono::steady_clock::time_point> nav2_inactive_since_;
   std::string wait_for_controller_{defaults::WAIT_FOR_CONTROLLER};
   bool controller_active_{false};
   bool controller_check_pending_{false};
@@ -289,6 +298,7 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
+  rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedPtr nav2_manage_client_;
   rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedPtr list_controllers_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;

@@ -100,6 +100,7 @@ if(BUILD_TESTING)
     test/test_geofence.cpp
     test/test_identify.cpp
     test/test_mission.cpp
+    test/test_nav2_restart.cpp
     test/test_odometry.cpp
     test/test_return_home.cpp
     test/test_state_machine.cpp

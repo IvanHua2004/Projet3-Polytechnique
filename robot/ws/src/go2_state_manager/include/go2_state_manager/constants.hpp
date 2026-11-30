@@ -55,6 +55,7 @@ inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_thresh
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 }  // namespace services
 
@@ -90,6 +91,9 @@ inline constexpr double ROBOT_RADIUS = 0.35;
 // How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
 // alone makes the robot ready.
 inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
+// A Nav2 that aborted its bringup is started again after this long (s), this many times.
+inline constexpr double NAV2_RESTART_DELAY_SEC = 5.0;
+inline constexpr int NAV2_RESTART_LIMIT = 5;
 }  // namespace defaults
 
 namespace timing
@@ -100,6 +104,7 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
 inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
 inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
