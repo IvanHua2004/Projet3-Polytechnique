@@ -2,23 +2,30 @@
 sequenceDiagram
   participant BE as Station au sol
   participant RB as rosbridge
-  participant MM as mission_manager
   participant NC as node_controller
-  participant EXP as Exploration
+  participant SM as state_manager
+  participant EXP as frontier_explorer_node
   participant NAV as Nav2
 
-  Note over BE: l'opérateur clique « Lancer la mission »
-  BE->>RB: /go2_N/start_mission
-  RB->>MM: StartMission (robot_id, algorithm_id)
-  MM->>MM: mémorise la pose de départ
-  MM->>NC: démarre l'algorithme (algorithm_id)
-  NC->>EXP: lancement
-  MM-->>RB: succès
+  Note over BE: l'opérateur clique « Lancer la mission » (ou confirme un plan NL)
+  BE->>RB: /go2_N/start_mission (robot_id, algorithm_id)
+  RB->>NC: StartMission
+  NC->>SM: mission_manager/start
+  SM->>SM: vérifie batterie > seuil et Nav2 actif, passe à STARTING
+  SM->>EXP: exploration/start
+  EXP-->>SM: succès
+  SM->>SM: mémorise la pose de départ, passe à EXPLORING
+  NC-->>RB: succès
   RB-->>BE: succès
-  MM-)RB: robot_state EXPLORING, 1 Hz
-  loop tant qu'il reste des frontières
-    EXP->>EXP: choisit une frontière
+  SM-)NC: state EXPLORING, 2 Hz
+  NC-)RB: /go2_N/robot_state (+ pose TF dans map)
+  loop tant qu'il reste des frontières sur /map
+    EXP->>EXP: choisit une frontière libre hors buts annoncés
+    EXP-)EXP: publie /exploration_goals aux autres robots
     EXP->>NAV: navigate_to_pose
-    NAV->>NAV: vitesses vers la plateforme, via collision_monitor
+    NAV->>NAV: vitesses via smoother, collision_monitor et cliff_guard
     NAV-->>EXP: résultat du but
   end
+  EXP-)SM: exploration_status SUCCEEDED
+  SM-)NC: state IDLE
+  NC-)RB: /go2_N/robot_state IDLE

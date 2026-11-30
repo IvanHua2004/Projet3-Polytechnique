@@ -1,21 +1,35 @@
-%% Perte de communication : avec la station, puis avec le robot (R.F.24).
+%% Détection de silence robot (OFFLINE), perte capteur profondeur et chute IMU.
 sequenceDiagram
-  participant BE as Station au sol
+  participant UI as Interface Angular
+  participant BE as Serveur Flask
   participant RB as rosbridge
-  participant MM as mission_manager
-  participant NAV as Nav2
+  participant CG as cliff_guard
+  participant SM as state_manager
   participant PF as Plateforme
 
-  loop chaque seconde
-    BE-)RB: battement sur /heartbeat
-    RB-)MM: battement
+  rect rgb(245, 245, 245)
+    Note over BE,SM: Surveillance de présence (battement 2 Hz sur robot_state)
+    SM-)RB: /go2_N/robot_state (via node_controller)
+    RB-)BE: robot_state
+    Note over BE,RB: aucun robot_state pendant 3 s (OFFLINE_TIMEOUT_SEC)
+    BE->>BE: watch_for_offline_robots marque go2_N OFFLINE
+    BE-)UI: state_update { id, state: OFFLINE }, battery_update null
   end
-  Note over BE: serveur arrêté, essai de R.F.24
-  MM->>MM: délai dépassé sans battement
-  MM->>NAV: retour à la base, séquence dédiée
-  Note over MM: RETURNING reste publié et sera lu à la reconnexion
 
-  PF--xMM: télémétrie interrompue
-  MM->>NAV: annule tous les buts
-  MM-)RB: robot_state ERROR
-  Note over MM,PF: sans lien, le robot ne peut que s'arrêter
+  rect rgb(245, 245, 245)
+    Note over CG,PF: Silence de la caméra de profondeur D455
+    PF--xCG: plus de nuage d455/points (> 1 s : arrêt translation, > 3 s : alerte)
+    CG->>PF: cmd_vel_safe sans translation
+    CG-)RB: /go2_N/safety_alert (SENSOR_SILENT)
+    RB-)BE: safety_alert
+    BE-)UI: safety_alert { cause: SENSOR_SILENT }
+  end
+
+  rect rgb(245, 245, 245)
+    Note over SM,PF: Chute détectée par l'IMU (inclinaison > 60° pendant 0,5 s)
+    PF-)SM: imu/data
+    SM->>SM: arrête mission/RTH, publie cmd_vel nul
+    SM-)RB: /go2_N/safety_alert (FALLEN) puis robot_state ERROR (reason)
+    RB-)BE: safety_alert et robot_state ERROR
+    BE-)UI: safety_alert { cause: FALLEN } et state_update { state: ERROR, reason }
+  end

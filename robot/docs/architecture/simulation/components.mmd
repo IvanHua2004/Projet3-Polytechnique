@@ -2,53 +2,54 @@
 flowchart LR
   BE["Station<br/>au sol"]
 
-  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
+  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/ + partagés"]
     direction TB
-    RB["rosbridge<br/>liste blanche"]
-    AUT["Mission,<br/>navigation,<br/>perception"]
+    RB["rosbridge 9090<br/>liste blanche"]
+    AUT["state_manager, node_controller,<br/>frontier_explorer_node, map_merger,<br/>Nav2, SLAM, cliff_guard, rko_lio"]
   end
 
-  subgraph SIMULATION["Environnement simulé, si platform:=sim"]
+  subgraph SIMULATION["Environnement simulé (Gazebo Harmonic)"]
     direction LR
 
     subgraph ROBOTS["Par robot simulé, sous go2_N/"]
       direction TB
       CHAMP["Locomotion<br/>CHAMP"]
       RSP["robot_state_<br/>publisher"]
-      BRIDGE["Ponts ros_gz"]
+      BRIDGE["Ponts ros_gz<br/> + clock_relay"]
     end
 
-    OBS["Ajout<br/>d'obstacles"]
-    GUI["Fenêtre Gazebo<br/>optionnelle"]
+    OBS["obstacle_bridge<br/>ajout et retrait<br/>d'obstacles"]
+    GUI["Fenêtre Gazebo<br/>optionnelle (gui:=true)"]
 
-    subgraph GAZEBO["Serveur Gazebo Harmonic"]
+    subgraph GAZEBO["Serveur Gazebo Harmonic (gz sim 8)"]
       direction TB
-      RC["ros2_control<br/>effort"]
+      RC["gz_ros2_control<br/>SerializedJointTrajectoryController"]
       PHYS["Physique, scène<br/>pas de 1 ms"]
-      SENS["Capteurs<br/>rendu ogre2"]
-      GT["Vérité terrain"]
-      UC["Création<br/>d'entités"]
+      SENS["Capteurs Velodyne, D455, IMU<br/>rendu ogre2 / EGL"]
+      GT["Vérité terrain<br/>poses du monde"]
+      UC["Création et suppression<br/>d'entités"]
     end
 
     subgraph DESCRIPTIONS["Au lancement"]
       direction TB
-      LAUNCH["Lancement<br/>robots, randomize,<br/>seed"]
-      GEN["Générateur<br/>de mondes"]
-      WORLD["Monde SDF<br/>généré, arena, lab"]
-      MODEL["Modèle Go2<br/>URDF, capteurs"]
+      LAUNCH["exploration.launch.py /<br/>sim.launch.py"]
+      GEN["generate_world.py<br/>mondes aléatoires (R.C.3)"]
+      WORLD["Monde SDF<br/>generated, arena, tunnels"]
+      MODEL["Modèle Go2<br/>URDF / xacro namespacé"]
       MODEL ~~~ LAUNCH
       LAUNCH --> GEN --> WORLD
     end
   end
 
-  BE --> RB
+  BE <--> RB
   RB --> OBS
+  RB <--> AUT
   AUT --> CHAMP
-  AUT --> BRIDGE
+  AUT <-- "nuages, IMU, odom" --- BRIDGE
   CHAMP --> RC
-  RSP --> RC
-  BRIDGE --> SENS
-  OBS --> GT
+  RSP <-- "joint_states" --- RC
+  BRIDGE <-- "gz-transport" --- SENS
+  OBS <-- "poses" --- GT
   OBS --> UC
-  GUI --> PHYS
+  GUI <--> PHYS
   GAZEBO --> DESCRIPTIONS

@@ -6,41 +6,47 @@ flowchart LR
   subgraph STATION["Station au sol, docker compose website"]
     direction LR
 
-    subgraph FRONTEND["Interface Web<br/>Angular, port 8080"]
+    subgraph FRONTEND["Interface Web<br/>Angular 22, port 8080"]
       direction TB
-      PAGES["Pages<br/>accueil, missions,<br/>robots, cartes"]
-      SVC["Services<br/>robot-data,<br/>mission-data,<br/>robot-socket"]
+      PAGES["Pages<br/>accueil, missions, analyses,<br/>robot-stats, cartes"]
+      SVC["Services<br/>robot-data, map-data,<br/>mission-history, geofence,<br/>trajectory, command, robot-socket"]
     end
 
-    subgraph BACKEND["Serveur<br/>Flask, port 5050"]
+    subgraph BACKEND["Serveur<br/>Flask + Socket.IO, port 5050"]
       direction TB
       RC["robot_client<br/>roslibpy"]
       SIO["Événements<br/>Socket.IO"]
-      API["Routes HTTP<br/>/api"]
+      API["Routes HTTP /api,<br/>path_planner (3 A*),<br/>nl_translator, TinyDB"]
     end
+
+    OLLAMA["Ollama, port 11434<br/>modèle local qwen2.5:3b"]
   end
 
   subgraph ROBOT["docker compose robot, ROS 2 Jazzy, réseau hôte"]
     direction LR
     RB["rosbridge 9090<br/>liste blanche"]
+    MMG["map_merger (/map)<br/>obstacle_bridge"]
 
     subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
       direction TB
-      COMP["Comportements<br/>exploration, trajectoires,<br/>détection d'objets"]
-      NAV["Navigation<br/>Nav2, slam_toolbox,<br/>filtre de zone"]
-      MISSION["Mission<br/>mission_manager,<br/>node_controller"]
-      PERC["Perception<br/>nuage vers scan, EKF"]
+      COMP["Comportements<br/>frontier_explorer_node,<br/>trajectoires, identification"]
+      NAV["Navigation<br/>Nav2, slam_toolbox,<br/>GeofenceLayer, CliffLayer, Escape"]
+      MISSION["État et mission<br/>state_manager,<br/>node_controller"]
+      PERC["Perception et sécurité<br/>cliff_guard, ground_filter,<br/>scan, robot_scan_filter,<br/>rko_lio, EKF"]
     end
   end
 
   subgraph PLATEFORME["Plateforme,<br/>choisie au lancement"]
     direction TB
-    SIM["Simulation<br/>Gazebo Harmonic,<br/>CHAMP,<br/>deux robots ou plus"]
+    SIM["Simulation<br/>Gazebo Harmonic,<br/>CHAMP, mondes aléatoires,<br/>deux robots ou plus"]
     REAL["Go2 X physiques<br/>SDK Unitree"]
   end
 
   OP -->|"navigateur"| FRONTEND
-  FRONTEND <-->|"HTTP : commandes<br/>Socket.IO : états"| BACKEND
-  BACKEND <-->|"WebSocket<br/>services de mission,<br/>robot_state"| RB
+  FRONTEND <-->|"HTTP : commandes<br/>Socket.IO : états, carte"| BACKEND
+  BACKEND <-->|"HTTP : plans NL"| OLLAMA
+  BACKEND <-->|"WebSocket<br/>services filtrés, robot_state,<br/>safety_alert, /map"| RB
+  RB <--> MMG
   RB <--> AUTONOMIE
-  AUTONOMIE <-->|"vitesse,<br/>capteurs"| PLATEFORME
+  AUTONOMIE --> MMG
+  AUTONOMIE <-->|"cmd_vel_safe, body_pose,<br/>capteurs"| PLATEFORME

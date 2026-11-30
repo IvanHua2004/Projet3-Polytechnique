@@ -1,23 +1,23 @@
 %% Déploiement : machines, conteneurs, ports et réseau.
 flowchart LR
-  subgraph AGENCE["Réseau de l'Agence"]
+  subgraph AGENCE["Réseau local"]
     direction LR
     CLIENTS["Navigateurs<br/>ordinateur, tablette,<br/>téléphone"]
 
     subgraph POSTE["Poste de la station au sol, Linux"]
       direction LR
-      WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
+      WEB["docker compose website<br/>frontend 8080<br/>backend 5050<br/>ollama 11434"]
       subgraph ROBOT["docker compose robot<br/>réseau hôte"]
         direction TB
-        AUT["rosbridge 9090<br/>autonomie<br/>go2_1/, go2_2/"]
-        GZ["Gazebo<br/>si platform:=sim"]
+        AUT["rosbridge 9090<br/>map_merger, autonomie<br/>go2_1/, go2_2/"]
+        GZ["Gazebo Harmonic<br/>si simulation"]
       end
     end
 
-    GO2["Go2 X n° 1 et 2<br/>SDK Unitree<br/>si platform:=real"]
+    GO2["Go2 X n° 1 et 2<br/>SDK Unitree<br/>si robot physique"]
   end
 
   CLIENTS --> WEB
-  WEB --> AUT
-  AUT --> GZ
-  AUT --> GO2
+  WEB <--> AUT
+  AUT <--> GZ
+  AUT <--> GO2

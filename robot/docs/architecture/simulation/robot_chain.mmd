@@ -3,28 +3,32 @@ flowchart TB
   subgraph COMMANDES["Autonomie, go2_N/"]
     direction LR
     CM["collision_monitor"]
-    MM["mission_manager"]
+    SM["state_manager"]
   end
 
+  CG["cliff_guard<br/>arrêt devant un vide"]
   QC["CHAMP<br/>quadruped_controller"]
-  GZ["Gazebo<br/>ros2_control,<br/>physique,<br/>capteurs"]
+  GZ["Gazebo Harmonic<br/>SerializedJointTrajectoryController,<br/>physique, capteurs"]
   RSP["robot_state_<br/>publisher"]
   SE["CHAMP<br/>state_estimation"]
   BR["Ponts<br/>ros_gz"]
 
-  subgraph MESURES["Autonomie, go2_N/"]
+  subgraph MESURES["Perception, go2_N/"]
     direction LR
-    PERC["Perception<br/>EKF, scan"]
-    DET["Détection<br/>d'objets"]
+    GF["ground_filter +<br/>scan_converter +<br/>robot_scan_filter"]
+    LIO["rko_lio +<br/>EKF odométrie"]
   end
 
-  CM -->|"cmd_vel"| QC
-  MM -->|"body_pose"| QC
-  QC -->|"trajectoires"| GZ
+  CM -->|"cmd_vel"| CG
+  CG -->|"cmd_vel_safe"| QC
+  SM -->|"body_pose"| QC
+  QC -->|"joint_trajectory"| GZ
   GZ -->|"joint_states"| RSP
   GZ -->|"joint_states, IMU, contacts"| SE
-  GZ -->|"lidar, IMU, image"| BR
-  RSP -->|"TF"| PERC
-  SE -->|"odom/raw"| PERC
-  BR -->|"velodyne_points, imu/data"| PERC
-  BR -->|"rgb_image"| DET
+  GZ -->|"Velodyne, D455, IMU"| BR
+  BR -->|"d455/points"| CG
+  BR -->|"velodyne_points/points"| GF
+  BR -->|"velodyne_points/points, imu/data"| LIO
+  RSP -->|"TF"| GF
+  SE -->|"odom/raw"| LIO
+  SM <-- "imu/data, odom" --- LIO

@@ -2,23 +2,23 @@
 sequenceDiagram
   participant BE as Station au sol
   participant RB as rosbridge
-  participant MM as mission_manager
   participant NC as node_controller
+  participant SM as state_manager
+  participant EXP as frontier_explorer_node
   participant NAV as Nav2
   participant PF as Plateforme
 
   Note over BE: l'opérateur clique « Terminer la mission »
   BE->>RB: /go2_N/stop_mission
-  RB->>MM: StopMission
-  par en parallèle
-    MM->>NAV: annule tous les buts
-  and
-    MM->>NC: arrête l'algorithme
-  and
-    MM->>PF: vitesse nulle
-  end
+  RB->>NC: StopMission
+  NC->>SM: mission_manager/stop
+  NC-->>RB: succès
+  RB-->>BE: succès
+  SM->>EXP: exploration/stop
+  EXP->>NAV: annule le but NavigateToPose actif
+  EXP-->>SM: exploration arrêtée
+  SM->>PF: cmd_vel nul et body_pose neutre
   PF->>PF: arrêt sur place, posture stable
-  NC-->>MM: algorithme arrêté
-  MM->>NAV: annule les buts restants
-  MM-)RB: robot_state IDLE
-  Note over MM,PF: moins d'une seconde entre StopMission et l'arrêt
+  SM-)NC: state IDLE
+  NC-)RB: /go2_N/robot_state IDLE
+  Note over NC,PF: moins d'une seconde entre StopMission et l'immobilisation

@@ -79,16 +79,18 @@ mission](#obstacles-that-appear-during-a-mission) says why.
 
 ## Autonomous exploration
 
-`go2_self_exploration` explores on its own: it looks for frontiers, the free
-cells next to unknown ones in that robot's map, and sends the most useful one to
-its Nav2 stack as a goal, again every second, until none is left. It only
-aims at frontiers the robot can reach through known free space, at a spot
-0.35 m or more from obstacles, and sets each goal aside for 30 s once Nav2
-reports it reached or failed. Each robot
-gets its own SLAM map, Nav2 stack, frontier explorer, and mission controller;
-the maps are not merged. The world, Gazebo clock bridge, and rosbridge are
-shared. The default launch starts two robots, and `num_robots` controls the
-count:
+`go2_self_exploration` explores on its own: `frontier_explorer_node` looks for
+frontiers — free cells next to unknown ones on `/map` — and sends the highest-utility
+one to its Nav2 stack as a goal, re-evaluating every second until none is left.
+It only aims at frontiers the robot can reach through known free space, at a
+spot 0.35 m or more from obstacles, coordinates chosen goals with peers over
+`/exploration_goals` (and cliff blocks over `/exploration_drops`), and sets each
+goal aside for 30 s once Nav2 reports it reached or failed. Each robot gets its
+own SLAM map (`/go2_N/map`), Nav2 stack, `frontier_explorer_node`,
+`state_manager_node`, and `node_controller`, while `map_merger` (`go2_nav`)
+fuses the per-robot SLAM maps onto the shared `/map`. The world, Gazebo clock
+bridge, `map_merger`, `obstacle_bridge`, and rosbridge are shared. The default
+launch starts two robots, and `num_robots` controls the count:
 
 ```bash
 ros2 launch go2_bringup exploration.launch.py num_robots:=2
@@ -168,10 +170,12 @@ slam_toolbox defaults to the absolute `/map`, which would make Nav2's
 namespaced costmaps wait forever for their own map.
 
 The web dashboard can start or stop each robot independently as well. When no
-reachable frontier remains, that robot's explorer publishes `IDLE` and exits,
-and its `node_controller` reports the mission as finished. RViz displays
-`go2_1` by default; the shared TF tree contains every robot. For a headless run,
-use `gui:=false rviz:=false`.
+reachable frontier remains, that robot's `frontier_explorer_node` publishes
+`ExplorationStatus::SUCCEEDED` on `exploration_status`, and `state_manager_node`
+transitions the robot back to `IDLE` (or to `RETURNING` if exploration ended
+with `FAILED`). RViz displays `go2_1` by default; the shared TF tree contains
+every robot and `/map` holds the merged fleet map. For a headless run, use
+`gui:=false rviz:=false`.
 
 To watch the map grow and the goals it picks:
 
@@ -356,7 +360,8 @@ from the map or the world file.
 ```
 d455/points --> cliff_guard --> cmd_vel_safe --> CHAMP
 cmd_vel -------^      |------> cliff_edges --> both costmaps' cliff_layer
-(from anyone)         `------> safety_alert --> rosbridge --> dashboard
+(from anyone)         |------> cliff_stop  --> frontier_explorer_node (/exploration_drops)
+                      `------> safety_alert --> rosbridge --> dashboard
 ```
 
 `cliff_guard` (`go2_nav`, started by `robot.launch.py` on every robot that has

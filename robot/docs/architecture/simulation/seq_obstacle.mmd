@@ -3,22 +3,24 @@ sequenceDiagram
   participant OP as Opérateur
   participant ST as Station au sol
   participant RB as rosbridge
-  participant OS as Ajout d'obstacles
-  participant GZ as Gazebo
-  participant A as Autonomie
+  participant OS as obstacle_bridge
+  participant GZ as Gazebo Harmonic
+  participant A as Autonomie (SLAM, Costmaps, Nav2)
 
-  Note over A: mission en cours
-  OP->>ST: clic sur la carte, forme et taille
-  ST->>RB: /spawn_obstacle, position dans world
-  RB->>OS: requête
-  OS->>OS: dans l'enceinte, à l'écart de chaque robot selon la vérité terrain
-  alt requête valide
-    OS->>GZ: création d'un modèle statique de 1 m de haut
-    GZ-->>OS: modèle créé
-    OS-->>ST: accepté, nom de l'obstacle
-    GZ-)A: obstacle présent au balayage suivant du lidar
-    A->>A: costmap mis à jour, contournement
-  else hors de l'enceinte ou trop près d'un robot
-    OS-->>ST: refusé, avec la raison
+  Note over A: mission ou navigation en cours
+  OP->>ST: clic sur la carte (forme, couleur, taille, hauteur)
+  ST->>RB: /spawn_obstacle (at_position, x, y, ...)
+  RB->>OS: SpawnObstacle
+  OS->>OS: vérifie enceinte, passages (>= 1,2 m) et distance aux robots (>= 0,9 m) via vérité terrain
+  alt emplacement valide (ou force=true hors robots)
+    OS->>GZ: crée le modèle statique dans la scène
+    GZ-->>OS: entité créée (obstacle_k)
+    OS-->>RB: { success: true, name, x, y }
+    RB-->>ST: accepté -> diffuse obstacles_update aux navigateurs
+    GZ-)A: nouvel obstacle visible dans velodyne_points et /scan
+    A->>A: costmaps locale (5 Hz) et globale (1 Hz) mises à jour, MPPI/A* contournent
+  else hors règles de placement ou sur un robot
+    OS-->>RB: { success: false, message }
+    RB-->>ST: 409 refusé avec raison en français
   end
-  Note over OS,A: aucun message direct : l'autonomie ne découvre l'obstacle que par ses capteurs
+  Note over OS,A: aucun message direct vers Nav2 : l'autonomie découvre l'obstacle uniquement par ses capteurs

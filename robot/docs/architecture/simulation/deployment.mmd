@@ -3,27 +3,27 @@ flowchart LR
   subgraph POSTE["Poste de la station au sol, Linux"]
     direction LR
     NAV["Navigateur"]
-    WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
+    WEB["docker compose website<br/>frontend 8080<br/>backend 5050<br/>ollama 11434"]
 
-    subgraph ROBOT["docker compose robot, réseau hôte<br/>ROS 2 Jazzy, Gazebo Harmonic"]
+    subgraph ROBOT["docker compose robot, réseau hôte<br/>ROS 2 Jazzy, Gazebo Harmonic, Fast DDS 128 pairs"]
       direction TB
       RB["rosbridge 9090"]
-      AUT["Autonomie<br/>go2_1/, go2_2/"]
-      SIM["Ponts, CHAMP, ajout d'obstacles<br/>go2_1/, go2_2/"]
-      GZS["Serveur Gazebo<br/>physique, capteurs"]
+      AUT["Autonomie et map_merger<br/>go2_1/, go2_2/"]
+      SIM["Ponts ros_gz, clock_relay, CHAMP,<br/>obstacle_bridge"]
+      GZS["Serveur Gazebo<br/>physique, capteurs, SerializedJTC"]
       GZC["Fenêtre Gazebo"]
     end
 
-    X11["Affichage de l'hôte, X11"]
-    VOL["Dossier ws/ monté<br/>mondes générés"]
+    X11["Affichage de l'hôte, X11 / DRI GPU"]
+    VOL["Dossier ws/ monté<br/>mondes générés, essais, logs"]
   end
 
   NAV --> WEB
-  WEB -->|"WebSocket"| RB
-  RB -->|"DDS local"| AUT
-  RB -->|"DDS local"| SIM
-  AUT -->|"DDS local"| SIM
-  SIM -->|"gz-transport<br/>127.0.0.1"| GZS
-  GZC --> GZS
+  WEB <-->|"WebSocket"| RB
+  RB <-->|"DDS local"| AUT
+  RB <-->|"DDS local"| SIM
+  AUT <-->|"DDS local"| SIM
+  SIM <-->|"gz-transport<br/>127.0.0.1"| GZS
+  GZC <--> GZS
   GZC --> X11
   GZS --> VOL

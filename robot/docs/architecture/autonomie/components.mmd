@@ -1,37 +1,40 @@
 %% Composants de la couche d'autonomie, par couche. Diagramme principal du rapport.
 flowchart TB
-  BE["Station au sol"]
+  BE["Station au sol<br/>Flask, path_planner (3 A*), Ollama"]
+
+  subgraph PARTAGES["Noeuds ROS 2 partagés"]
+    direction LR
+    RB["rosbridge 9090<br/>liste blanche"]
+    MMG["map_merger<br/>carte fusionnée /map"]
+  end
 
   subgraph AUTONOMIE["Couche d'autonomie, par robot sous go2_N/"]
     direction TB
-    RB["rosbridge<br/>liste blanche"]
 
-    subgraph MISSION["Mission"]
+    subgraph MISSION["État et mission"]
       direction LR
-      MM["mission_manager"]
-      NC["node_controller"]
+      SM["state_manager<br/>états, batterie, RTH,<br/>trajectoires, geofence,<br/>identify, chutes IMU"]
+      NC["node_controller<br/>start/stop_mission,<br/>robot_state + pose TF"]
     end
 
     subgraph COMPORTEMENTS["Comportements"]
       direction LR
-      EXP["Exploration<br/>par frontières"]
-      SL["straight_line<br/>test"]
-      PP["Proposition de<br/>trajectoires"]
-      OD["Détection<br/>d'objets"]
+      EXP["frontier_explorer_node<br/>exploration coordonnée"]
     end
 
     subgraph NAVIGATION["Navigation"]
       direction LR
-      NAV["Nav2"]
+      NAV["Nav2<br/>SmacPlanner2D, MPPI,<br/>Escape, collision_monitor"]
       SLAM["slam_toolbox"]
-      KF["Filtre de zone"]
-      RP["Positions des<br/>autres robots"]
+      LAYERS["Couches costmap<br/>GeofenceLayer, CliffLayer"]
+      RSF["robot_scan_filter<br/>positions des autres robots"]
     end
 
-    subgraph PERCEPTION["Perception"]
+    subgraph PERCEPTION["Perception et garde réflexe"]
       direction LR
-      P2L["Nuage vers scan"]
-      EKF["EKF"]
+      CG["cliff_guard<br/>caméra D455"]
+      GF["ground_filter +<br/>pointcloud_to_laserscan"]
+      LIO["rko_lio + EKF"]
     end
   end
 
@@ -39,30 +42,34 @@ flowchart TB
     direction LR
     subgraph SIMU["Simulation"]
       direction LR
-      SIM["Gazebo, CHAMP"]
-      SPAWN["Ajout<br/>d'obstacles"]
+      SIM["Gazebo Harmonic,<br/>CHAMP"]
+      SPAWN["obstacle_bridge<br/>ajout d'obstacles"]
     end
     SDK["SDK Unitree<br/>Go2 X"]
   end
 
-  BE --> RB
-  RB --> MM
-  RB --> OD
+  BE <--> RB
+  RB <--> NC
+  RB <--> SM
+  RB <-- "/map" --- MMG
   RB --> SPAWN
-  MM --> NC
-  NC --> COMPORTEMENTS
-  MM --> NAV
-  MM --> KF
+  NC <--> SM
+  SM <--> EXP
+  SM --> NAV
+  SM --> LAYERS
   EXP --> NAV
-  EXP --> SLAM
-  SL --> NAV
-  PP --> NAV
+  EXP <-- "/map" --- MMG
+  SLAM --> MMG
   NAV --> SLAM
-  NAV --> KF
-  NAV --> RP
-  NAV --> PERCEPTION
-  SLAM --> P2L
-  NAV --> PLATEFORME
-  P2L --> PLATEFORME
-  EKF --> PLATEFORME
-  OD --> PLATEFORME
+  NAV --> LAYERS
+  NAV --> RSF
+  NAV --> GF
+  SLAM --> RSF
+  RSF --> GF
+  NAV --> CG
+  CG --> LAYERS
+  CG --> RB
+  CG --> PLATEFORME
+  SM --> PLATEFORME
+  GF --> PLATEFORME
+  LIO --> PLATEFORME

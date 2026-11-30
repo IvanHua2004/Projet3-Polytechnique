@@ -1,27 +1,28 @@
-%% Lancement de la simulation en une commande, avec un monde aléatoire (R.C.2, R.C.3).
+%% Lancement du système complet en une commande, avec un monde aléatoire (R.C.2, R.C.3).
 sequenceDiagram
   participant OP as Opérateur
-  participant L as Lancement
-  participant G as Générateur
-  participant GZ as Gazebo
-  participant R as Robot simulé N
-  participant A as Autonomie N
+  participant L as exploration.launch.py
+  participant G as generate_world.py
+  participant GZ as Gazebo Harmonic
+  participant R as Robot simulé go2_N
+  participant A as Autonomie go2_N + map_merger
 
-  OP->>L: docker compose up, ROBOTS=2, RANDOMIZE=true
-  L->>L: table des poses de départ
-  L->>G: graine, poses de départ
-  G->>G: tirages jusqu'à un monde valide
-  alt monde valide
-    G-->>L: monde SDF, graine dans l'en-tête
+  OP->>L: docker compose up (num_robots:=2, monde aléatoire par défaut)
+  L->>L: calcule les poses de départ espacées (robot_spacing:=2.5 m)
+  L->>G: graine (seed) et poses de départ à dégager
+  G->>G: tirages et remplissage par inondation jusqu'à un monde valide
+  alt monde valide (<= 200 essais)
+    G-->>L: generated.sdf (graine inscrite dans l'en-tête)
   else aucun monde valide après 200 tirages
-    G-->>L: échec et raison
-    L-->>OP: arrêt, rien n'est lancé
+    G-->>L: échec et contrainte bloquante
+    L-->>OP: arrêt immédiat
   end
-  L->>GZ: démarre avec le monde
-  loop pour chaque robot
-    L->>R: modèle sous go2_N/, pose de départ
-    R->>GZ: création du modèle à sa pose
-    R->>GZ: chargement des contrôleurs d'articulations
-    Note over R: debout, capteurs publiés, cmd_vel accepté
-    L->>A: démarrage, avec la même pose de départ
+  L->>GZ: world.launch.py démarre gz sim, clock_relay et obstacle_bridge
+  loop pour chaque robot go2_N
+    L->>R: robot.launch.py crée le modèle xacro namespacé à sa pose
+    R->>GZ: chargement de joint_states et SerializedJointTrajectoryController
+    Note over R: debout, cliff_guard, rko_lio, EKF et state_manager actifs
+    L->>A: slam.launch.py (décalé de nav_stagger_sec) + node_controller
   end
+  L->>A: démarre map_merger (/map) et exploration_readiness_node
+  A-->>OP: ALL SET: READY TO EXPLORE! (NOT_READY -> IDLE)
