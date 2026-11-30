@@ -143,15 +143,7 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   EXPECT_FALSE(waiting->ready());
 
   active = true;
-<<<<<<< HEAD
-  const auto deadline = std::chrono::steady_clock::now() + 5s;
-  while (!waiting->ready() && std::chrono::steady_clock::now() < deadline) {
-    waiting->check_nav2_active();
-    spin();
-  }
-=======
   ASSERT_TRUE(poll_nav2(executor, *waiting, checks));
->>>>>>> 6d78ac462c0082fa7ab846bc1ce840e50559e36a
   EXPECT_TRUE(waiting->ready());
 }
 
