@@ -346,3 +346,37 @@ TEST(IsWall, walls_by_name_whatever_their_shape)
   }
   EXPECT_EQ(walls, 7);
 }
+
+// GZ_SIM_RESOURCE_PATH points at go2_sim_world/models (CMakeLists.txt).
+TEST(ModelReach, each_object_of_interest_reaches_its_collision_footprint)
+{
+  EXPECT_NEAR(*go2_sim_tools::model_reach("construction_cone"), 0.25, 1e-6);
+  EXPECT_NEAR(*go2_sim_tools::model_reach("fire_extinguisher"), 0.08, 1e-6);
+  EXPECT_NEAR(*go2_sim_tools::model_reach("cardboard_box"), std::hypot(0.5, 0.4), 1e-6);
+  EXPECT_NEAR(*go2_sim_tools::model_reach("chair_red"), std::hypot(0.23, 0.22), 1e-6);
+}
+
+TEST(ModelReach, an_unknown_model_or_a_path_has_none)
+{
+  EXPECT_FALSE(go2_sim_tools::model_reach("no_such_model"));
+  EXPECT_FALSE(go2_sim_tools::model_reach("../models/cardboard_box"));
+  EXPECT_FALSE(go2_sim_tools::model_reach(""));
+}
+
+TEST(ReadWorld, an_included_model_counts_by_its_collision)
+{
+  const auto path = scratch("included.sdf");
+  std::ofstream(path) << "<sdf version=\"1.9\"><world name=\"included\">" <<
+    box_model("wall_north", 0.0, 4.15, 10.6, 0.3) <<
+    "<include><uri>model://construction_cone</uri><name>cone</name>"
+    "<pose>1 2 0 0 0 0</pose></include></world></sdf>";
+  const go2_sim_tools::World world = go2_sim_tools::read_world(path.string());
+  const Shape * cone = nullptr;
+  for (const Shape & shape : world.shapes) {
+    cone = shape.name == "cone" ? &shape : cone;
+  }
+  ASSERT_NE(cone, nullptr);
+  EXPECT_EQ(cone->kind, Shape::Kind::CYLINDER);
+  EXPECT_NEAR(cone->x, 1.0, 1e-9);
+  EXPECT_NEAR(cone->y, 2.0, 1e-9);
+}

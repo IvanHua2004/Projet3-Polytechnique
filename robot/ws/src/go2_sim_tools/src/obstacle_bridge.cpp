@@ -157,6 +157,10 @@ private:
     request.lead = in.lead;
     request.offset = in.offset;
     request.force = in.force;
+    request.model = in.model;
+    if (!request.model.empty()) {
+      request.model_reach = model_reach(request.model).value_or(0.0);
+    }
 
     std::vector<std::string> known;
     std::vector<Point> positions;
@@ -190,6 +194,7 @@ private:
       ("in front of " + (request.robot_id.empty() ? std::string("the only robot") :
       request.robot_id)).c_str(),
       request.color.empty() ? "orange" : request.color.c_str(),
+      !request.model.empty() ? request.model.c_str() :
       request.shape.empty() ? "box" : request.shape.c_str(), request.size, request.height,
       request.lead, request.offset, request.force ? ", forced" : "");
     std::vector<Shape> dropped = registry_.shapes();
@@ -206,7 +211,9 @@ private:
     bool spawned = false;
     for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {
       shape.name = registry_.candidate(attempt);
-      spawned = spawner_->spawn(shape, placement.height, placement.color);
+      spawned = placement.model.empty() ?
+        spawner_->spawn(shape, placement.height, placement.color) :
+        spawner_->spawn_model(shape, placement.model);
       if (!spawner_->answered()) {
         break;
       }

@@ -18,6 +18,11 @@ float64 lead
 float64 offset
 
 bool force
+
+# A go2_sim_world model to place instead of a box or a cylinder, such as
+# construction_cone or chair_red; shape, color, size and height then do not
+# apply. Empty for a box or a cylinder.
+string model
 ---
 bool success
 
