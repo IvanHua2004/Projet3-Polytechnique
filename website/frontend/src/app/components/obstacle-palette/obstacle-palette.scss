@@ -157,6 +157,26 @@
   color: var(--red);
 }
 
+.field select {
+  max-width: 11rem;
+  font: inherit;
+  color: inherit;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+// A placed model is drawn by Gazebo, not in a colour of the dashboard's.
+.chip-shape.model {
+  background: transparent;
+  border: 2px dashed var(--text-muted);
+}
+
+.placed-model {
+  color: var(--text-muted);
+}
+
 @media (pointer: coarse) {
   .check {
     min-height: 44px;

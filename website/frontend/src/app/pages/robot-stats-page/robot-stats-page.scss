@@ -333,6 +333,37 @@
   text-align: center;
 }
 
+.slope-indicator {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.slope-indicator::before {
+  margin-right: 0.35rem;
+}
+
+.slope-up {
+  background: color-mix(in srgb, var(--orange) 18%, transparent);
+  color: var(--orange);
+}
+
+.slope-up::before {
+  content: '▲';
+}
+
+.slope-down {
+  background: color-mix(in srgb, var(--cyan) 18%, transparent);
+  color: var(--cyan);
+}
+
+.slope-down::before {
+  content: '▼';
+}
+
 .battery {
   margin-top: 0.2rem;
 }

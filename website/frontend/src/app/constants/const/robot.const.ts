@@ -1,5 +1,6 @@
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { Slope } from '@app/constants/types/slope.type';
 
 export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.NotReady]: 'Pas prêt',
@@ -12,6 +13,12 @@ export const ROBOT_STATUS_LABEL: Record<RobotStatus, string> = {
   [RobotStatus.Offline]: 'Hors ligne',
   [RobotStatus.Identifying]: 'En identification',
   [RobotStatus.Error]: 'Erreur',
+};
+
+export const SLOPE_LABEL: Record<Slope, string> = {
+  [Slope.Flat]: '',
+  [Slope.Up]: 'Pente montante',
+  [Slope.Down]: 'Pente descendante',
 };
 
 export const SELECTABLE_STATUSES: RobotStatus[] = [

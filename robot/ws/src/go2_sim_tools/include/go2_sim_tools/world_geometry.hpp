@@ -70,6 +70,11 @@ constexpr double OVERHEAD = 0.6;
 // collision, named after its model, or after the collision when the model has several.
 World read_world(const std::string & path);
 
+// How far a model on GZ_SIM_RESOURCE_PATH reaches from its origin on the
+// floor, by its box and cylinder collisions; nothing for an unknown model, or
+// one with no such collision.
+std::optional<double> model_reach(const std::string & model);
+
 
 class Floor
 {

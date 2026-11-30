@@ -99,6 +99,45 @@
   font-variant-numeric: tabular-nums;
 }
 
+.semantic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.semantic-list li {
+  display: grid;
+  grid-template-columns: 1.3rem 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.semantic-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.semantic-name {
+  font-weight: 600;
+}
+
+.semantic-position,
+.semantic-robots {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .event-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));

@@ -88,6 +88,7 @@ void StateManager::send_trajectory_goal()
   goal.pose.pose.orientation.w = 1.0;
 
   const auto sequence = ++trajectory_goal_sequence_;
+  trajectory_goal_sent_at_ = get_clock()->now();
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
   options.goal_response_callback =
     [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
@@ -207,6 +208,21 @@ void StateManager::advance_trajectory()
   trajectory_message_ = "En route vers le point " + std::to_string(trajectory_index_ + 1);
   send_trajectory_goal();
   publish_trajectory_status();
+}
+
+void StateManager::cliff_stop_callback(const go2_msgs::msg::SafetyAlert & stop)
+{
+  if (stop.cause != go2_msgs::msg::SafetyAlert::CLIFF || state_ != RobotState::NAVIGATING ||
+    trajectory_status_ != TrajectoryStatus::RUNNING || entering_geofence_ ||
+    (trajectory_goal_sent_at_ &&
+    (get_clock()->now() - *trajectory_goal_sent_at_).seconds() < timing::CLIFF_GRACE_SECONDS))
+  {
+    return;
+  }
+  end_trajectory(
+    TrajectoryStatus::BLOCKED,
+    "Vide détecté à " + french_decimal(stop.distance) +
+    " m devant le robot, en route vers le point " + std::to_string(trajectory_index_ + 1));
 }
 
 void StateManager::abandon_trajectory(uint8_t status, const std::string & message)

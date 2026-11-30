@@ -13,6 +13,7 @@ import {
   MAX_BATTERY,
   POSITION_FORMAT,
   ROBOT_STATUS_LABEL,
+  SLOPE_LABEL,
 } from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
@@ -71,6 +72,7 @@ export class RobotStatsPage {
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
+  protected readonly slopeLabel = SLOPE_LABEL;
   protected readonly positionFormat = POSITION_FORMAT;
   protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly robots = this.robotData.all;
