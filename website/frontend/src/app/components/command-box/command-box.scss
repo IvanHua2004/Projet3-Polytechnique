@@ -102,3 +102,52 @@
   margin-right: auto;
   color: var(--text-muted);
 }
+
+.command-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0.6rem auto 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35em 1.1em;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.command-toggle:hover,
+.command-toggle.open {
+  border-color: var(--cyan-dim);
+  color: var(--cyan);
+}
+
+.chevron {
+  transition: transform 0.2s ease;
+}
+
+.command-toggle.open .chevron {
+  transform: rotate(180deg);
+}
+
+.running-dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0.4em var(--amber);
+}
+
+.command-panel {
+  margin-top: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
