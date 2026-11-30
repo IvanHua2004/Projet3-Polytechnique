@@ -4,10 +4,16 @@ import { GeofencePanel } from '@app/components/geofence-panel/geofence-panel';
 import { ObstaclePalette } from '@app/components/obstacle-palette/obstacle-palette';
 import { TrajectoryPlanner } from '@app/components/trajectory-planner/trajectory-planner';
 import { PageShell } from '@app/components/page-shell/page-shell';
+import { SemanticMarker } from '@app/components/semantic-marker/semantic-marker';
 import { GEOFENCE_WAYPOINT_MARGIN_M } from '@app/constants/const/geofence.const';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
-import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
+import { OBSTACLE_DRAG_TYPE, OBSTACLE_MODEL_LABEL } from '@app/constants/const/obstacle.const';
 import { LEGEND_STATUSES, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import {
+  DEFAULT_SEMANTIC_META,
+  SEMANTIC_CATEGORIES,
+  SEMANTIC_CATEGORY_MAP,
+} from '@app/constants/const/semantic.const';
 import { Geofence } from '@app/constants/interfaces/geofence.interface';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
@@ -21,6 +27,7 @@ import { MapDataService } from '@app/services/map-data.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
+import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import {
   MapPoint,
@@ -37,7 +44,7 @@ import {
 
 @Component({
   selector: 'app-carte-page',
-  imports: [DashboardHeader, GeofencePanel, ObstaclePalette, PageShell, TrajectoryPlanner],
+  imports: [DashboardHeader, GeofencePanel, ObstaclePalette, PageShell, SemanticMarker, TrajectoryPlanner],
   templateUrl: './carte-page.html',
   styleUrl: './carte-page.scss',
 })
@@ -45,6 +52,7 @@ export class CartePage {
   private readonly robotData = inject(RobotDataService);
   private readonly robotSocket = inject(RobotSocketService);
   private readonly obstacleData = inject(ObstacleService);
+  private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly geofenceData = inject(GeofenceService);
 
@@ -60,6 +68,8 @@ export class CartePage {
 
   protected readonly editing = signal(false);
   protected readonly placedObstacles = this.obstacleData.all;
+  protected readonly semanticObjects = this.semanticObjectData.all;
+  protected readonly semanticCategories = SEMANTIC_CATEGORIES;
   protected readonly planning = this.trajectoryData.planning;
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
   protected readonly mode = this.trajectoryData.mode;
@@ -191,6 +201,20 @@ export class CartePage {
       .filter((marker) => isInsideMap(marker.point));
   });
 
+  protected readonly semanticMarkers = computed(() => {
+    const map = this.map();
+    if (!map) {
+      return [];
+    }
+    return this.semanticObjects()
+      .map((object) => ({
+        object,
+        meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+        point: toMapPercent(map, object.x, object.y),
+      }))
+      .filter((marker) => isInsideMap(marker.point));
+  });
+
   protected readonly obstacleMarkers = computed(() => {
     const map = this.map();
     if (!map) {
@@ -201,6 +225,9 @@ export class CartePage {
         obstacle,
         point: toMapPercent(map, obstacle.x, obstacle.y),
         extent: lengthOnMap(map, obstacle.size),
+        title: obstacle.model
+          ? `${OBSTACLE_MODEL_LABEL.get(obstacle.model) ?? obstacle.model} (${obstacle.name})`
+          : obstacle.name,
       }))
       .filter((marker) => isInsideMap(marker.point));
   });

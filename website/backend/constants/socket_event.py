@@ -11,3 +11,4 @@ class SocketEvent(StrEnum):
     SAFETY_ALERT = "safety_alert"
     COMMAND_PROGRESS = "command_progress"
     GEOFENCE_UPDATE = "geofence_update"
+    SEMANTIC_OBJECTS_UPDATE = "semantic_objects_update"

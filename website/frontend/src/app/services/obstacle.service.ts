@@ -39,8 +39,11 @@ export class ObstacleService {
       return;
     }
     this.busy.set(true);
+    // The backend takes a model or a shape, never both.
+    const { model, ...shape } = this.draft();
+    const body = model ? { model, force: shape.force, x, y } : { ...shape, x, y };
     this.send(
-      this.http.post<{ obstacle: Obstacle }>(this.url, { ...this.draft(), x, y }),
+      this.http.post<{ obstacle: Obstacle }>(this.url, body),
       ({ obstacle }) =>
         `${obstacle.name} ajouté en (${frenchDecimal(obstacle.x, 2)} ; ${frenchDecimal(obstacle.y, 2)})`,
     );

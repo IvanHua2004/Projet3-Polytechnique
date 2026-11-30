@@ -112,3 +112,33 @@ def test_a_removal_the_bridge_refuses_answers_409_and_keeps_the_obstacle(client,
 
     assert client.delete("/api/obstacles/obstacle_1").status_code == MISSION_REFUSED_CODE
     assert len(client.get("/api/obstacles").get_json()["obstacles"]) == 1
+
+
+def test_a_model_is_placed_and_listed_with_the_footprint_the_planner_avoids(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(extensions.robot_client, "spawn_obstacle",
+                        lambda **request: calls.append(request) or spawned(**request))
+
+    response = client.post("/api/obstacles", json={"model": "construction_cone", "x": 1, "y": -2})
+
+    assert response.status_code == OK_CODE, response.get_json()
+    assert calls[0]["model"] == "construction_cone"
+    placed = response.get_json()["obstacle"]
+    assert placed["model"] == "construction_cone"
+    assert placed["shape"] == "cylinder"
+    assert placed["size"] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("body", [
+    {"model": "ground_plane", "x": 1, "y": 2},
+    {"model": "../models/construction_cone", "x": 1, "y": 2},
+    {"model": [], "x": 1, "y": 2},
+    {"model": "construction_cone", "x": "left", "y": 2},
+])
+def test_a_model_that_is_not_on_the_list_is_refused_before_reaching_the_robot(client, monkeypatch, body):
+    def spawn_obstacle(**_):
+        raise AssertionError("the bridge must not be called")
+
+    monkeypatch.setattr(extensions.robot_client, "spawn_obstacle", spawn_obstacle)
+
+    assert client.post("/api/obstacles", json=body).status_code == BAD_REQUEST_CODE

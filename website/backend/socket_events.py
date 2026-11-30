@@ -61,6 +61,7 @@ def send_current_state():
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
     emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+    emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, robot_client.semantic_objects())
     for trajectory in robot_client.trajectories():
         emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
     emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
@@ -101,6 +102,11 @@ def send_geofence(robot_id, resend=None):
 
 def emit_obstacles_update():
     socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+
+
+def emit_semantic_objects_update(objects):
+    mission_logger.update_semantic_objects(objects)
+    socketio.emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, objects)
 
 
 def emit_trajectory_update(trajectory):
