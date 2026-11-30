@@ -9,8 +9,7 @@ from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from constants.trajectory import TrajectoryStatus
-from extensions import alert_logger, geofence, mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, socketio, robot_client
 from robot_client import RobotUnavailable
 
 from map_image import map_update
@@ -20,7 +19,7 @@ logger = logging.getLogger(__name__)
 latest_map = None
 
 
-def emit_state_update(robot_id, state):
+def emit_state_update(robot_id: str, state: RobotState) -> None:
     logger.debug("State update from %s: %s", robot_id, state)
     reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
     details = {"reason": reason} if reason else {}
@@ -47,6 +46,7 @@ def emit_safety_alert(robot_id, cause, distance, position=None):
 
 def emit_map_update(grid):
     global latest_map
+    path_planner.update_map(grid)
     latest_map = map_update(grid)
     mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
@@ -104,8 +104,6 @@ def emit_obstacles_update():
 
 
 def emit_trajectory_update(trajectory):
-    if trajectory["status"] == TrajectoryStatus.BLOCKED and mission_logger.log_blocked_trajectory(trajectory["id"]):
-        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 

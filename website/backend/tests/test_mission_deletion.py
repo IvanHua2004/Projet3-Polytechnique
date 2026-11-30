@@ -2,10 +2,11 @@ import pytest
 
 import extensions
 from constants.http_status import BAD_REQUEST_CODE, MISSION_REFUSED_CODE, NOT_FOUND_CODE, OK_CODE
-from constants.mission import MissionDeletion, MissionKind
+from constants.mission import MissionDeletion
 from constants.robot_state import RobotState
 from constants.socket_event import SocketEvent
 from main import app
+from schemas import parse_mission_ids
 
 
 @pytest.fixture
@@ -61,15 +62,12 @@ def test_a_mission_deleted_twice_is_missing_the_second_time(missions):
     assert missions.delete(1) == MissionDeletion.MISSING
 
 
-def test_a_blocked_trajectory_does_not_land_on_an_older_mission_once_the_latest_is_deleted(missions):
-    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
-    missions.log("go2_1", RobotState.IDLE)
-    missions.start(["go2_1"], kind=MissionKind.TRAJECTORY)
-    missions.log("go2_1", RobotState.IDLE)
-    latest = max(mission["id"] for mission in missions.missions())
-    assert missions.delete(latest) == MissionDeletion.DELETED
+def test_a_trajectory_recorded_before_cannot_be_deleted_as_a_mission(missions):
+    trajectory = missions._missions.insert({"started_at": "2026-11-24T10:00:00+00:00", "kind": "TRAJECTORY",
+                                            "robots": ["go2_1"], "events": []})
 
-    assert missions.log_blocked_trajectory("go2_1") is False
+    assert missions.delete(trajectory) == MissionDeletion.MISSING
+    assert missions.delete_finished([trajectory]) == 0
 
 
 def test_nothing_to_delete_deletes_nothing(client):
@@ -89,6 +87,21 @@ def test_only_the_missions_chosen_are_deleted(client, missions):
     assert sorted(mission["id"] for mission in client.get("/api/missions").get_json()["missions"]) == [2, 3]
 
 
-def test_mission_ids_that_are_not_numbers_are_refused(client, missions):
-    assert client.delete("/api/missions?ids=1,x").status_code == BAD_REQUEST_CODE
+@pytest.mark.parametrize("ids", ["1,x", "", "1,,2", "-1", " 1", "1_0"])
+def test_mission_ids_that_are_not_a_list_of_numbers_are_refused(client, missions, ids):
+    assert client.delete(f"/api/missions?ids={ids}").status_code == BAD_REQUEST_CODE
     assert missions.mission(1) is not None
+
+
+def test_mission_ids_are_read_in_order_and_no_list_means_none():
+    assert parse_mission_ids("3,1,3") == [3, 1, 3]
+    assert parse_mission_ids(None) is None
+    with pytest.raises(ValueError, match="« 1,x »"):
+        parse_mission_ids("1,x")
+
+
+def test_a_running_mission_chosen_is_kept(client, missions):
+    response = client.delete("/api/missions?ids=2,2")
+
+    assert response.get_json()["deleted"] == 0
+    assert missions.mission(2) is not None

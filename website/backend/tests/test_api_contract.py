@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/config/battery-threshold").status_code == NOT_IMPLEMENTED_CODE
+    assert client.post("/api/missions/save").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -207,6 +207,8 @@ def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeyp
     monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
 
     first = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
     second = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
 
     assert (first, second) == (1, 2)
@@ -365,6 +367,35 @@ def test_a_refused_start_does_not_disturb_the_mission_already_running(client, mo
     assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
 
 
+def test_no_mission_starts_while_another_one_is_running(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: started.append(robot_id) or (True, "ok"))
+    client.post("/api/mission/start", json={"robots": ["go2_1", "go2_2"]})
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_2", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    response = client.post("/api/mission/start", json={"robots": ["go2_1"]})
+    emit_state_update("go2_2", RobotState.IDLE)
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert "go2_2" in response.get_json()["results"]["go2_1"]["message"]
+    assert sorted(started) == ["go2_1", "go2_2"]
+    missions = client.get("/api/missions").get_json()["missions"]
+    assert [(mission["id"], mission["status"]) for mission in missions] == [(1, "finished")]
+
+
+def test_a_mission_can_start_once_the_last_one_is_over(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    assert client.post("/api/mission/start", json=ROBOTS).status_code == 200
+    assert client.get("/api/missions").get_json()["total"] == 2
+
+
 def test_a_mission_over_before_the_answer_arrives_does_not_stay_open(client, monkeypatch):
     def start(robot_id, algorithm_id):
         emit_state_update(robot_id, RobotState.STARTING)
@@ -437,7 +468,7 @@ def test_return_to_base_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json()["status"] == "returning"
-    assert returned == ["go2_1"]
+    assert sorted(returned) == sorted(extensions.robot_client.robot_ids)
 
 
 def test_return_to_base_without_a_robot_answers_503(client):
@@ -446,13 +477,43 @@ def test_return_to_base_without_a_robot_answers_503(client):
     assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
 
 
-def test_robot_return_home_accepted(client, monkeypatch):
-    monkeypatch.setattr(extensions.robot_client, "return_home",
-                        lambda robot_id: (True, "Return-home started"))
-    response = client.post("/api/robots/go2_1/return_home")
+def test_get_battery_threshold_returns_default(client, monkeypatch):
+    import api_routes
+    monkeypatch.setattr(api_routes, "_battery_threshold", 30.0)
+    response = client.get("/api/config/battery-threshold")
 
     assert response.status_code == 200, response.status_code
-    assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
+    assert response.get_json()["threshold"] == 30.0
+
+
+def test_put_battery_threshold_updates_and_forwards_to_robots(client, monkeypatch):
+    import api_routes
+    monkeypatch.setattr(api_routes, "_battery_threshold", 30.0)
+    updated = {}
+
+    def set_threshold(robot_id, threshold):
+        updated[robot_id] = threshold
+        return True, "Battery threshold updated"
+
+    monkeypatch.setattr(extensions.robot_client, "set_battery_threshold", set_threshold)
+    response = client.put("/api/config/battery-threshold", json={"threshold": 45, "robots": ["go2_1"]})
+
+    assert response.status_code == 200, response.status_code
+    assert response.get_json()["threshold"] == 45.0
+    assert updated == {"go2_1": 45.0}
+    assert client.get("/api/config/battery-threshold").get_json()["threshold"] == 45.0
+
+
+def test_put_battery_threshold_rejects_invalid_values(client):
+    for payload in ({}, {"threshold": -5}, {"threshold": 101}, {"threshold": "high"}, {"threshold": True}):
+        response = client.put("/api/config/battery-threshold", json=payload)
+        assert response.status_code == BAD_REQUEST_CODE, payload
+
+
+def test_put_battery_threshold_without_a_robot_answers_503(client):
+    response = client.put("/api/config/battery-threshold", json={"threshold": 25})
+
+    assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
 
 
 def test_missions_analysis_is_empty_before_the_first_completed_mission(client):

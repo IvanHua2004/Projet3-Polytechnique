@@ -66,6 +66,88 @@ TEST_F(StateManagerTest, WaitingForTheLegControllerPublishesNotReadyAndRefusesMi
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
 }
 
+// Nav2's action server is up from its configure on, seconds before Nav2 takes goals: a robot
+// called ready then had its first goal refused.
+TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActionServerIsUp)
+{
+  rclcpp::NodeOptions options;
+  options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_ready"});
+  options.append_parameter_override("robot_id", "go2");
+  options.append_parameter_override("wait_for_nav2", true);
+  auto waiting = std::make_shared<go2_state_manager::StateManager>(options);
+  rclcpp::NodeOptions nav2_options;
+  nav2_options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_ready"});
+  auto nav2 = std::make_shared<rclcpp::Node>("fake_nav2", nav2_options);
+  using NavigateToPose = nav2_msgs::action::NavigateToPose;
+  auto server = rclcpp_action::create_server<NavigateToPose>(
+    nav2, "navigate_to_pose",
+    [](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal>) {
+      return rclcpp_action::GoalResponse::REJECT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {
+      return rclcpp_action::CancelResponse::ACCEPT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {});
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(waiting);
+  executor.add_node(nav2);
+  const auto spin = [&executor]() {
+      for (int cycle = 0; cycle < 50; ++cycle) {
+        executor.spin_some();
+        rclcpp::sleep_for(10ms);
+      }
+    };
+  ASSERT_TRUE(waiting->nav_client_->wait_for_action_server(5s));
+  waiting->check_nav2_active();
+  spin();
+  EXPECT_FALSE(waiting->ready());
+
+  bool active = false;
+  auto is_active = nav2->create_service<std_srvs::srv::Trigger>(
+    "lifecycle_manager_navigation/is_active",
+    [&active](
+      const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+      std::shared_ptr<std_srvs::srv::Trigger::Response> response) {response->success = active;});
+  ASSERT_TRUE(waiting->nav2_active_client_->wait_for_service(5s));
+  waiting->check_nav2_active();
+  spin();
+  EXPECT_FALSE(waiting->ready());
+
+  active = true;
+  waiting->check_nav2_active();
+  spin();
+  EXPECT_TRUE(waiting->ready());
+}
+
+TEST_F(StateManagerTest, WithoutALifecycleManagerTheActionServerDoesOnceTheGraceIsOver)
+{
+  rclcpp::NodeOptions options;
+  options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_grace"});
+  options.append_parameter_override("robot_id", "go2");
+  options.append_parameter_override("wait_for_nav2", true);
+  options.append_parameter_override("nav2_service_grace", 0.0);
+  auto waiting = std::make_shared<go2_state_manager::StateManager>(options);
+  rclcpp::NodeOptions nav2_options;
+  nav2_options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_grace"});
+  auto nav2 = std::make_shared<rclcpp::Node>("fake_nav2", nav2_options);
+  using NavigateToPose = nav2_msgs::action::NavigateToPose;
+  auto server = rclcpp_action::create_server<NavigateToPose>(
+    nav2, "navigate_to_pose",
+    [](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal>) {
+      return rclcpp_action::GoalResponse::REJECT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {
+      return rclcpp_action::CancelResponse::ACCEPT;
+    },
+    [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {});
+  ASSERT_TRUE(waiting->nav_client_->wait_for_action_server(5s));
+  EXPECT_FALSE(waiting->ready());
+
+  waiting->check_nav2_active();
+
+  EXPECT_TRUE(waiting->ready());
+}
+
 TEST_F(StateManagerTest, ServiceCallbacksValidateRobotIdAndSetResponses)
 {
   auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();

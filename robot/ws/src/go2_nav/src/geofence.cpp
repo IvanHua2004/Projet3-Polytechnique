@@ -5,7 +5,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -195,21 +194,16 @@ bool Geofence::fits(double margin) const
   return shrunk(margin).has_value();
 }
 
-std::optional<ZonePoint> Geofence::entry_point(const ZonePoint & point, double margin) const
+ZonePoint Geofence::nearest_point(const ZonePoint & point) const
 {
-  const std::optional<Geofence> target = shrunk(margin);
-  if (!target) {
-    return std::nullopt;
-  }
-  if (target->contains(point)) {
+  if (contains(point)) {
     return point;
   }
-  const std::vector<ZonePoint> & corners = target->vertices_;
-  ZonePoint best = corners.front();
+  ZonePoint best = vertices_.front();
   double best_distance = std::numeric_limits<double>::infinity();
-  for (std::size_t i = 0; i < corners.size(); ++i) {
+  for (std::size_t i = 0; i < vertices_.size(); ++i) {
     const ZonePoint candidate =
-      nearest_on_segment(corners[i], corners[(i + 1) % corners.size()], point);
+      nearest_on_segment(vertices_[i], vertices_[(i + 1) % vertices_.size()], point);
     const double distance = std::hypot(candidate.x - point.x, candidate.y - point.y);
     if (distance < best_distance) {
       best_distance = distance;
@@ -219,26 +213,44 @@ std::optional<ZonePoint> Geofence::entry_point(const ZonePoint & point, double m
   return best;
 }
 
+std::optional<ZonePoint> Geofence::entry_point(const ZonePoint & point, double margin) const
+{
+  const std::optional<Geofence> target = shrunk(margin);
+  if (!target) {
+    return std::nullopt;
+  }
+  return target->nearest_point(point);
+}
+
 std::optional<ZonePoint> Geofence::entry_point(
   const ZonePoint & point, double margin, const std::vector<ZonePoint> & taken,
   double clearance) const
 {
-  const std::optional<ZonePoint> nearest = entry_point(point, margin);
   const std::optional<Geofence> target = shrunk(margin);
-  if (!nearest || !target) {
-    return nearest;
+  if (!target) {
+    return std::nullopt;
   }
+  const ZonePoint nearest = target->nearest_point(point);
   const auto free = [&](const ZonePoint & candidate) {
       return std::all_of(
         taken.begin(), taken.end(), [&](const ZonePoint & other) {
           return std::hypot(candidate.x - other.x, candidate.y - other.y) >= clearance;
         });
     };
-  if (free(*nearest)) {
+  if (free(nearest)) {
     return nearest;
   }
-  // Candidates every SAMPLE_STEP along the shrunk zone's edges and on a grid inside it.
-  std::vector<ZonePoint> candidates;
+  // Candidates every SAMPLE_STEP along the shrunk zone's edges, then on a grid inside it; the
+  // distance is checked first, as it rules out most of them.
+  std::optional<ZonePoint> best;
+  double best_distance = std::numeric_limits<double>::infinity();
+  const auto consider = [&](const ZonePoint & candidate, bool inside) {
+      const double distance = std::hypot(candidate.x - point.x, candidate.y - point.y);
+      if (distance < best_distance && (inside || target->contains(candidate)) && free(candidate)) {
+        best_distance = distance;
+        best = candidate;
+      }
+    };
   const std::vector<ZonePoint> & corners = target->vertices_;
   for (std::size_t i = 0; i < corners.size(); ++i) {
     const ZonePoint & a = corners[i];
@@ -246,7 +258,7 @@ std::optional<ZonePoint> Geofence::entry_point(
     const int steps = std::max(1, static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) / SAMPLE_STEP));
     for (int k = 0; k < steps; ++k) {
       const double t = static_cast<double>(k) / steps;
-      candidates.push_back({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)});
+      consider({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)}, true);
     }
   }
   double low_x = corners.front().x;
@@ -261,18 +273,7 @@ std::optional<ZonePoint> Geofence::entry_point(
   }
   for (double x = low_x; x <= high_x; x += SAMPLE_STEP) {
     for (double y = low_y; y <= high_y; y += SAMPLE_STEP) {
-      if (target->contains({x, y})) {
-        candidates.push_back({x, y});
-      }
-    }
-  }
-  std::optional<ZonePoint> best;
-  double best_distance = std::numeric_limits<double>::infinity();
-  for (const ZonePoint & candidate : candidates) {
-    const double distance = std::hypot(candidate.x - point.x, candidate.y - point.y);
-    if (distance < best_distance && free(candidate)) {
-      best_distance = distance;
-      best = candidate;
+      consider({x, y}, false);
     }
   }
   return best ? best : nearest;
@@ -311,35 +312,37 @@ std::optional<std::pair<double, double>> Geofence::row_span(double y) const
 }
 
 std::optional<ZonePoint> shared_entry_point(
-  const Geofence & zone, const ZonePoint & robot, const std::vector<ZonePoint> & others,
+  const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
   double body_margin, double depth, double clearance)
 {
+  std::sort(
+    robots.begin(), robots.end(),
+    [](const NamedPoint & a, const NamedPoint & b) {return a.name < b.name;});
   std::vector<ZonePoint> taken;
-  std::vector<std::pair<double, ZonePoint>> walkers;
-  const auto walk_in = [&](const ZonePoint & position) {
-      const auto nearest = zone.entry_point(position, depth);
-      walkers.emplace_back(
-        nearest ? std::hypot(nearest->x - position.x, nearest->y - position.y) : 0.0, position);
-    };
-  for (const ZonePoint & other : others) {
-    if (zone.contains(other, body_margin)) {
-      taken.push_back(other);
-    } else {
-      walk_in(other);
+  for (const NamedPoint & robot : robots) {
+    if (robot.name != me && zone.contains(robot.point, body_margin)) {
+      taken.push_back(robot.point);
     }
   }
-  walk_in(robot);
-  std::sort(
-    walkers.begin(), walkers.end(), [](const auto & a, const auto & b) {
-      return std::tie(a.first, a.second.x, a.second.y) < std::tie(b.first, b.second.x, b.second.y);
-    });
-  for (const auto & [distance, position] : walkers) {
-    const auto entry = zone.entry_point(position, depth, taken, clearance);
-    if (!entry || (position.x == robot.x && position.y == robot.y)) {
+  for (const NamedPoint & robot : robots) {
+    if (robot.name != me && zone.contains(robot.point, body_margin)) {
+      continue;
+    }
+    const auto entry = zone.entry_point(robot.point, depth, taken, clearance);
+    if (!entry || robot.name == me) {
       return entry;
     }
     taken.push_back(*entry);
   }
   return std::nullopt;
+}
+
+std::optional<ZonePoint> shared_entry_point(
+  const Geofence & zone, std::vector<NamedPoint> robots, const std::string & me,
+  double robot_radius)
+{
+  return shared_entry_point(
+    zone, std::move(robots), me, robot_radius, entry_depth(robot_radius),
+    2.0 * robot_radius + ENTRY_CLEARANCE_MARGIN);
 }
 }  // namespace go2_nav

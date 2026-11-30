@@ -1,9 +1,7 @@
 // Copyright 2026 INF3995-102
 // The operator's safety zone (R.F.19), published latched for the costmaps and the explorer.
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -67,9 +65,10 @@ std::string StateManager::geofence_refusal(
     return "La zone doit couvrir au moins " + french_decimal(MIN_GEOFENCE_AREA) + " m², et non " +
            french_decimal(candidate->area()) + " m²";
   }
-  if (!candidate->fits(go2_nav::GEOFENCE_ENTRY_DEPTH)) {
+  const double depth = go2_nav::entry_depth(robot_radius_);
+  if (!candidate->fits(depth)) {
     return "La zone est trop étroite pour le robot : il faut plus de " +
-           french_decimal(2.0 * go2_nav::GEOFENCE_ENTRY_DEPTH) + " m entre deux côtés opposés";
+           french_decimal(2.0 * depth) + " m entre deux côtés opposés";
   }
   if (operating_area_ && !candidate->within(*operating_area_)) {
     return "La zone doit tenir dans l'aire d'opération";
@@ -94,16 +93,7 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
     RCLCPP_INFO(get_logger(), "Zone de sécurité retirée");
   }
 
-  if (state_ == RobotState::RETURNING) {
-    reset_return_home();
-    aim_return_home();
-    rth_abort_count_ = 0;
-    rth_abort_distance_ = std::numeric_limits<double>::infinity();
-    // A stop still pending sends the goal once Nav2 has settled.
-    if (!rth_stop_pending_) {
-      send_return_home_goal();
-    }
-  } else if (state_ == RobotState::NAVIGATING) {
+  if (state_ == RobotState::NAVIGATING) {
     if (entering_geofence_) {
       // Sent again towards the new zone at the next tick.
       end_trajectory(
@@ -177,32 +167,45 @@ void StateManager::enter_geofence_if_outside()
     format_point(*entry), true);
 }
 
-std::vector<go2_nav::ZonePoint> StateManager::other_robot_positions() const
+void StateManager::reaim_geofence_entry()
 {
-  const std::string suffix = "/base_footprint";
-  std::vector<go2_nav::ZonePoint> positions;
-  for (const std::string & frame : tf_buffer_->getAllFrameNames()) {
-    if (frame == robot_frame_ || frame.size() <= suffix.size() ||
-      frame.compare(frame.size() - suffix.size(), suffix.size(), suffix) != 0)
-    {
-      continue;
-    }
-    try {
-      const auto t = tf_buffer_->lookupTransform(MAP_FRAME, frame, tf2::TimePointZero).transform;
-      positions.push_back({t.translation.x, t.translation.y});
-    } catch (const tf2::TransformException &) {
-      continue;  // a robot not placed yet
-    }
+  // Each robot works out where the others walk in from where they stand now, but one that set off
+  // earlier aimed from where it stood then: the two may aim at one point. Aimed again as they walk,
+  // they agree.
+  if (state_ != RobotState::NAVIGATING || !entering_geofence_ || !geofence_ ||
+    trajectory_.size() != 1)
+  {
+    return;
   }
-  return positions;
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (!position) {
+    return;
+  }
+  const std::optional<go2_nav::ZonePoint> entry = shared_entry_point(*position);
+  geometry_msgs::msg::Point & aimed = trajectory_.front();
+  if (!entry || std::hypot(entry->x - aimed.x, entry->y - aimed.y) <= ENTRY_REAIM_DISTANCE) {
+    return;
+  }
+  RCLCPP_INFO(
+    get_logger(), "The way into the safety zone moved: entering it at %s instead of %s",
+    format_point(*entry).c_str(), format_point({aimed.x, aimed.y}).c_str());
+  aimed.x = entry->x;
+  aimed.y = entry->y;
+  // A new point: neither its aborts nor the edges reached on the way to the old one count.
+  trajectory_abort_count_ = 0;
+  trajectory_step_progress_ = Progress{};
+  send_trajectory_goal();
+  publish_trajectory_status();
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   const go2_nav::ZonePoint & position) const
 {
-  return go2_nav::shared_entry_point(
-    *geofence_, position, other_robot_positions(), robot_radius_, go2_nav::GEOFENCE_ENTRY_DEPTH,
-    2.0 * robot_radius_ + ENTRY_CLEARANCE_MARGIN);
+  const std::string name = go2_nav::robot_name(robot_frame_);
+  std::vector<go2_nav::NamedPoint> robots =
+    go2_nav::other_robots(*tf_buffer_, MAP_FRAME, name, "base_footprint", now());
+  robots.push_back({name, position});
+  return go2_nav::shared_entry_point(*geofence_, robots, name, robot_radius_);
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
@@ -216,27 +219,17 @@ std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
   }
 }
 
-std::optional<go2_nav::ZonePoint> StateManager::base_in_map() const
+go2_nav::ZonePoint StateManager::nav_step(const go2_nav::ZonePoint & goal) const
 {
-  if (!has_initial_pose_) {
-    return std::nullopt;
+  // Inside the zone, the outside is lethal to the planner.
+  std::optional<go2_nav::Geofence> allowed;
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  if (geofence_ && position && geofence_->contains(*position, robot_radius_)) {
+    allowed = geofence_->shrunk(robot_radius_);
   }
-  const go2_nav::ZonePoint base{home_pose_.position.x, home_pose_.position.y};
-  if (home_frame_id_.empty() || home_frame_id_ == MAP_FRAME) {
-    return base;
-  }
-  try {
-    const auto t = tf_buffer_->lookupTransform(
-      MAP_FRAME, home_frame_id_, tf2::TimePointZero).transform;
-    const double yaw = std::atan2(
-      2.0 * (t.rotation.w * t.rotation.z + t.rotation.x * t.rotation.y),
-      1.0 - 2.0 * (t.rotation.y * t.rotation.y + t.rotation.z * t.rotation.z));
-    return go2_nav::ZonePoint{
-      t.translation.x + std::cos(yaw) * base.x - std::sin(yaw) * base.y,
-      t.translation.y + std::sin(yaw) * base.x + std::cos(yaw) * base.y};
-  } catch (const tf2::TransformException &) {
-    return std::nullopt;
-  }
+  return go2_nav::step_on_own_map(
+    *tf_buffer_, MAP_FRAME, own_map_.get(), goal, robot_radius_ + go2_nav::STEP_CLEARANCE_MARGIN,
+    allowed ? &*allowed : nullptr);
 }
 
 void StateManager::set_geofence_callback(
@@ -246,6 +239,11 @@ void StateManager::set_geofence_callback(
   if (!valid_robot(request->robot_id)) {
     response->success = false;
     response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (state_ == RobotState::RETURNING && !request->vertices.empty()) {
+    response->success = false;
+    response->message = "La zone de sécurité est indisponible pendant le retour à la base";
     return;
   }
   std::optional<go2_nav::Geofence> zone;

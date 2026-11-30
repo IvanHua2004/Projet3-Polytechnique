@@ -25,12 +25,218 @@
   font-variant-numeric: tabular-nums;
 }
 
+.battery-threshold-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.82rem;
+}
+
+.threshold-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.threshold-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.threshold-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.threshold-active-pill,
+.threshold-draft-pill,
+.threshold-saved-pill {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.threshold-active-pill {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.threshold-draft-pill {
+  border: 1px solid color-mix(in srgb, var(--amber) 50%, transparent);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.threshold-saved-pill {
+  border: 1px solid color-mix(in srgb, var(--green) 50%, transparent);
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--green);
+  font-weight: 600;
+}
+
+.threshold-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.threshold-presets {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.threshold-preset-btn {
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.threshold-preset-btn:hover {
+  border-color: var(--amber);
+}
+
+.threshold-preset-btn.active {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--amber);
+}
+
+.threshold-slider {
+  width: 7.5rem;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
+.threshold-number-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.threshold-input {
+  width: 3.4rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.threshold-unit {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.threshold-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.threshold-secondary-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.28em 0.65em;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.threshold-secondary-btn:hover:not(:disabled) {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.threshold-secondary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.threshold-apply-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.28em 0.75em;
+  border: 1.5px solid var(--amber);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--amber);
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.threshold-apply-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.threshold-apply-btn:disabled {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.threshold-feedback {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.threshold-feedback.threshold-warning {
+  color: var(--amber);
+}
+
+.threshold-feedback.threshold-error {
+  color: var(--red);
+}
+
 .robots {
   flex: 1;
   min-height: 0;
   --gap: clamp(1rem, 2.5vw, 1.75rem);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(17.5rem, (100% - 2 * var(--gap)) / 3)), 1fr)
+  );
   grid-auto-rows: minmax(min-content, 1fr);
   align-content: stretch;
   align-items: stretch;
@@ -43,13 +249,16 @@
   gap: 0.7rem;
   padding: clamp(1rem, 2vw, 1.5rem);
   font-size: 1.05rem;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--status-color, var(--border)) 45%, transparent);
   border-radius: 12px;
   background: var(--surface);
   color: inherit;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
 }
 
 @media (hover: hover) {
@@ -58,16 +267,6 @@
     box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
   }
 }
-
-.robot-card.status-not-ready { border-color: rgba(250, 204, 21, 0.45); }
-.robot-card.status-online { border-color: rgba(34, 197, 94, 0.45); }
-.robot-card.status-starting { border-color: rgba(167, 139, 250, 0.45); }
-.robot-card.status-mission { border-color: rgba(59, 130, 246, 0.45); }
-.robot-card.status-returning { border-color: rgb(136, 0, 255); }
-.robot-card.status-maintenance { border-color: rgba(245, 158, 11, 0.45); }
-.robot-card.status-offline { border-color: rgba(239, 68, 68, 0.45); }
-.robot-card.status-identifying { border-color: rgba(244, 114, 182, 0.6); }
-.robot-card.status-error { border-color: rgba(249, 115, 22, 0.45); }
 
 .card-top {
   display: flex;
@@ -91,7 +290,9 @@
   flex-shrink: 0;
   border: 2px solid var(--border);
   border-radius: 4px;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .robot-card.selected {
@@ -109,7 +310,7 @@
   cursor: default;
 }
 
-.robot-card.disabled:not(.status-mission):not(.status-starting) {
+.robot-card.disabled:not(.status-mission):not(.status-moving):not(.status-starting) {
   opacity: 0.6;
 }
 
@@ -128,17 +329,8 @@
   height: 0.7em;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--status-color);
 }
-
-.status-not-ready .dot { background: var(--yellow); }
-.status-online .dot { background: var(--green); }
-.status-starting .dot { background: var(--violet); }
-.status-mission .dot { background: var(--blue); }
-.status-returning .dot { background: var(--blue); }
-.status-maintenance .dot { background: var(--amber); }
-.status-offline .dot { background: var(--red); }
-.status-identifying .dot { background: var(--pink); }
-.status-error .dot { background: var(--orange); }
 
 .robot-status {
   padding: 0.2rem 0.65rem;
@@ -176,33 +368,45 @@
   font-variant-numeric: tabular-nums;
 }
 
-.status-online .battery-value { color: var(--green); }
-.status-starting .battery-value { color: var(--violet); }
-.status-mission .battery-value { color: var(--blue); }
-.status-returning .battery-value { color: var(--blue); }
-.status-maintenance .battery-value { color: var(--amber); }
+.status-online .battery-value,
+.status-starting .battery-value,
+.status-mission .battery-value,
+.status-returning .battery-value,
+.status-moving .battery-value,
+.status-maintenance .battery-value {
+  color: var(--status-color);
+}
 
 .battery-bar {
+  position: relative;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--border);
-  overflow: hidden;
+  overflow: visible;
+}
+
+.battery-threshold-marker {
+  position: absolute;
+  top: -0.15rem;
+  bottom: -0.15rem;
+  width: 2px;
+  background: var(--amber);
+  border-radius: 1px;
+  transform: translateX(-1px);
+  pointer-events: none;
 }
 
 .battery-fill {
   height: 100%;
   border-radius: inherit;
+  background: var(--status-color, var(--text-muted));
 }
 
-.status-not-ready .battery-fill { background: var(--text-muted); }
-.status-online .battery-fill { background: var(--green); }
-.status-starting .battery-fill { background: var(--violet); }
-.status-mission .battery-fill { background: var(--blue); }
-.status-returning .battery-fill { background: var(--blue); }
-.status-maintenance .battery-fill { background: var(--amber); }
-.status-offline .battery-fill { background: var(--text-muted); }
-.status-identifying .battery-fill { background: var(--pink); }
-.status-error .battery-fill { background: var(--text-muted); }
+.status-not-ready .battery-fill,
+.status-offline .battery-fill,
+.status-error .battery-fill {
+  background: var(--text-muted);
+}
 
 .robot-facts {
   display: grid;
@@ -283,7 +487,9 @@
   padding: 0.6em 1.6em;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .start-mission-btn {
@@ -320,7 +526,9 @@
   border: 2px solid var(--amber);
   color: var(--amber);
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .rth-mission-btn:hover:not(:disabled) {
@@ -341,8 +549,7 @@
   padding-top: 0.4em;
 }
 
-.identify-button,
-.rth-button {
+.identify-button {
   flex: 1;
   height: 2.6em;
   align-self: center;
@@ -352,7 +559,9 @@
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .identify-button {
@@ -364,17 +573,7 @@
   background: rgba(34, 211, 238, 0.12);
 }
 
-.rth-button {
-  border: 2px solid var(--amber);
-  color: var(--amber);
-}
-
-.rth-button:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.12);
-}
-
-.identify-button:disabled,
-.rth-button:disabled {
+.identify-button:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;

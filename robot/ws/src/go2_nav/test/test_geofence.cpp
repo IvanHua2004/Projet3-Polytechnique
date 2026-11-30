@@ -169,3 +169,34 @@ TEST(GeofenceTest, EntryPointKeepsClearOfThePointsTaken)
   ASSERT_TRUE(crowded.has_value());
   EXPECT_NEAR(crowded->x, 0.7, EPSILON);
 }
+
+// Each robot reads the other's position a moment late: both must still agree on who goes first.
+TEST(SharedEntryPoint, TwoRobotsAtNearlyTheSameDistanceAgreeFromEitherView)
+{
+  const auto zone = go2_nav::Geofence::from({{-1.0, -1.0}, {3.0, -1.0}, {3.0, 1.0}, {-1.0, 1.0}});
+  ASSERT_TRUE(zone.has_value());
+  const ZonePoint first{5.0, 0.3};
+  const ZonePoint second{5.0, -0.3};
+  const ZonePoint first_seen{5.0001, 0.3};
+  const ZonePoint second_seen{4.9999, -0.3};
+  const double clearance = 1.2;
+  const auto from_first = go2_nav::shared_entry_point(
+    *zone, {{"go2_1", first}, {"go2_2", second_seen}}, "go2_1", 0.35, 0.7, clearance);
+  const auto from_second = go2_nav::shared_entry_point(
+    *zone, {{"go2_1", first_seen}, {"go2_2", second}}, "go2_2", 0.35, 0.7, clearance);
+  ASSERT_TRUE(from_first.has_value());
+  ASSERT_TRUE(from_second.has_value());
+  EXPECT_GE(
+    std::hypot(from_first->x - from_second->x, from_first->y - from_second->y), clearance - 1e-3);
+}
+
+TEST(SharedEntryPoint, ARobotAlreadyInsideIsKeptClearOf)
+{
+  const auto zone = go2_nav::Geofence::from({{-1.0, -1.0}, {3.0, -1.0}, {3.0, 1.0}, {-1.0, 1.0}});
+  ASSERT_TRUE(zone.has_value());
+  const ZonePoint inside{2.3, 0.0};
+  const auto entry = go2_nav::shared_entry_point(
+    *zone, {{"go2_1", inside}, {"go2_2", {5.0, 0.0}}}, "go2_2", 0.35, 0.7, 1.2);
+  ASSERT_TRUE(entry.has_value());
+  EXPECT_GE(std::hypot(entry->x - inside.x, entry->y - inside.y), 1.2 - 1e-6);
+}

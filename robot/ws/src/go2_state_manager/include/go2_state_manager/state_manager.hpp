@@ -24,17 +24,22 @@
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
+#include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/set_geofence.hpp"
 #include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
+#include "go2_nav/map_reach.hpp"
+#include "go2_nav/robot_frames.hpp"
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/pose_math.hpp"
+#include "go2_state_manager/progress.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -78,6 +83,9 @@ STATE_MANAGER_INTERNALS:
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
   bool away_from_home();
+  void set_battery_threshold_callback(
+    const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
+    std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response);
 
   bool start_mission(const std::string & algorithm_id);
   bool stop_mission();
@@ -97,10 +105,6 @@ STATE_MANAGER_INTERNALS:
   void complete_return_home();
   void abort_return_home(const std::string & reason);
   double distance_to_home() const;
-  // To the safety zone's point nearest the base when the base is outside the zone, else home.
-  void aim_return_home();
-  double distance_to_rth_target() const;
-  // Near enough the target, and with the body inside the safety zone if there is one.
   bool rth_arrived() const;
   double current_home_frame_x() const;
   double current_home_frame_y() const;
@@ -119,6 +123,8 @@ STATE_MANAGER_INTERNALS:
     bool entering_geofence = false);
   void send_trajectory_goal();
   void trajectory_result(rclcpp_action::ResultCode code);
+  void step_trajectory();
+  void resend_trajectory_goal_after(std::chrono::milliseconds delay);
   void advance_trajectory();
   void abandon_trajectory(uint8_t status, const std::string & message);
   void end_trajectory(uint8_t status, const std::string & message);
@@ -137,12 +143,14 @@ STATE_MANAGER_INTERNALS:
   std::optional<std::size_t> first_waypoint_outside(
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   void enter_geofence_if_outside();
+  // While walking in: to the point the robots agree on now, once it has moved.
+  void reaim_geofence_entry();
   std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
-  // In "map", from TF: every other <ns>/base_footprint.
-  std::vector<go2_nav::ZonePoint> other_robot_positions() const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
-  std::optional<go2_nav::ZonePoint> base_in_map() const;
+  // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
+  // inside the zone, without leaving it.
+  go2_nav::ZonePoint nav_step(const go2_nav::ZonePoint & goal) const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
@@ -206,6 +214,8 @@ STATE_MANAGER_INTERNALS:
   bool nav2_active_{false};
   bool nav2_check_pending_{false};
   std::chrono::steady_clock::time_point nav2_check_sent_;
+  std::chrono::steady_clock::time_point nav2_wait_started_;
+  double nav2_service_grace_{defaults::NAV2_SERVICE_GRACE_SEC};
   std::string wait_for_controller_{defaults::WAIT_FOR_CONTROLLER};
   bool controller_active_{false};
   bool controller_check_pending_{false};
@@ -214,8 +224,8 @@ STATE_MANAGER_INTERNALS:
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
   int rth_retry_count_{0};
-  int rth_abort_count_{0};
-  double rth_abort_distance_{std::numeric_limits<double>::infinity()};
+  // Aborts and map edges reached, up to nav_abort_limit in a row without getting closer.
+  Progress rth_progress_;
   rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};
@@ -224,6 +234,13 @@ STATE_MANAGER_INTERNALS:
   int trajectory_abort_limit_{defaults::TRAJECTORY_ABORT_LIMIT};
   int trajectory_abort_count_{0};
   uint64_t trajectory_goal_sequence_{0};
+  // The goal sent stops short of the waypoint, off this robot's map: reaching it, aim again.
+  bool trajectory_step_{false};
+  // Edges reached, up to nav_abort_limit in a row without getting closer.
+  Progress trajectory_step_progress_;
+  // Goals of the walk into the zone Nav2 refused in a row, before it was active.
+  int trajectory_rejections_{0};
+  rclcpp::TimerBase::SharedPtr trajectory_step_timer_;
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
   uint8_t previous_state_{RobotState::IDLE};
   double robot_radius_{defaults::ROBOT_RADIUS};
@@ -235,8 +252,6 @@ STATE_MANAGER_INTERNALS:
   bool entering_geofence_{false};
   // The automatic return home under the battery threshold was sent; cleared above it.
   bool low_battery_return_sent_{false};
-  // Where a return home stops when the base is outside the safety zone (map frame).
-  std::optional<go2_nav::ZonePoint> rth_entry_;
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};
@@ -257,6 +272,8 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
     exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
@@ -266,6 +283,9 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::SelfIdentify>::SharedPtr self_identify_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr return_home_service_;
   rclcpp::Service<go2_msgs::srv::ReturnHome>::SharedPtr direct_return_home_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr set_battery_threshold_service_;
+  rclcpp::Service<go2_msgs::srv::SetBatteryThreshold>::SharedPtr
+    direct_set_battery_threshold_service_;
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;

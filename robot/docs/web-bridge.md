@@ -113,7 +113,10 @@ until its leg controller (`joint_group_effort_controller`) is active and, when
 the launch runs Nav2 (`slam`, `nav` and `exploration`), until its Nav2 reports
 itself active (`lifecycle_manager_navigation/is_active`). Nav2 is up some ten
 seconds before the legs, and a mission started in between had a robot that
-could not move. The dashboard shows it as "Pas prêt" and keeps it
+could not move. Nav2's action server alone is not enough either, as it is up a
+few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
+not come up within `nav2_service_grace` (60 s, a state manager parameter) is
+taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
 unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
 there had its Nav2 abort its own bringup, which leaves the servers up but
 inactive, or its controller spawner fail: relaunch, as in

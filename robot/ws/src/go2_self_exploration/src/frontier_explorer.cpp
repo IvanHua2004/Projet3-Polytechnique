@@ -253,7 +253,22 @@ std::vector<bool> FrontierExplorer::reachableCells(
   }
 
   // Where the robot cannot stand: anything not known free, and anything
-  // within ROBOT_RADIUS of an obstacle.
+  // within ROBOT_RADIUS of a multi-cell obstacle (isolated 1-cell speckles
+  // are SLAM/lidar noise and would otherwise seal 1.4 m corridors).
+  auto has_obstacle_neighbor = [&](int column, int row) {
+      for (const auto & direction : robot_utils::directions) {
+        const robot_utils::Point2D offset = robot_utils::coordinateFromDirection(direction);
+        const int c = column + static_cast<int>(offset.x);
+        const int r = row + static_cast<int>(offset.y);
+        if (c >= 0 && c < width && r >= 0 && r < height &&
+          robot_utils::isObstacle(map.data[r * width + c]))
+        {
+          return true;
+        }
+      }
+      return false;
+    };
+
   const int radius = static_cast<int>(std::ceil(ROBOT_RADIUS / resolution));
   std::vector<bool> blocked(static_cast<std::size_t>(width * height), false);
   for (int row = 0; row < height; ++row) {
@@ -262,7 +277,7 @@ std::vector<bool> FrontierExplorer::reachableCells(
       if (!robot_utils::isFree(map.data[index])) {
         blocked[index] = true;
       }
-      if (!robot_utils::isObstacle(map.data[index])) {
+      if (!robot_utils::isObstacle(map.data[index]) || !has_obstacle_neighbor(column, row)) {
         continue;
       }
       for (int dy = -radius; dy <= radius; ++dy) {
@@ -538,6 +553,18 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
       goal_cell = fallbackGoalCell(map, target);
     } else if (std::any_of(target.cells.begin(), target.cells.end(), is_open)) {
       goal_cell = findReachableGoalCell(map, reachable, frontier_point);
+      if (!goal_cell) {
+        // The point nearest the centroid of a curved/elongated frontier can be
+        // > GOAL_REACH_RADIUS from reachable cells even when its open cells
+        // are right next to them.
+        robot_utils::FrontierCluster open_cells{{}, target.centroid};
+        std::copy_if(
+          far_enough.cells.begin(), far_enough.cells.end(),
+          std::back_inserter(open_cells.cells), is_open);
+        if (!open_cells.cells.empty()) {
+          goal_cell = findReachableGoalCell(map, reachable, nearestCellToCentroid(open_cells));
+        }
+      }
     }
     if (!goal_cell) {
       continue;  // nowhere the robot can stand near it

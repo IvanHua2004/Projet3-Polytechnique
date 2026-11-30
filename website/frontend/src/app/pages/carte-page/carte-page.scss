@@ -82,6 +82,12 @@
   color: var(--text);
 }
 
+.tool-btn:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .tool-btn.active {
   background: rgba(34, 211, 238, 0.16);
   box-shadow: inset 0 0 0 1px var(--cyan-dim);
@@ -182,8 +188,18 @@
 }
 
 .legend-swatch.path {
+  height: 0.3em;
+  background: repeating-linear-gradient(90deg, var(--blue) 0 0.35em, transparent 0.35em 0.55em);
+}
+
+.legend-swatch.path-candidate {
   height: 0.2em;
-  background: var(--teal);
+  background: var(--violet);
+}
+
+.legend-swatch.path-route {
+  height: 0.3em;
+  background: repeating-linear-gradient(90deg, var(--green) 0 0.35em, transparent 0.35em 0.55em);
 }
 
 .legend-swatch.path-blocked {
@@ -244,7 +260,7 @@
 
 .path-line {
   fill: none;
-  stroke: var(--teal);
+  stroke: var(--blue);
   stroke-width: 2.5;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
@@ -255,20 +271,27 @@
   stroke-dasharray: 6 4;
 }
 
-.path-line.current {
+.path-line.current,
+.path-line.route {
   stroke-width: 3.5;
-  animation: path-blink 0.9s ease-in-out infinite;
+  stroke-dasharray: 8 5;
+  animation: route-flow 0.8s linear infinite;
 }
 
-@keyframes path-blink {
-  50% {
-    opacity: 0.2;
+.path-line.route {
+  stroke: var(--green);
+}
+
+@keyframes route-flow {
+  to {
+    stroke-dashoffset: -13;
   }
 }
 
 .path-line.blocked {
   stroke: var(--red);
   stroke-dasharray: 3 3;
+  animation: none;
 }
 
 .waypoint {
@@ -277,13 +300,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 0.85rem;
+  height: 0.85rem;
   border-radius: 50%;
   border: 1px solid #ffffff;
-  background: var(--teal);
-  color: var(--bg);
-  font-size: 0.65rem;
+  background: var(--blue);
+  color: #ffffff;
+  font-size: 0.5rem;
   font-weight: 700;
   cursor: default;
 }
@@ -302,7 +325,7 @@
 }
 
 .waypoint.current {
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.45);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45);
 }
 
 .waypoint.blocked {
@@ -310,27 +333,110 @@
   box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.45);
 }
 
+.candidate-1 {
+  --candidate-color: var(--violet);
+}
+
+.candidate-2 {
+  --candidate-color: var(--pink);
+}
+
+.candidate-3 {
+  --candidate-color: var(--amber);
+}
+
+.path-line.candidate {
+  stroke: var(--candidate-color);
+  stroke-dasharray: 7 4;
+  opacity: 0.85;
+}
+
+.path-line.candidate.chosen {
+  stroke-width: 4.5;
+  stroke-dasharray: none;
+  opacity: 1;
+  filter: drop-shadow(0 0 3px var(--candidate-color));
+}
+
+.path-line.candidate.dimmed,
+.candidate-label.dimmed {
+  opacity: 0.35;
+}
+
+.candidate-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.candidate-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--candidate-color);
+  color: var(--bg);
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.candidate-label.chosen {
+  width: 1.35rem;
+  height: 1.35rem;
+  box-shadow: 0 0 0 3px var(--candidate-color);
+}
+
+.destination-marker {
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(45deg);
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid #ffffff;
+  background: var(--cyan);
+  pointer-events: none;
+}
+
+.destination-marker.route {
+  background: var(--green);
+}
+
+.destination-marker.route.blocked {
+  background: var(--red);
+}
+
 /* The dot, not the middle of dot and label, is where the robot is. */
 .robot-marker {
   --marker-pad-x: 0.5rem;
-  --marker-dot: 0.85rem;
+  --marker-dot: 1.45rem;
   transform: translate(calc(-1 * (var(--marker-pad-x) + 1px + var(--marker-dot) / 2)), -50%);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  color: inherit;
+  gap: 0.35rem;
+  color: #000000;
   font: inherit;
   text-align: left;
   padding: 0.25rem var(--marker-pad-x);
-  border: 1px solid transparent;
-  border-radius: 8px;
+  border: none;
   background: transparent;
   cursor: pointer;
 }
 
-.robot-marker.selected {
-  border-color: var(--cyan);
-  background: rgba(34, 211, 238, 0.12);
+.robot-marker.selected .marker-dot {
+  box-shadow:
+    0 0 0 3px var(--cyan),
+    0 0 10px 3px var(--cyan);
 }
 
 .robot-marker:disabled {
@@ -342,6 +448,7 @@
   flex: none;
   width: var(--marker-dot);
   height: var(--marker-dot);
+  border: 2px solid #ffffff;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -349,21 +456,22 @@
 .marker-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.3;
+  line-height: 1.2;
   white-space: nowrap;
-  padding: 0.1rem 0.4rem;
-  border-radius: 6px;
-  background: rgba(2, 6, 23, 0.8);
+  text-shadow:
+    0 0 2px #ffffff,
+    0 0 3px #ffffff,
+    0 0 5px #ffffff,
+    0 0 8px rgba(255, 255, 255, 0.9);
 }
 
 .marker-name {
-  font-size: 0.85rem;
+  font-size: 0.7rem;
   font-weight: 700;
 }
 
 .marker-zone {
-  font-size: 0.7rem;
-  color: var(--text-muted);
+  font-size: 0.6rem;
 }
 
 .side {
@@ -449,11 +557,11 @@
   }
 
   .marker-name {
-    font-size: 0.75rem;
+    font-size: 0.65rem;
   }
 
   .marker-zone {
-    font-size: 0.62rem;
+    font-size: 0.55rem;
   }
 }
 
@@ -467,7 +575,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .path-line.current {
+  .path-line.current,
+  .path-line.route {
     animation: none;
   }
 }

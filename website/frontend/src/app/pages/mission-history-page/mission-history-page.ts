@@ -90,13 +90,32 @@ export class MissionHistoryPage {
   );
 
   // Checked and still deletable: a mission that started running or went away drops out.
-  protected readonly selection = computed(() => this.deletableIds().filter((id) => this.checked().has(id)));
+  protected readonly selection = computed(() =>
+    this.deletableIds().filter((id) => this.checked().has(id)),
+  );
 
   protected readonly allSelected = computed(
     () => this.deletableIds().length > 0 && this.selection().length === this.deletableIds().length,
   );
 
   constructor() {
+    // Only what is shown stays checked: a mission sorted out of the list, deleted elsewhere or now
+    // running is dropped, and a confirmation left with nothing to delete closes.
+    effect(() => {
+      if (!this.missionList.hasValue()) {
+        return;
+      }
+      const shown = new Set(this.deletableIds());
+      untracked(() => {
+        const kept = [...this.checked()].filter((id) => shown.has(id));
+        if (kept.length !== this.checked().size) {
+          this.checked.set(new Set(kept));
+        }
+        if (kept.length === 0) {
+          this.confirmingSelection.set(false);
+        }
+      });
+    });
     // The opened mission deleted from another dashboard: close it.
     effect(() => {
       const error = this.openedLog.error() as HttpErrorResponse | undefined;
@@ -120,7 +139,9 @@ export class MissionHistoryPage {
 
   protected sortBy(sort: MissionSort): void {
     if (this.sort() === sort) {
-      this.order.update((order) => (order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending));
+      this.order.update((order) =>
+        order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending,
+      );
       return;
     }
     this.sort.set(sort);
@@ -178,6 +199,10 @@ export class MissionHistoryPage {
   protected confirmDelete(): void {
     const id = this.confirmingId();
     const chosen = this.confirmingSelection() ? this.selection() : null;
+    if (chosen?.length === 0) {
+      this.cancelDelete();
+      return;
+    }
     this.deleting.set(true);
     // Closed first: its log and map are about to be gone.
     const opened = this.openedId();
@@ -194,7 +219,7 @@ export class MissionHistoryPage {
     request.subscribe({
       next: (answer) => {
         if (chosen !== null) {
-          this.checked.set(new Set());
+          this.uncheck(chosen);
         }
         this.finishDelete({ accepted: true, message: answer.message });
         this.missionList.reload();
@@ -212,6 +237,11 @@ export class MissionHistoryPage {
         });
       },
     });
+  }
+
+  private uncheck(ids: readonly number[]): void {
+    const removed = new Set(ids);
+    this.checked.update((current) => new Set([...current].filter((id) => !removed.has(id))));
   }
 
   private finishDelete(result: MissionCommandResult): void {
