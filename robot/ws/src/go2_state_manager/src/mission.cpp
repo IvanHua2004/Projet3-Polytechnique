@@ -13,11 +13,11 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     return false;
   }
 
-  if (battery_percent_ <= low_battery_threshold_) {
+  if (is_battery_low()) {
     RCLCPP_WARN(
       get_logger(),
       "Cannot start mission: battery level (%.1f%%) is at or below threshold (%.1f%%)",
-      battery_percent_, low_battery_threshold_);
+      battery_monitor_.percent(), battery_monitor_.low_threshold());
     return false;
   }
   if (!ready()) {
@@ -33,17 +33,6 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     !behavior->second.start->wait_for_service(timing::BEHAVIOR_SERVICE_WAIT))
   {
     return false;
-  }
-
-  // Only record home pose if not yet recorded from odom (preserve original spawn position forever)
-  if (!has_initial_pose_ && has_odom_) {
-    home_pose_ = pose_;
-    has_initial_pose_ = true;
-    RCLCPP_INFO(
-      get_logger(),
-      "Recorded home pose at mission start: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
-      home_pose_.position.x, home_pose_.position.y, home_pose_.position.z,
-      home_frame_id_.c_str());
   }
 
   auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
@@ -65,10 +54,30 @@ bool StateManager::start_mission(const std::string & algorithm_id)
       }
       consecutive_aborts_ = 0;
       // The explorer takes a robot outside the safety zone in first.
-      reentry_pending_ = false;
+      geofence_policy_.set_reentry_pending(false);
+      record_current_pose_as_home("mission start");
       transition_to(RobotState::EXPLORING, "Exploration started");
     });
   return true;
+}
+
+void StateManager::record_current_pose_as_home(const std::string & context)
+{
+  const auto current = current_pose_in_home_frame();
+  if (!current) {
+    RCLCPP_WARN(
+      get_logger(),
+      "Could not record home pose at %s: no TF transform or odometry available",
+      context.c_str());
+    return;
+  }
+  home_tracker_.record_home(*current);
+  const auto & home = home_tracker_.home_pose();
+  RCLCPP_INFO(
+    get_logger(),
+    "Recorded home pose at %s: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
+    context.c_str(), home.position.x, home.position.y, home.position.z,
+    home_tracker_.frame_id().c_str());
 }
 
 bool StateManager::stop_mission()
@@ -83,6 +92,9 @@ bool StateManager::stop_mission()
   }
 
   if (state_ == RobotState::NAVIGATING) {
+    if (!geofence_policy_.entering()) {
+      record_current_pose_as_home("mission stop");
+    }
     end_trajectory(TrajectoryStatus::CANCELED, "Trajectoire annulée");
     return true;
   }
@@ -117,6 +129,7 @@ bool StateManager::stop_mission()
         navigation_active_ = false;
         active_algorithm_.clear();
         stop_robot();
+        record_current_pose_as_home("mission stop");
         if (response->success) {
           transition_to(RobotState::IDLE);
         } else {
@@ -164,7 +177,7 @@ void StateManager::start_mission_callback(
     response->message = wrong_robot_message(request->robot_id);
     return;
   }
-  if (battery_percent_ <= low_battery_threshold_) {
+  if (is_battery_low()) {
     response->success = false;
     response->message = "Batterie trop faible pour lancer une mission";
     return;
@@ -187,7 +200,7 @@ void StateManager::stop_mission_callback(
   const bool mine = valid_robot(request->robot_id);
   if (mine) {
     // Stopped by the operator, a robot outside the safety zone stays put.
-    reentry_pending_ = false;
+    geofence_policy_.set_reentry_pending(false);
   }
   response->success = mine && stop_mission();
   response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";

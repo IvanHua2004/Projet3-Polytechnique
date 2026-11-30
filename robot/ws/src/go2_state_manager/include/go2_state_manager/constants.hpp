@@ -109,6 +109,7 @@ inline constexpr int ENTRY_REJECTION_LIMIT = 30;
 inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
+inline constexpr int TF_FALLBACK_LOG_THROTTLE_MS = 5000;
 }  // namespace timing
 
 inline constexpr int QUEUE_DEPTH = 10;

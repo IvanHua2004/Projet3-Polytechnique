@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,7 +33,7 @@ std::string StateManager::trajectory_refusal(
   if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
     return "Le robot est occupé";
   }
-  if (battery_percent_ <= low_battery_threshold_) {
+  if (is_battery_low()) {
     return "Batterie trop faible pour suivre une trajectoire";
   }
   if (!nav_client_ || !nav_client_->action_server_is_ready()) {
@@ -55,7 +56,7 @@ void StateManager::start_trajectory(
   const std::vector<geometry_msgs::msg::Point> & waypoints, const std::string & reason,
   bool entering_geofence)
 {
-  entering_geofence_ = entering_geofence;
+  geofence_policy_.set_entering(entering_geofence);
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
@@ -63,7 +64,7 @@ void StateManager::start_trajectory(
   trajectory_rejections_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ =
-    entering_geofence_ ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
+    geofence_policy_.entering() ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
   transition_to(RobotState::NAVIGATING, reason);
   navigation_active_ = true;
   send_trajectory_goal();
@@ -100,7 +101,9 @@ void StateManager::send_trajectory_goal()
       if (!goal_handle) {
         // Nav2 takes goals only once active, a few seconds after its action server is up; a
         // zone the backend sends a robot coming online is walked into then. Tried again.
-        if (entering_geofence_ && ++trajectory_rejections_ <= timing::ENTRY_REJECTION_LIMIT) {
+        if (geofence_policy_.entering() &&
+          ++trajectory_rejections_ <= timing::ENTRY_REJECTION_LIMIT)
+        {
           resend_trajectory_goal_after(timing::ENTRY_REJECTION_RETRY_DELAY);
           return;
         }
@@ -147,7 +150,7 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   } else {
     end_trajectory(
       TrajectoryStatus::BLOCKED,
-      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      geofence_policy_.entering() ? "La zone de sécurité est inaccessible" :
       "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
   }
 }
@@ -172,7 +175,7 @@ void StateManager::step_trajectory()
   {
     end_trajectory(
       TrajectoryStatus::BLOCKED,
-      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      geofence_policy_.entering() ? "La zone de sécurité est inaccessible" :
       "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
     return;
   }
@@ -201,7 +204,7 @@ void StateManager::advance_trajectory()
     trajectory_index_ = trajectory_.size() - 1;
     end_trajectory(
       TrajectoryStatus::SUCCEEDED,
-      entering_geofence_ ? "Dans la zone de sécurité" : "Trajectoire terminée");
+      geofence_policy_.entering() ? "Dans la zone de sécurité" : "Trajectoire terminée");
     return;
   }
   trajectory_message_ = "En route vers le point " + std::to_string(trajectory_index_ + 1);
@@ -216,7 +219,7 @@ void StateManager::abandon_trajectory(uint8_t status, const std::string & messag
     nav_client_->async_cancel_goal(trajectory_goal_handle_);
   }
   trajectory_goal_handle_.reset();
-  entering_geofence_ = false;
+  geofence_policy_.set_entering(false);
   trajectory_status_ = status;
   trajectory_message_ = message;
   if (status == TrajectoryStatus::BLOCKED) {

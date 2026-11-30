@@ -1,9 +1,10 @@
 // Copyright 2026 INF3995-102
 #include "go2_state_manager/state_manager.hpp"
 
+#include <chrono>
 #include <functional>
 #include <memory>
-#include <stdexcept>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,11 +19,10 @@ using std::placeholders::_2;
 
 StateManager::StateManager(const rclcpp::NodeOptions & options)
 : Node(NODE_NAME, options),
-  last_odom_(this->get_clock()->now()),
-  last_update_(std::chrono::steady_clock::now())
+  battery_monitor_(std::chrono::steady_clock::now()),
+  last_odom_(this->get_clock()->now())
 {
   declare_parameters();
-  battery_percent_ = clamp_battery_percent(initial_battery_);
   create_interfaces();
 }
 
@@ -40,13 +40,13 @@ void StateManager::declare_parameters()
     robot_id_ = FALLBACK_ROBOT_ID;
   }
 
-  initial_battery_ =
+  const double initial_battery =
     declare_parameter<double>("initial_battery_percent", defaults::INITIAL_BATTERY_PERCENT);
-  lock_battery_percent_ =
+  const bool lock_battery_percent =
     declare_parameter<bool>("lock_battery_percent", defaults::LOCK_BATTERY_PERCENT);
-  idle_drain_ = declare_parameter<double>(
+  const double idle_drain = declare_parameter<double>(
     "idle_drain_percent_per_second", defaults::IDLE_DRAIN_PERCENT_PER_SECOND);
-  moving_drain_ = declare_parameter<double>(
+  const double moving_drain = declare_parameter<double>(
     "moving_drain_percent_per_second", defaults::MOVING_DRAIN_PERCENT_PER_SECOND);
   moving_speed_threshold_ =
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
@@ -58,13 +58,15 @@ void StateManager::declare_parameters()
     declare_parameter<double>("identify_amplitude", defaults::IDENTIFY_AMPLITUDE);
   identify_gesture_.frequency =
     declare_parameter<double>("identify_frequency", defaults::IDENTIFY_FREQUENCY);
-  home_tolerance_ = declare_parameter<double>("home_tolerance", defaults::HOME_TOLERANCE);
-  home_frame_id_ = declare_parameter<std::string>("home_frame_id", defaults::HOME_FRAME_ID);
-  configured_home_ =
+  const double home_tolerance = declare_parameter<double>(
+    "home_tolerance", defaults::HOME_TOLERANCE);
+  const std::string home_frame_id = declare_parameter<std::string>(
+    "home_frame_id", defaults::HOME_FRAME_ID);
+  const bool configured_home =
     declare_parameter<bool>("home_pose_configured", defaults::HOME_POSE_CONFIGURED);
-  configured_home_x_ = declare_parameter<double>("home_x", defaults::HOME_X);
-  configured_home_y_ = declare_parameter<double>("home_y", defaults::HOME_Y);
-  low_battery_threshold_ =
+  const double configured_home_x = declare_parameter<double>("home_x", defaults::HOME_X);
+  const double configured_home_y = declare_parameter<double>("home_y", defaults::HOME_Y);
+  const double low_battery_threshold =
     declare_parameter<double>("low_battery_threshold", defaults::LOW_BATTERY_THRESHOLD);
   max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
   trajectory_abort_limit_ =
@@ -73,23 +75,17 @@ void StateManager::declare_parameters()
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
   wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
-  robot_radius_ = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
+  const double robot_radius = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
   nav2_service_grace_ =
     declare_parameter<double>("nav2_service_grace", defaults::NAV2_SERVICE_GRACE_SEC);
   // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
   const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
-  if (!area.empty()) {
-    std::string why;
-    operating_area_ = area.size() == OPERATING_AREA_SIZE ?
-      go2_nav::Geofence::from(
-      {{area[0], area[1]}, {area[2], area[1]}, {area[2], area[3]}, {area[0], area[3]}}, &why) :
-      std::nullopt;
-    if (!operating_area_) {
-      throw std::invalid_argument(
-              "operating_area must be [min_x, min_y, max_x, max_y], as floats" +
-              (why.empty() ? std::string() : ": " + why));
-    }
-  }
+
+  battery_monitor_.configure(
+    initial_battery, lock_battery_percent, idle_drain, moving_drain, low_battery_threshold);
+  home_tracker_.configure(
+    home_tolerance, home_frame_id, configured_home, configured_home_x, configured_home_y);
+  geofence_policy_.configure(robot_radius, area);
 }
 
 void StateManager::create_interfaces()
@@ -276,12 +272,26 @@ void StateManager::publish_state(bool from_timer)
 {
   update_battery(from_timer);
 
+  const bool need_home_pose =
+    state_ == RobotState::RETURNING || home_tracker_.has_home_pose();
+  const auto current = need_home_pose ? current_pose_in_home_frame() : std::nullopt;
+  const std::optional<double> home_dist =
+    home_tracker_.has_home_pose() ? home_tracker_.distance_to_home(current) : std::nullopt;
+
   if (state_ == RobotState::RETURNING) {
-    RCLCPP_INFO_THROTTLE(
-      get_logger(), *get_clock(), timing::RETURNING_LOG_THROTTLE_MS,
-      "Returning home: dist=%.2fm (current: x=%.2f, y=%.2f -> home: x=%.2f, y=%.2f)",
-      distance_to_home(), current_home_frame_x(), current_home_frame_y(),
-      home_pose_.position.x, home_pose_.position.y);
+    const auto & home = home_tracker_.home_pose();
+    if (current && home_dist) {
+      RCLCPP_INFO_THROTTLE(
+        get_logger(), *get_clock(), timing::RETURNING_LOG_THROTTLE_MS,
+        "Returning home: dist=%.2fm (current: x=%.2f, y=%.2f -> home: x=%.2f, y=%.2f)",
+        *home_dist, current->position.x, current->position.y,
+        home.position.x, home.position.y);
+    } else {
+      RCLCPP_INFO_THROTTLE(
+        get_logger(), *get_clock(), timing::RETURNING_LOG_THROTTLE_MS,
+        "Returning home: pose unavailable (home: x=%.2f, y=%.2f)",
+        home.position.x, home.position.y);
+    }
   }
 
   if (!ready_logged_ && has_odom_ && nav_client_ && nav_client_->action_server_is_ready()) {
@@ -294,10 +304,10 @@ void StateManager::publish_state(bool from_timer)
   RobotState message;
   message.robot_id = robot_id_;
   message.state = state_ == RobotState::IDLE && !ready() ? RobotState::NOT_READY : state_;
-  message.battery_percent = static_cast<float>(battery_percent_);
+  message.battery_percent = static_cast<float>(battery_monitor_.percent());
   message.pose = pose_;
   message.mission_distance = static_cast<float>(mission_distance_);
-  message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
+  message.distance_to_home = static_cast<float>(home_dist.value_or(0.0));
   message.reason = state_ == RobotState::ERROR ? error_reason_ : "";
   publisher_->publish(message);
   if (from_timer) {

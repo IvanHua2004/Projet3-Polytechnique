@@ -2,6 +2,7 @@
 #include <memory>
 
 #include "action_msgs/msg/goal_status_array.hpp"
+#include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "state_manager_fixture.hpp"
 
@@ -91,7 +92,7 @@ TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
-TEST_F(StateManagerTest, StartMissionPreservesInitialHomePose)
+TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   odom->header.frame_id = "map";
@@ -99,23 +100,198 @@ TEST_F(StateManagerTest, StartMissionPreservesInitialHomePose)
   odom->pose.pose.position.y = 2.0;
   manager->odom_callback(odom);
 
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 1.0);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, 2.0);
-  EXPECT_EQ(manager->home_frame_id_, "map");
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 1.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
+  EXPECT_EQ(manager->home_tracker_.frame_id(), "map");
 
-  // Move robot before starting mission
+  // Move robot before starting mission 1
   odom->pose.pose.position.x = 5.0;
   odom->pose.pose.position.y = 3.0;
   manager->odom_callback(odom);
 
-  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 3.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
 
-  // Initial home pose (1.0, 2.0) must be preserved forever, NOT overwritten to (5.0, 3.0)
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 1.0);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, 2.0);
-  EXPECT_EQ(manager->home_frame_id_, "map");
+  // Move robot, stop mission 1: stopped position becomes the new home pose
+  odom->pose.pose.position.x = 8.0;
+  odom->pose.pose.position.y = 7.0;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->stop_mission());
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 8.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 7.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+
+  // Move robot while IDLE, then start mission 2: home pose resets to (10.0, 11.0)
+  odom->pose.pose.position.x = 10.0;
+  odom->pose.pose.position.y = 11.0;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 10.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 11.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+}
+
+TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturnToOldOrigin)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  odom->pose.pose.position.x = 6.0;
+  odom->pose.pose.position.y = 4.0;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->stop_mission());
+  spin_nodes();
+
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 6.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 4.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+
+  // Low battery while still at the new home does not send the robot back to (0, 0).
+  manager->battery_monitor_.set_percent(manager->battery_monitor_.low_threshold() - 1.0);
+  manager->publish_state();
+  manager->return_home_on_low_battery();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  // Moving away from the new home triggers RTH toward (6.0, 4.0), not (0.0, 0.0).
+  odom->pose.pose.position.x = 9.0;
+  odom->pose.pose.position.y = 8.0;
+  manager->odom_callback(odom);
+  manager->publish_state();
+  manager->return_home_on_low_battery();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 6.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 4.0);
+}
+
+TEST_F(StateManagerTest, StopManualTrajectoryMakesStoppedPositionNewHome)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  geometry_msgs::msg::Point target;
+  target.x = 10.0;
+  target.y = 0.0;
+  manager->trajectory_ = {target};
+  manager->trajectory_index_ = 0;
+  manager->trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
+  manager->geofence_policy_.set_entering(false);
+  manager->transition_to(go2_msgs::msg::RobotState::NAVIGATING);
+
+  odom->pose.pose.position.x = 4.0;
+  odom->pose.pose.position.y = 2.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->stop_mission());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+}
+
+TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingConfiguredHomeOffset)
+{
+  manager->home_tracker_.set_configured_home(true, 2.5, 1.0);
+  manager->home_tracker_.set_frame_id("map");
+
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  odom->pose.pose.position.x = 3.0;
+  odom->pose.pose.position.y = 4.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 5.0);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+
+  odom->pose.pose.position.x = 6.0;
+  odom->pose.pose.position.y = 8.0;
+  manager->odom_callback(odom);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 5.0);
+}
+
+TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingTfWhenAvailable)
+{
+  manager->home_tracker_.set_frame_id("map");
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "map";
+  transform.child_frame_id = "test_state_manager/base_footprint";
+  transform.transform.translation.x = 4.2;
+  transform.transform.translation.y = -1.3;
+  transform.transform.rotation.w = 1.0;
+  manager->tf_buffer_->setTransform(transform, "test", true);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.2);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.3);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+
+  transform.transform.translation.x = 7.2;
+  transform.transform.translation.y = 2.7;
+  manager->tf_buffer_->setTransform(transform, "test", true);
+  ASSERT_TRUE(manager->distance_to_home().has_value());
+  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 5.0);
+}
+
+TEST_F(StateManagerTest, RejectedStartMissionPreservesPreviousHomePose)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 1.0;
+  odom->pose.pose.position.y = 2.0;
+  manager->odom_callback(odom);
+
+  odom->pose.pose.position.x = 5.0;
+  odom->pose.pose.position.y = 3.0;
+  manager->odom_callback(odom);
+
+  start_service = exploration_node->create_service<go2_msgs::srv::StartExploration>(
+    "exploration/start",
+    [](const std::shared_ptr<go2_msgs::srv::StartExploration::Request>,
+    std::shared_ptr<go2_msgs::srv::StartExploration::Response> response) {
+      response->success = false;
+      response->message = "Rejected";
+    });
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 1.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
 }
 
 TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
@@ -123,7 +299,7 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   manager->odom_callback(odom);
 
-  manager->battery_percent_ = 29.0;
+  manager->battery_monitor_.set_percent(29.0);
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 
