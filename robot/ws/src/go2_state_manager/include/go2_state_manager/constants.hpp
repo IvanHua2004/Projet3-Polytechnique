@@ -2,7 +2,6 @@
 #pragma once
 
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <map>
 #include <string>
@@ -85,6 +84,10 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+inline constexpr double SLOPE_ENTER_DEG = 4.0;
+inline constexpr double SLOPE_EXIT_DEG = 2.0;
+inline constexpr double SLOPE_TIME_CONSTANT_SECONDS = 0.5;
+inline constexpr double SLOPE_MOVING_SPEED = 0.05;
 inline constexpr double ROBOT_RADIUS = 0.35;
 // How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
 // alone makes the robot ready.
@@ -118,10 +121,6 @@ inline constexpr int QUEUE_DEPTH = 10;
 inline constexpr double MIN_BATTERY_PERCENT = 0.0;
 inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
-inline constexpr double SLOPE_ENTER_RAD = 4.0 * M_PI / 180.0;
-inline constexpr double SLOPE_EXIT_RAD = 2.0 * M_PI / 180.0;
-inline constexpr double SLOPE_TIME_CONSTANT_SECONDS = 0.5;
-inline constexpr double SLOPE_MOVING_SPEED = 0.05;
 // Closer than this to its goal (m) than at best, a robot that tries again is not stuck.
 inline constexpr double PROGRESS_DISTANCE = 1.0;
 // Moved this far (m), a robot's point of the way into the zone replaces the one it walks to.

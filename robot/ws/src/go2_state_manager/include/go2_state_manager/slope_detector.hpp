@@ -18,10 +18,10 @@ enum class Slope : std::uint8_t
 
 struct SlopeThresholds
 {
-  double enter_rad;
-  double exit_rad;
-  double time_constant_seconds;
-  double moving_speed;
+  double enter_rad{0.0};
+  double exit_rad{0.0};
+  double time_constant_seconds{0.0};
+  double moving_speed{0.0};
 };
 
 struct PlanarVector

@@ -16,11 +16,10 @@ constexpr std::size_t FALL_REASON_SIZE = 96;
 
 // Tilted past MAX_TILT_RAD for FALL_CONFIRM_SECONDS is a fall, a shorter tilt
 // only a stumble.
-void StateManager::imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
+void StateManager::detect_fall(const sensor_msgs::msg::Imu & message)
 {
-  const Tilt tilt = tilt_of(message->orientation);
-  const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
-  slope_detector_.update(up_in_body(message->orientation), velocity_, stamp.seconds());
+  const Tilt tilt = tilt_of(message.orientation);
+  const rclcpp::Time stamp(message.header.stamp, RCL_ROS_TIME);
   if (std::abs(tilt.roll) <= MAX_TILT_RAD && std::abs(tilt.pitch) <= MAX_TILT_RAD) {
     tilted_since_.reset();
     return;

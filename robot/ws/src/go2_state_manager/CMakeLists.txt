@@ -39,9 +39,11 @@ set(STATE_MANAGER_SOURCES
   src/fall.cpp
   src/geofence.cpp
   src/identify.cpp
+  src/imu.cpp
   src/mission.cpp
   src/odometry.cpp
   src/return_home.cpp
+  src/slope.cpp
   src/state_manager.cpp
   src/trajectory.cpp
 )
@@ -101,6 +103,7 @@ if(BUILD_TESTING)
     test/test_mission.cpp
     test/test_odometry.cpp
     test/test_return_home.cpp
+    test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
     TIMEOUT 180

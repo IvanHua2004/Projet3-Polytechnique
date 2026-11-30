@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include "go2_state_manager/state_manager.hpp"
 
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -69,6 +70,13 @@ void StateManager::declare_parameters()
   max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
   trajectory_abort_limit_ =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
+  constexpr double radians_per_degree = M_PI / 180.0;
+  slope_detector_ = SlopeDetector({
+      declare_parameter<double>("slope_enter_deg", defaults::SLOPE_ENTER_DEG) * radians_per_degree,
+      declare_parameter<double>("slope_exit_deg", defaults::SLOPE_EXIT_DEG) * radians_per_degree,
+      declare_parameter<double>(
+        "slope_time_constant_seconds", defaults::SLOPE_TIME_CONSTANT_SECONDS),
+      declare_parameter<double>("slope_moving_speed", defaults::SLOPE_MOVING_SPEED)});
   // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.

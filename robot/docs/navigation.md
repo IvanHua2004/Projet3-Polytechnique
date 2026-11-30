@@ -538,19 +538,6 @@ the robot's frame, the odometry its velocity; both are smoothed over 0.5 s.
 - Otherwise it keeps what it had: stopped on the slope, or turning across it
   at a waypoint. Standing up tilted after a spawn is not a slope.
 
-Measured on `tunnels.sdf`'s ramp (7 degrees, x = 46.4 to 59.2), 29 November
-2026, one robot sent by trajectory from (44, 0) to the gallery at (62, 0) and
-back, nothing tuned. The bounds are those of this detector replayed on the IMU
-and odometry recorded then:
-
-| | up | down |
-|---|---|---|
-| `SLOPE_UP` / `SLOPE_DOWN` from, to (x) | 46.4, 59.4 | 59.0, 46.1 |
-| largest roll, pitch | 14, 16 degrees | 19, 17 degrees |
-
-No fall, no safety alert, and after the round trip SLAM put the robot within
-1 cm of Gazebo's ground truth.
-
 To see it, from the repository root, one robot at the foot of the ramp:
 
 ```bash

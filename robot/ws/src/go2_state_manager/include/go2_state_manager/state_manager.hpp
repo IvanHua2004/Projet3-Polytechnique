@@ -166,6 +166,8 @@ STATE_MANAGER_INTERNALS:
   void record_initial_pose(const nav_msgs::msg::Odometry & message);
 
   void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message);
+  void update_slope(const sensor_msgs::msg::Imu & message);
+  void detect_fall(const sensor_msgs::msg::Imu & message);
   void report_fall(const Tilt & tilt);
 
   struct BehaviorClients
@@ -188,8 +190,7 @@ STATE_MANAGER_INTERNALS:
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   double linear_speed_{0.0};
   PlanarVector velocity_{0.0, 0.0};
-  SlopeDetector slope_detector_{{SLOPE_ENTER_RAD, SLOPE_EXIT_RAD, SLOPE_TIME_CONSTANT_SECONDS,
-    SLOPE_MOVING_SPEED}};
+  SlopeDetector slope_detector_{SlopeThresholds{}};
   double angular_speed_{0.0};
   double mission_distance_{0.0};
   bool has_odom_{false};
