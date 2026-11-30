@@ -11,6 +11,11 @@ export interface Waypoint {
   y: number;
 }
 
+export enum TrajectoryMode {
+  Waypoints = 'WAYPOINTS',
+  Destination = 'DESTINATION',
+}
+
 export interface TrajectoryUpdate {
   id: string;
   status: TrajectoryStatus;
@@ -18,9 +23,22 @@ export interface TrajectoryUpdate {
   waypointCount: number;
   waypoints: Waypoint[];
   message: string;
+  mode: TrajectoryMode;
 }
 
 export interface TrajectoryResult {
   ok: boolean;
   message: string;
+}
+
+export interface CandidatePath {
+  id: string;
+  length: number;
+  waypoints: Waypoint[];
+}
+
+export interface CandidatePathsResponse {
+  id: string;
+  destination: Waypoint;
+  paths: CandidatePath[];
 }

@@ -21,5 +21,44 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       ROBOT_IDS: ${ROBOT_IDS:-go2_1,go2_2}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes:
       - ./backend:/app
+    depends_on:
+      # The backend, and so the website, only starts once the model is downloaded:
+      # until then every natural-language command would fail with a 503.
+      ollama:
+        condition: service_healthy
+
+  # The local model behind the natural-language commands (R.F.21). The first start
+  # downloads the model (about 1.9 GB) into the ollama volume; later starts reuse it.
+  # A download cut short by stopping the stack resumes at the next start.
+  ollama:
+    image: ollama/ollama:0.40.16
+    # On the CPU here, so that it starts on any machine: next to Gazebo, a plan takes
+    # about a minute. docker-compose.nvidia.yml moves it to an NVIDIA GPU (a few seconds).
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      # This machine only: for tests/test_command_live.py, run outside Docker.
+      - "127.0.0.1:11434:11434"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        ollama serve &
+        until ollama list > /dev/null 2>&1; do sleep 1; done;
+        ollama pull ${OLLAMA_MODEL:-qwen2.5:3b} && wait
+    # Healthy once the model is fully downloaded. The long start period leaves room for
+    # a slow connection; checks failing during it do not count against the retries.
+    healthcheck:
+      test: ["CMD", "ollama", "show", "${OLLAMA_MODEL:-qwen2.5:3b}"]
+      start_period: 1h
+      start_interval: 5s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  ollama:

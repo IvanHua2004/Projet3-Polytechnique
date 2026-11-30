@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, catchError, map, of } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import {
@@ -8,8 +8,10 @@ import {
   GEOFENCE_SIZE_TOLERANCE_M,
   GEOFENCE_WAYPOINT_MARGIN_M,
 } from '@app/constants/const/geofence.const';
+import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { Geofence, GeofenceResult } from '@app/constants/interfaces/geofence.interface';
 import { Waypoint } from '@app/constants/interfaces/trajectory.interface';
+import { RobotDataService } from '@app/services/robot-data.service';
 import { isInsideZone, zoneFromCorners, zoneSize } from '@app/utils/map-geometry';
 import { frenchDecimal } from '@app/utils/decimal';
 import { environment } from '@environments/environment';
@@ -26,6 +28,7 @@ export class GeofenceService {
   private readonly anchor = signal<Waypoint | null>(null);
   private readonly busy = signal(false);
   private readonly outcome = signal<GeofenceResult | null>(null);
+  private readonly robots = inject(RobotDataService).all;
 
   readonly current = this.zone.asReadonly();
   readonly drawing = this.isDrawing.asReadonly();
@@ -33,6 +36,10 @@ export class GeofenceService {
   readonly dragging = computed(() => this.anchor() !== null);
   readonly sending = this.busy.asReadonly();
   readonly lastResult = this.outcome.asReadonly();
+
+  readonly suspended = computed(() =>
+    this.robots().some((robot) => robot.status === RobotStatus.Returning),
+  );
 
   readonly draftSize = computed(() => {
     const draft = this.draftZone();
@@ -55,8 +62,20 @@ export class GeofenceService {
 
   readonly canApply = computed(
     () =>
-      this.draftZone() !== null && this.draftProblem() === null && !this.busy() && !this.dragging(),
+      this.draftZone() !== null &&
+      this.draftProblem() === null &&
+      !this.busy() &&
+      !this.dragging() &&
+      !this.suspended(),
   );
+
+  constructor() {
+    effect(() => {
+      if (this.suspended()) {
+        untracked(() => this.setDrawing(false));
+      }
+    });
+  }
 
   set(zone: Geofence | null): void {
     this.zone.set(zone);

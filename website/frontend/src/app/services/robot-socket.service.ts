@@ -8,6 +8,8 @@ import { RobotPosition } from '@app/constants/interfaces/robot-position.interfac
 import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
+import { CommandProgress } from '@app/constants/interfaces/command.interface';
+import { CommandService } from '@app/services/command.service';
 import { GeofenceUpdate } from '@app/constants/interfaces/geofence.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
 import { TrajectoryUpdate } from '@app/constants/interfaces/trajectory.interface';
@@ -30,6 +32,7 @@ export class RobotSocketService {
   private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly safetyAlerts = inject(SafetyAlertService);
+  private readonly commandData = inject(CommandService);
   private readonly geofence = inject(GeofenceService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
@@ -63,6 +66,7 @@ export class RobotSocketService {
       this.trajectoryData.update(trajectory),
     );
     this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
+    this.socket.on(SocketEvent.CommandProgress, (progress: CommandProgress) => this.commandData.update(progress));
     this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) => this.geofence.set(update.zone));
     this.socket.on(SocketEvent.SemanticObjectsUpdate, (objects: SemanticObject[]) =>
       this.semanticObjectData.set(objects ?? []),

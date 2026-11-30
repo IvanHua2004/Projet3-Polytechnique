@@ -59,6 +59,8 @@ void StateManager::start_trajectory(
   trajectory_ = waypoints;
   trajectory_index_ = 0;
   trajectory_abort_count_ = 0;
+  trajectory_step_progress_ = Progress{};
+  trajectory_rejections_ = 0;
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ =
     entering_geofence_ ? "Entrée dans la zone de sécurité" : "En route vers le point 1";
@@ -73,8 +75,16 @@ void StateManager::send_trajectory_goal()
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
   goal.pose.header.frame_id = MAP_FRAME;
-  goal.pose.pose.position = trajectory_.at(trajectory_index_);
-  goal.pose.pose.position.z = 0.0;
+  const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
+  const go2_nav::ZonePoint step = nav_step({waypoint.x, waypoint.y});
+  trajectory_step_ = step.x != waypoint.x || step.y != waypoint.y;
+  if (trajectory_step_) {
+    RCLCPP_INFO(
+      get_logger(), "Waypoint %zu is off this robot's map: walking to (%.2f, %.2f) first",
+      trajectory_index_ + 1, step.x, step.y);
+  }
+  goal.pose.pose.position.x = step.x;
+  goal.pose.pose.position.y = step.y;
   goal.pose.pose.orientation.w = 1.0;
 
   const auto sequence = ++trajectory_goal_sequence_;
@@ -88,11 +98,18 @@ void StateManager::send_trajectory_goal()
         return;
       }
       if (!goal_handle) {
+        // Nav2 takes goals only once active, a few seconds after its action server is up; a
+        // zone the backend sends a robot coming online is walked into then. Tried again.
+        if (entering_geofence_ && ++trajectory_rejections_ <= timing::ENTRY_REJECTION_LIMIT) {
+          resend_trajectory_goal_after(timing::ENTRY_REJECTION_RETRY_DELAY);
+          return;
+        }
         end_trajectory(
           TrajectoryStatus::BLOCKED,
           "Nav2 a refusé le point " + std::to_string(trajectory_index_ + 1));
         return;
       }
+      trajectory_rejections_ = 0;
       trajectory_goal_handle_ = goal_handle;
     };
   options.result_callback =
@@ -113,7 +130,9 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   }
   const bool retry =
     code == rclcpp_action::ResultCode::ABORTED && trajectory_abort_count_ < trajectory_abort_limit_;
-  if (code == rclcpp_action::ResultCode::SUCCEEDED) {
+  if (code == rclcpp_action::ResultCode::SUCCEEDED && trajectory_step_) {
+    step_trajectory();
+  } else if (code == rclcpp_action::ResultCode::SUCCEEDED) {
     advance_trajectory();
   } else if (retry) {
     ++trajectory_abort_count_;
@@ -133,10 +152,51 @@ void StateManager::trajectory_result(rclcpp_action::ResultCode code)
   }
 }
 
+void StateManager::step_trajectory()
+{
+  // At the edge of its map: aim again once SLAM has drawn what it now sees. A waypoint just past
+  // that edge may never get onto the map: near enough, it is reached.
+  const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
+  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  const double distance = position ?
+    std::hypot(position->x - waypoint.x, position->y - waypoint.y) :
+    std::numeric_limits<double>::infinity();
+  if (distance <= go2_nav::MAP_EDGE_MARGIN) {
+    advance_trajectory();
+    return;
+  }
+  // Steps get nav_abort_limit tries, not trajectory_abort_limit: an edge reached is no failure,
+  // only one that brings it no closer, and a slowly mapped tunnel needs a few of those.
+  if (!trajectory_step_progress_.record(distance) &&
+    ++trajectory_step_progress_.misses > abort_limit_)
+  {
+    end_trajectory(
+      TrajectoryStatus::BLOCKED,
+      entering_geofence_ ? "La zone de sécurité est inaccessible" :
+      "Le point " + std::to_string(trajectory_index_ + 1) + " est inaccessible");
+    return;
+  }
+  resend_trajectory_goal_after(timing::RTH_ABORT_RETRY_DELAY);
+}
+
+void StateManager::resend_trajectory_goal_after(std::chrono::milliseconds delay)
+{
+  // Only if the trajectory is still the one this goal belongs to.
+  const uint64_t sequence = trajectory_goal_sequence_;
+  trajectory_step_timer_ = create_wall_timer(
+    delay, [this, sequence]() {
+      trajectory_step_timer_->cancel();
+      if (sequence == trajectory_goal_sequence_ && state_ == RobotState::NAVIGATING) {
+        send_trajectory_goal();
+      }
+    });
+}
+
 void StateManager::advance_trajectory()
 {
   ++trajectory_index_;
   trajectory_abort_count_ = 0;
+  trajectory_step_progress_ = Progress{};
   if (trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = trajectory_.size() - 1;
     end_trajectory(

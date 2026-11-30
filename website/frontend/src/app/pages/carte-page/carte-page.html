@@ -38,6 +38,8 @@
             class="tool-btn"
             [class.active]="drawingZone()"
             [attr.aria-pressed]="drawingZone()"
+            [disabled]="zoneSuspended()"
+            [attr.title]="zoneSuspended() ? 'Indisponible pendant le retour à la base' : null"
             (click)="toggleZone()"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -52,10 +54,16 @@
           <p class="map-hint">Glissez l'obstacle sur la carte, ou cliquez là où le poser.</p>
         } @else if (planning()) {
           <p class="map-hint">
-            Choisissez un robot, puis cliquez sur la carte pour placer ses points.
+            @if (mode() === trajectoryMode.Destination) {
+              Choisissez un robot, cliquez sur sa destination, puis sur la trajectoire à suivre.
+            } @else {
+              Choisissez un robot, puis cliquez sur la carte pour placer ses points.
+            }
           </p>
         } @else if (drawingZone()) {
           <p class="map-hint">Glissez sur la carte d'un coin à l'autre de la zone de sécurité.</p>
+        } @else if (zoneSuspended()) {
+          <p class="map-hint">Zone de sécurité indisponible pendant le retour à la base.</p>
         }
 
         @if (map(); as map) {
@@ -140,6 +148,7 @@
               @for (path of activePaths(); track path.id) {
                 <polyline
                   class="path-line"
+                  [class.route]="path.toDestination"
                   [class.blocked]="path.blocked"
                   [attr.points]="path.line"
                 />
@@ -154,7 +163,55 @@
                   [attr.points]="draft.line"
                 />
               }
+              @for (path of candidatePaths(); track path.id) {
+                <polyline
+                  [class]="'path-line candidate candidate-' + path.number"
+                  [class.chosen]="path.chosen"
+                  [class.dimmed]="path.dimmed"
+                  [attr.points]="path.line"
+                />
+                <polyline
+                  class="candidate-hit"
+                  [attr.points]="path.line"
+                  (click)="choosePath(path.id, $event)"
+                />
+              }
             </svg>
+
+            @for (path of activePaths(); track path.id) {
+              @if (path.destination; as point) {
+                <span
+                  class="destination-marker route"
+                  [class.blocked]="path.blocked"
+                  [style.left.%]="point.left"
+                  [style.top.%]="point.top"
+                  [title]="path.id + ' : destination'"
+                ></span>
+              }
+            }
+            @if (destinationMarker(); as point) {
+              <span
+                class="destination-marker"
+                [style.left.%]="point.left"
+                [style.top.%]="point.top"
+                title="Destination"
+              ></span>
+            }
+            @for (path of candidatePaths(); track path.id) {
+              <button
+                type="button"
+                [class]="'candidate-label candidate-' + path.number"
+                [class.chosen]="path.chosen"
+                [class.dimmed]="path.dimmed"
+                [style.left.%]="path.label.left"
+                [style.top.%]="path.label.top"
+                [attr.aria-pressed]="path.chosen"
+                [attr.aria-label]="'Choisir la trajectoire ' + path.number"
+                (click)="choosePath(path.id, $event)"
+              >
+                {{ path.number }}
+              </button>
+            }
 
             @for (path of activePaths(); track path.id) {
               @for (point of path.points; track $index) {
@@ -217,7 +274,6 @@
                 <span>{{ entry[1] }}</span>
               </div>
             }
-        
           </div>
         </section>
         <section class="legend-section" aria-label="Carte">
@@ -237,7 +293,11 @@
             </div>
             <div class="legend-item">
               <span class="legend-swatch path"></span>
-              <span>Trajectoire</span>
+              <span>Trajectoire par points de passage</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-swatch path-route"></span>
+              <span>Trajectoire par destination</span>
             </div>
             <div class="legend-item">
               <span class="legend-swatch path-blocked"></span>
@@ -255,7 +315,6 @@
               <span class="legend-swatch grid"></span>
               <span>Case de {{ gridSpacingM }} m</span>
             </div>
-        
           </div>
         </section>
         <section class="legend-section" aria-label="Carte sémantique">

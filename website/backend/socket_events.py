@@ -9,8 +9,7 @@ from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.socket_event import SocketEvent
-from constants.trajectory import TrajectoryStatus
-from extensions import alert_logger, geofence, mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, socketio, robot_client
 from robot_client import RobotUnavailable
 
 from map_image import map_update
@@ -20,22 +19,8 @@ logger = logging.getLogger(__name__)
 latest_map = None
 
 
-def _clear_geofence_for_returning_robot(robot_id: str) -> None:
-    """Clear the active fleet safety zone when a robot transitions to RETURNING."""
-    with geofence.lock:
-        if geofence.zone is None:
-            return
-        geofence.store(None)
-        emit_geofence_update()
-        for other_id in robot_client.robot_ids:
-            if other_id != robot_id:
-                resend_geofence(other_id)
-
-
 def emit_state_update(robot_id: str, state: RobotState) -> None:
     logger.debug("State update from %s: %s", robot_id, state)
-    if state == RobotState.RETURNING:
-        _clear_geofence_for_returning_robot(robot_id)
     reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
     details = {"reason": reason} if reason else {}
     if reason:
@@ -61,6 +46,7 @@ def emit_safety_alert(robot_id, cause, distance, position=None):
 
 def emit_map_update(grid):
     global latest_map
+    path_planner.update_map(grid)
     latest_map = map_update(grid)
     mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
@@ -124,8 +110,6 @@ def emit_semantic_objects_update(objects):
 
 
 def emit_trajectory_update(trajectory):
-    if trajectory["status"] == TrajectoryStatus.BLOCKED and mission_logger.log_blocked_trajectory(trajectory["id"]):
-        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 

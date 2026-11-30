@@ -439,15 +439,36 @@ shared `map` frame. It also:
   of its remaining waypoints outside;
 - sends a robot that is IDLE and not wholly inside the zone to its nearest
   point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entrée
-  dans la zone de sécurité". It does so once per new zone: a robot stopped by the
+  dans la zone de sécurité". Two robots walking in get points at least 1.2 m
+  apart (`go2_nav::shared_entry_point`): each works the sharing out alike, from
+  the robots' positions in TF, in the order of their names, which a reading a
+  moment late cannot swap; a robot already inside is kept clear of, and one
+  whose pose is over 5 s old is taken as gone. Positions change as robots
+  walk, and a robot that set off earlier aimed from where it stood then, so
+  each walking robot works its point out again every tick and walks to the new
+  one once it has moved over 0.5 m: robots setting off 20 s apart once aimed
+  0.2 m apart before that. It does so once per new zone: a robot stopped by the
   operator on the way stays where it is, and a mission started outside the
   zone leaves the way in to the explorer. The same zone sent again (the backend
   does so to a robot back online) changes nothing, and a low battery does not
   turn the walk in into a return home.
 
-A return home goes to the base when the robot's body fits there inside the
-zone, and otherwise to the zone's point nearest the base, 0.7 m inside: it
-never leaves the zone. A new zone during the return aims it again.
+A return home overrides the zone: the robot drops it and goes straight to its
+base, and while `RETURNING` it refuses a new zone but takes its removal. The
+backend removes the zone for the whole fleet on a return to base.
+
+Nav2 plans on the robot's own SLAM map, while the dashboard and the explorer
+show the merged one. A zone or a waypoint that only the other robot has
+mapped is off that map, and Nav2 fails such a goal at once ("outside
+bounds"). The state manager and the explorer then send the robot first to the
+free cell of its own map nearest the goal, at least `robot_radius` plus
+0.15 m (0.5 m) from any wall (`go2_nav::step_on_own_map`, in
+`go2_nav/robot_frames.hpp` with the other helpers both share), and aim again
+once it is reached and SLAM has drawn
+what the robot now sees. A step that gets the robot closer is no failure. In
+the state manager, `nav_abort_limit` steps in a row that do not get it 1 m
+closer block the trajectory; in the explorer,
+10 entry goals in a row that do not get it 0.5 m closer fail the exploration.
 
 `go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
 the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
@@ -471,9 +492,9 @@ zone that leaves the current goal outside cancels it, without banning it or
 counting it as a failure. With no frontier left inside the zone, the
 exploration ends as it does on a fully explored map.
 
-0.7 m is `go2_nav::GEOFENCE_ENTRY_DEPTH`: the robot radius (0.35), plus the
-0.25 m short of its goal at which Nav2 may stop, plus 0.1 m, so that the robot
-ends inside whole. A side of 1.4 m or less leaves no such point, which is why
+0.7 m is `go2_nav::entry_depth(robot_radius)`: the robot radius (0.35), plus
+`ENTRY_DEPTH_PAST_RADIUS`, the 0.25 m short of its goal at which Nav2 may
+stop plus 0.1 m, so that the robot ends inside whole. A side of 1.4 m or less leaves no such point, which is why
 the dashboard asks for 1.5 m.
 
 On the physical robot the zone must also lie within the lab's delimited floor
