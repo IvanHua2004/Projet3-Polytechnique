@@ -20,30 +20,9 @@ import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
 import { MissionHistoryPage } from './mission-history-page';
+import { MAP, MISSIONS } from './mission-history-page.fixture';
 
 const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
-const MISSIONS = [
-  {
-    id: 2,
-    startedAt: '2026-10-30T18:02:11+00:00',
-    kind: MissionKind.Exploration,
-    eventCount: 2,
-    distance: 19.85,
-    duration: 125,
-    robots: ['go2_1', 'go2_2'],
-    status: MissionStatus.Finished,
-  },
-  {
-    id: 1,
-    startedAt: '2026-10-29T09:00:00+00:00',
-    kind: MissionKind.Exploration,
-    eventCount: 1,
-    distance: null,
-    duration: null,
-    robots: ['go2_1'],
-    status: MissionStatus.Interrupted,
-  },
-];
 const DEFAULT_LIMIT = '10';
 
 // How the log shows a robot state: its dashboard label, in capitals.
@@ -60,13 +39,6 @@ const EVENT_AT = '2026-10-30T18:02:15+00:00';
 const FIRST_ROBOT = 'go2_1';
 const SECOND_ROBOT = 'go2_2';
 const DISTANCES = { [FIRST_ROBOT]: 12.35, [SECOND_ROBOT]: 7.5 };
-const MAP = {
-  image: 'data:image/png;base64,iVBORw0KGgo=',
-  width: 2,
-  height: 1,
-  resolution: 0.05,
-  origin: { x: -6.1, y: -5.1 },
-};
 
 // The real header fetches the robots and opens the live socket: neither is this page's to test.
 @Component({ selector: 'app-dashboard-header', template: '' })
@@ -149,9 +121,12 @@ describe('MissionHistoryPage', () => {
     events: object[],
     map: object | null = null,
     distances: Record<string, number> = {},
+    semanticObjects: object[] = [],
   ): Promise<void> {
     const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === id)[0];
-    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots, status });
+    http
+      .expectOne(`${MISSIONS_URL}/${id}/logs`)
+      .flush({ id, startedAt, events, distances, duration, robots, status, semanticObjects });
     flushMap(id, map);
     await fixture.whenStable();
   }
@@ -425,6 +400,29 @@ describe('MissionHistoryPage', () => {
 
     expect(page().querySelector('.mission-map-image')).toBeNull();
     expect(text('.mission-map .message')).toBe('Aucune carte enregistrée pour cette mission.');
+  });
+
+  it('should list the objects of interest found during an opened mission', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [], null, {}, [
+      { id: 'go2_1:hazard:1', category: 'hazard', x: 1.25, y: -2, confidence: 0.9, detectedBy: 'go2_1' },
+    ]);
+
+    expect(page().querySelectorAll('.semantic-list li').length).toBe(1);
+    expect(text('.semantic-name')).toBe('Extincteur');
+    expect(text('.semantic-robots')).toBe('go2_1');
+  });
+
+  it('should say so when a mission found no object of interest', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('.semantic-list')).toBeNull();
+    expect(page().textContent).toContain("Aucun objet d'intérêt enregistré pour cette mission.");
   });
 
   it('should say so when the map of a mission cannot be fetched, and still show its events', async () => {

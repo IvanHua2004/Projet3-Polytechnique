@@ -42,6 +42,10 @@ struct Request
   double lead{0.0};
   double offset{0.0};
   bool force{false};
+  // A model to place instead of a shape, and how far it reaches from its
+  // origin (model_reach), which the caller looks up.
+  std::string model;
+  double model_reach{0.0};
 };
 
 struct Placement
@@ -49,6 +53,8 @@ struct Placement
   std::optional<Shape> shape;
   double height{0.0};
   avoidance::Color color{avoidance::DEFAULT_COLOR};
+  // Empty for a box or a cylinder.
+  std::string model;
   std::string reason;
 };
 

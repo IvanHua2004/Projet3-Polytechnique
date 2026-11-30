@@ -8,6 +8,7 @@ from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.slope import Slope
 from constants.socket_event import SocketEvent
 from constants.trajectory import TrajectoryStatus
 from extensions import (
@@ -72,9 +73,12 @@ def send_current_state():
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
     emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+    emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, robot_client.semantic_objects())
     for trajectory in robot_client.trajectories():
         emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
     emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+    for robot_id, slope in robot_client.slopes().items():
+        emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
 def emit_geofence_update():
@@ -114,6 +118,11 @@ def emit_obstacles_update():
     socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
 
 
+def emit_semantic_objects_update(objects):
+    mission_logger.update_semantic_objects(objects)
+    socketio.emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, objects)
+
+
 def emit_trajectory_update(trajectory):
     if (trajectory["status"] == TrajectoryStatus.BLOCKED and trajectory["patrol"]
             and mission_logger.log_blocked_patrol(trajectory["id"])):
@@ -138,6 +147,11 @@ def emit_patrol_snapshot(robot_id, message):
     else:
         logger.warning("Snapshot from %s at checkpoint %s without a picture", robot_id, snapshot["checkpoint"] + 1)
     socketio.emit(SocketEvent.PATROL_SNAPSHOT, snapshot_view(mission_id, snapshot))
+
+
+def emit_slope_update(robot_id: str, slope: Slope) -> None:
+    logger.info("Slope of %s: %s", robot_id, slope)
+    socketio.emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
 def emit_battery_update(robot_id, battery):

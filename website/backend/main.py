@@ -24,6 +24,8 @@ from socket_events import (  # noqa: E402
     emit_map_update,
     emit_patrol_snapshot,
     emit_safety_alert,
+    emit_slope_update,
+    emit_semantic_objects_update,
     emit_trajectory_update,
     resend_geofence,
     watch_for_offline_robots,
@@ -43,7 +45,9 @@ if __name__ == "__main__":
     robot_client.connect(on_state=on_state, on_map=emit_map_update, on_battery=emit_battery_update,
                          on_telemetry=mission_logger.track, on_trajectory=emit_trajectory_update,
                          on_alert=emit_safety_alert, on_snapshot=emit_patrol_snapshot,
-                         on_online=resend_geofence)
+                         on_online=resend_geofence,
+                         on_slope=emit_slope_update,
+                         on_semantic_objects=emit_semantic_objects_update)
     socketio.start_background_task(watch_for_offline_robots)
     socketio.start_background_task(broadcast_robot_positions)
     logger.info("Starting backend on %s:%s", HOST, PORT)

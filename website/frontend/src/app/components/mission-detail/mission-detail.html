@@ -35,6 +35,24 @@
         </ul>
       }
 
+      <h2 class="panel-title">Objets d'intérêt</h2>
+      @if (semanticEntries().length > 0) {
+        <ul class="semantic-list">
+          @for (item of semanticEntries(); track item.object.id) {
+            <li>
+              <span class="semantic-badge" [style.background]="item.meta.color">{{ item.meta.badge }}</span>
+              <span class="semantic-name">{{ item.meta.label }}</span>
+              <span class="semantic-position">
+                {{ item.object.x | number: distanceFormat }}, {{ item.object.y | number: distanceFormat }} m
+              </span>
+              <span class="semantic-robots">{{ item.object.detectedBy }}</span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="message">Aucun objet d'intérêt enregistré pour cette mission.</p>
+      }
+
       <h2 class="panel-title">Journal des événements</h2>
       @if (entry.events.length > 0) {
         <div class="event-columns">

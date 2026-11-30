@@ -165,7 +165,7 @@ def generate_launch_description():
                              "/*/set_battery_threshold, /*/follow_trajectory, /*/set_geofence, "
                              "/*/start_patrol]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
-                               "/*/patrol_snapshot, /map]'",
+                               "/*/patrol_snapshot, /*/semantic_objects, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

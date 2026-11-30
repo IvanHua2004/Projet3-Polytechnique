@@ -25,6 +25,9 @@ def empty_mission_store(monkeypatch):
     monkeypatch.setattr(extensions.mission_logger, "_open_missions", {})
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.mission_logger, "_odometers", {})
+    monkeypatch.setattr(extensions.mission_logger, "_semantic_objects", [])
+    monkeypatch.setattr(extensions.robot_client, "_semantic_by_robot", {})
+    monkeypatch.setattr(extensions.robot_client, "_semantic_objects", [])
     monkeypatch.setattr(extensions.robot_client, "_mission_distances", {})
 
 

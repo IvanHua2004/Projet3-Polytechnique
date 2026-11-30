@@ -43,11 +43,13 @@ set(STATE_MANAGER_SOURCES
   src/fall.cpp
   src/geofence.cpp
   src/identify.cpp
+  src/imu.cpp
   src/mapping.cpp
   src/mission.cpp
   src/odometry.cpp
   src/patrol.cpp
   src/return_home.cpp
+  src/slope.cpp
   src/state_manager.cpp
   src/trajectory.cpp
 )
@@ -56,6 +58,7 @@ add_library(state_manager_math STATIC
   src/battery_model.cpp
   src/identify_gesture.cpp
   src/pose_math.cpp
+  src/slope_detector.cpp
 )
 set_target_properties(state_manager_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(state_manager_math PUBLIC include)
@@ -107,6 +110,7 @@ if(BUILD_TESTING)
     test/test_odometry.cpp
     test/test_patrol.cpp
     test/test_return_home.cpp
+    test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
     TIMEOUT 180
@@ -121,6 +125,7 @@ if(BUILD_TESTING)
     test/test_identify_gesture.cpp
     test/test_pose_math.cpp
     test/test_progress.cpp
+    test/test_slope_detector.cpp
   )
   target_link_libraries(test_state_manager_math state_manager_math)
 endif()

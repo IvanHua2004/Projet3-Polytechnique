@@ -20,6 +20,11 @@ public:
 
   bool spawn(const Shape & shape, double height, avoidance::Color color = avoidance::DEFAULT_COLOR);
 
+  // A model from Gazebo's resource path, origin on the floor at the shape's
+  // centre. Gazebo accepts any name and only logs a model it cannot find, so
+  // the caller checks the model exists first (model_reach).
+  bool spawn_model(const Shape & shape, const std::string & model);
+
   bool remove(const std::string & name);
 
   // Whether Gazebo answered the last request at all, refusing or not.

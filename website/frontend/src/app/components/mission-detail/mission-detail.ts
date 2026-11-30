@@ -11,6 +11,7 @@ import {
 import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { TRAJECTORY_BLOCKED_EVENT, TRAJECTORY_BLOCKED_LABEL } from '@app/constants/const/trajectory.const';
 import { ALERT_EVENT_PREFIX, SAFETY_CAUSE_LABEL, formatPosition } from '@app/constants/const/safety-alert.const';
+import { DEFAULT_SEMANTIC_META, SEMANTIC_CATEGORY_MAP } from '@app/constants/const/semantic.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
@@ -54,6 +55,13 @@ export class MissionDetail {
     const robots = [...new Set([...entry.robots, ...entry.events.map((event) => event.robot)])];
     return robots.map((robot) => ({ robot, events: entry.events.filter((event) => event.robot === robot) }));
   });
+
+  protected readonly semanticEntries = computed(() =>
+    (this.entry()?.semanticObjects ?? []).map((object) => ({
+      object,
+      meta: SEMANTIC_CATEGORY_MAP.get(object.category) ?? DEFAULT_SEMANTIC_META,
+    })),
+  );
 
   protected readonly savedMap = computed(() => {
     const map = this.map();

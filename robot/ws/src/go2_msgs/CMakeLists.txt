@@ -14,6 +14,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExplorationStatus.msg"
   "msg/TrajectoryStatus.msg"
   "msg/PatrolSnapshot.msg"
+  "msg/SemanticObject.msg"
+  "msg/SemanticObjectArray.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"

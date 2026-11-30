@@ -38,11 +38,13 @@ from constants.patrol import PATROL_CONFIG_PATH, SNAPSHOT_MIMETYPE
 from constants.robot_state import RobotState
 from constants.trajectory import TrajectoryMode
 from constants.obstacle import (
+    CYLINDER_SHAPE,
     DEFAULT_COLOR,
     DEFAULT_HEIGHT_M,
     DEFAULT_SHAPE,
     DEFAULT_SIZE_M,
     HEIGHT_RANGE_M,
+    MODEL_FOOTPRINTS_M,
     SHAPES,
     SIZE_RANGE_M,
 )
@@ -62,7 +64,7 @@ from path_planner import PlanningError, robot_obstacles
 from patrol_snapshots import snapshot_view
 from robot_client import RobotUnavailable, UnknownRobot
 from fleet import ask_robots, remove_geofence, results, return_home, share_geofence
-from socket_events import emit_missions_update, emit_obstacles_update
+from socket_events import emit_missions_update, emit_obstacles_update, emit_semantic_objects_update
 from schemas import (
     CommandPlanSchema,
     GeofenceSchema,
@@ -408,6 +410,8 @@ FIELD_NAMES = {"size": "la taille", "height": "la hauteur"}
 
 def _obstacle_from(body):
     """Return the requested obstacle and None, or None and why it is refused."""
+    if "model" in body:
+        return _model_from(body)
     shape = body.get("shape", DEFAULT_SHAPE)
     color = body.get("color", DEFAULT_COLOR)
     size = body.get("size", DEFAULT_SIZE_M)
@@ -425,6 +429,17 @@ def _obstacle_from(body):
         return None, "x et y doivent être des nombres"
     return {"shape": shape, "color": color, "size": float(size), "height": float(height),
             "x": float(x), "y": float(y)}, None
+
+
+def _model_from(body):
+    """A go2_sim_world model to place, kept clear as the disc it stands in."""
+    model, x, y = body.get("model"), body.get("x"), body.get("y")
+    if not isinstance(model, str) or model not in MODEL_FOOTPRINTS_M:
+        return None, f"le modèle doit être l'un de : {', '.join(MODEL_FOOTPRINTS_M)}"
+    if not _number(x) or not _number(y):
+        return None, "x et y doivent être des nombres"
+    return {"model": model, "shape": CYLINDER_SHAPE, "color": DEFAULT_COLOR,
+            "size": MODEL_FOOTPRINTS_M[model], "height": DEFAULT_HEIGHT_M, "x": float(x), "y": float(y)}, None
 
 
 # --- Patrol (R.F.29) ---
@@ -583,6 +598,8 @@ def _start_robots(robot_ids):
     logger.info("Mission start: %s", results)
     mission_id = None
     if status_code == OK_CODE:
+        robot_client.clear_semantic_objects()
+        emit_semantic_objects_update([])
         mission_id = mission_logger.start(
             [robot_id for robot_id, result in results.items() if result["accepted"]], requested_at)
         emit_missions_update()
@@ -650,3 +667,8 @@ def execute_command():
         return jsonify(status=MissionStatus.ERROR, message="Another plan is still running"), MISSION_REFUSED_CODE
     logger.info("Natural-language plan started: %s", [step["action"] for step in steps])
     return jsonify(status=CommandStatus.RUNNING, steps=len(steps)), ACCEPTED_CODE
+
+
+@api.route("/api/semantic-objects", methods=["GET"])
+def list_semantic_objects():
+    return jsonify(objects=robot_client.semantic_objects())

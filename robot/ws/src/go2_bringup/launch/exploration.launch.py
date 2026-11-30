@@ -286,9 +286,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "disable_camera",
             default_value="false",
-            description="Leave out the RGB camera to reduce Gazebo load. "
-                        "Exploration only uses the Velodyne, but a patrol "
-                        "photographs its checkpoints with it (R.F.29).",
+            description="Leave out the RGB camera, and with it the semantic map's "
+                        "detector, to lighten Gazebo. A patrol also photographs "
+                        "its checkpoints with it (R.F.29).",
         ),
         DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
@@ -331,7 +331,7 @@ def generate_launch_description():
                              "/*/set_battery_threshold, /*/follow_trajectory, /*/set_geofence, "
                              "/*/start_patrol]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
-                               "/*/patrol_snapshot, /map]'",
+                               "/*/patrol_snapshot, /*/semantic_objects, /map]'",
             "topics_pub_glob": "'[]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

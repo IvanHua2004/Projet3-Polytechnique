@@ -7,7 +7,9 @@ import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
+import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
+import { SlopeUpdate } from '@app/constants/interfaces/slope-update.interface';
 import { CommandProgress } from '@app/constants/interfaces/command.interface';
 import { CommandService } from '@app/services/command.service';
 import { GeofenceUpdate } from '@app/constants/interfaces/geofence.interface';
@@ -19,6 +21,7 @@ import { MissionHistoryService } from '@app/services/mission-history.service';
 import { ObstacleService } from '@app/services/obstacle.service';
 import { PatrolService } from '@app/services/patrol.service';
 import { RobotDataService } from '@app/services/robot-data.service';
+import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { SafetyAlertService } from '@app/services/safety-alert.service';
 import { environment } from '@environments/environment';
@@ -29,6 +32,7 @@ export class RobotSocketService {
   private readonly mapData = inject(MapDataService);
   private readonly obstacleData = inject(ObstacleService);
   private readonly missionHistory = inject(MissionHistoryService);
+  private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly safetyAlerts = inject(SafetyAlertService);
   private readonly patrolData = inject(PatrolService);
@@ -74,5 +78,11 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
     this.socket.on(SocketEvent.CommandProgress, (progress: CommandProgress) => this.commandData.update(progress));
     this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) => this.geofence.set(update.zone));
+    this.socket.on(SocketEvent.SlopeUpdate, (update: SlopeUpdate) =>
+      this.robotData.setSlope(update.id, update.slope),
+    );
+    this.socket.on(SocketEvent.SemanticObjectsUpdate, (objects: SemanticObject[]) =>
+      this.semanticObjectData.set(objects ?? []),
+    );
   }
 }

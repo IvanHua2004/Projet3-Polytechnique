@@ -2,6 +2,7 @@
 #include "go2_state_manager/state_manager.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -73,6 +74,13 @@ void StateManager::declare_parameters()
   patrol_dwell_ = std::max(
     MIN_PATROL_DWELL_SECONDS,
     declare_parameter<double>("patrol_dwell_seconds", defaults::PATROL_DWELL_SECONDS));
+  constexpr double radians_per_degree = M_PI / 180.0;
+  slope_detector_ = SlopeDetector({
+      declare_parameter<double>("slope_enter_deg", defaults::SLOPE_ENTER_DEG) * radians_per_degree,
+      declare_parameter<double>("slope_exit_deg", defaults::SLOPE_EXIT_DEG) * radians_per_degree,
+      declare_parameter<double>(
+        "slope_time_constant_seconds", defaults::SLOPE_TIME_CONSTANT_SECONDS),
+      declare_parameter<double>("slope_moving_speed", defaults::SLOPE_MOVING_SPEED)});
   // NOT_READY until this robot's Nav2 says it is active. Nav2 can abort its
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
@@ -115,6 +123,9 @@ void StateManager::create_interfaces()
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
   safety_alert_publisher_ =
     create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
+  cliff_stop_subscription_ = create_subscription<go2_msgs::msg::SafetyAlert>(
+    topics::CLIFF_STOP, QUEUE_DEPTH,
+    [this](const go2_msgs::msg::SafetyAlert & stop) {cliff_stop_callback(stop);});
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
     topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
@@ -311,6 +322,7 @@ void StateManager::publish_state(bool from_timer)
   message.mission_distance = static_cast<float>(mission_distance_);
   message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
   message.reason = state_ == RobotState::ERROR ? error_reason_ : "";
+  message.slope = static_cast<uint8_t>(slope_detector_.slope());
   publisher_->publish(message);
   if (from_timer) {
     publish_trajectory_status();
