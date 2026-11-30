@@ -76,6 +76,14 @@ describe('CommandService', () => {
     expect(navigate).toHaveBeenCalledWith(['/cartes']);
   });
 
+  it('should start folded and unfold or fold on each toggle', () => {
+    expect(service.expanded()).toBe(false);
+    service.toggleExpanded();
+    expect(service.expanded()).toBe(true);
+    service.toggleExpanded();
+    expect(service.expanded()).toBe(false);
+  });
+
   it('should ignore the progress of a plan it did not launch', () => {
     service.interpret('démarre');
     http.expectOne(INTERPRET_URL).flush(PLAN);
