@@ -9,9 +9,10 @@
       </span>
     }
     <div class="delete-tools">
-      @if (confirmingSelection()) {
+      @if (confirmingSelection() && selection().length > 0) {
         <span class="confirm-text">
-          Supprimer {{ selection().length }} mission{{ selection().length > 1 ? 's' : '' }} et leur journal ?
+          Supprimer {{ selection().length }} mission{{ selection().length > 1 ? 's' : '' }} et
+          {{ selection().length > 1 ? 'leurs journaux' : 'son journal' }} ?
         </span>
         <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
         <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
@@ -57,9 +58,10 @@
       <input
         type="checkbox"
         class="mission-select select-all"
-        aria-label="Sélectionner toutes les missions terminées"
+        aria-label="Sélectionner les missions terminées affichées"
         [checked]="allSelected()"
-        [disabled]="deletableIds().length === 0"
+        [indeterminate]="selection().length > 0 && !allSelected()"
+        [disabled]="deleting() || deletableIds().length === 0"
         (change)="toggleAll()"
       />
       <span class="head-sort-label">Trier par</span>
@@ -94,7 +96,7 @@
               class="mission-select"
               [attr.aria-label]="'Sélectionner la mission ' + mission.id"
               [checked]="isSelected(mission.id)"
-              [disabled]="isRunning(mission.status)"
+              [disabled]="deleting() || isRunning(mission.status)"
               [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
               (change)="toggleSelected(mission.id)"
             />

@@ -110,7 +110,10 @@ comma separated).
 
 When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
 `NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
-(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
+(`lifecycle_manager_navigation/is_active`). Its action server alone is not
+enough, as it is up a few seconds before Nav2 takes goals; only a Nav2 whose
+lifecycle manager has not come up within `nav2_service_grace` (60 s, a state
+manager parameter) is taken as ready from it. The dashboard shows it as
 "Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
 refuse it. A robot stuck there had its Nav2 abort its own bringup, which
 leaves the servers up but inactive: relaunch, as in

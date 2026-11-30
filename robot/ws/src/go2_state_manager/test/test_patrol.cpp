@@ -203,6 +203,49 @@ TEST_F(PatrolTest, UnreachableCheckpointIsSkipped)
   EXPECT_EQ(manager->trajectory_index_, 1u);
 }
 
+TEST_F(PatrolTest, AStepTowardACheckpointOffTheMapIsNotItsArrival)
+{
+  start_patrol_without_nav2(*manager);
+  manager->trajectory_step_ = true;
+
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+
+  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+  EXPECT_EQ(manager->trajectory_index_, 0u);
+  EXPECT_EQ(manager->dwell_timer_, nullptr);
+}
+
+TEST_F(PatrolTest, ACheckpointNoStepGetsCloserToIsSkipped)
+{
+  manager->abort_limit_ = 0;
+  start_patrol_without_nav2(*manager);
+  manager->trajectory_step_ = true;
+
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+
+  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_index_, 1u);
+}
+
+TEST_F(PatrolTest, ACheckpointJustPastTheMapsEdgeIsPhotographedBesideIt)
+{
+  geometry_msgs::msg::TransformStamped pose;
+  pose.header.frame_id = "map";
+  pose.header.stamp = manager->now();
+  pose.child_frame_id = manager->robot_frame_;
+  pose.transform.translation.x = 0.8;
+  pose.transform.rotation.w = 1.0;
+  manager->tf_buffer_->setTransform(pose, "test", false);
+  start_patrol_without_nav2(*manager);
+  manager->trajectory_step_ = true;
+
+  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+
+  EXPECT_NE(manager->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->trajectory_index_, 0u);
+}
+
 TEST_F(PatrolTest, PatrolIsBlockedWhenNoCheckpointCanBeReached)
 {
   manager->trajectory_abort_limit_ = 0;

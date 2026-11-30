@@ -1,0 +1,47 @@
+<section class="command-box" aria-label="Commande en langage naturel">
+  <form class="command-form" (submit)="send($event, instruction)">
+    <input
+      #instruction
+      class="command-input"
+      type="text"
+      [maxLength]="maxLength"
+      placeholder="Ex. : explore la pièce avec le robot 1 pendant deux minutes puis ramène-le à la base"
+      aria-label="Instruction en français ou en anglais"
+    />
+    <button type="submit" class="command-btn" [disabled]="sending()">
+      {{ sending() ? 'Analyse…' : 'Envoyer' }}
+    </button>
+  </form>
+
+  @if (error(); as message) {
+    <p class="command-error" role="alert">{{ message }}</p>
+  }
+
+  @if (plan(); as current) {
+    <div class="command-plan" role="status">
+      <p class="command-summary">{{ current.summary }}</p>
+      @if (current.understood) {
+        <ol class="command-steps">
+          @for (step of current.steps; track $index) {
+            <li>
+              {{ describe(step) }}
+              @if (statuses()[$index]; as stepStatus) {
+                <span class="step-status" [attr.data-status]="stepStatus">{{ stepStatusLabel[stepStatus] }}</span>
+              }
+            </li>
+          }
+        </ol>
+      }
+      <div class="command-actions">
+        @if (status(); as planStatus) {
+          <span class="plan-status">{{ planStatusLabel[planStatus] }}</span>
+        } @else if (current.understood) {
+          <button type="button" class="command-btn" [disabled]="sending()" (click)="confirm()">Confirmer</button>
+        }
+        <button type="button" class="command-btn secondary" (click)="dismiss()">
+          {{ status() === null ? 'Annuler' : 'Fermer' }}
+        </button>
+      </div>
+    </div>
+  }
+</section>

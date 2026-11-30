@@ -20,9 +20,10 @@ export class MapDataService {
     });
   }
 
-  // Until the map is decoded nothing is refused here, since the backend checks again before a patrol (R.F.29).
-  isExplored(point: Waypoint): boolean {
+  // whenUndecoded is the answer until the map is decoded. Manual waypoints are refused until then;
+  // checkpoints are not, since the backend checks them again before a patrol (R.F.29).
+  isExplored(point: Waypoint, whenUndecoded = false): boolean {
     const cells = this.explored();
-    return cells === null || isExplored(cells, point);
+    return cells === null ? whenUndecoded : isExplored(cells, point);
   }
 }

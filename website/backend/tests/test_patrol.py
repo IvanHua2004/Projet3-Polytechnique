@@ -275,6 +275,34 @@ def test_a_blocked_patrol_fails(client, patrol):
     assert TRAJECTORY_BLOCKED_EVENT in [event["event"] for event in mission["events"]]
 
 
+def test_a_blocked_manual_trajectory_does_not_fail_the_last_patrol(client, patrol):
+    emit_state_update("go2_1", RobotState.IDLE)
+    emit_state_update("go2_2", RobotState.IDLE)
+
+    emit_trajectory_update({"id": "go2_1", "status": TrajectoryStatus.BLOCKED, "waypointIndex": 0,
+                            "waypointCount": 2, "waypoints": [], "message": "", "patrol": False, "lap": 0})
+
+    assert client.get("/api/missions/1/logs").get_json()["status"] == MissionRecordStatus.FINISHED
+
+
+def test_a_patrol_is_refused_while_a_mission_runs(client, accepting_robots):
+    extensions.mission_logger.start(["go2_1"])
+
+    response = client.post("/api/patrol/start", json={"robots": CHECKPOINTS})
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert accepting_robots == []
+
+
+def test_a_patrolling_robot_is_stopped_with_the_mission():
+    robots = RobotClient("localhost", 9090, ["go2_1"])
+
+    trajectory = robots.record_trajectory("go2_1", {"status": 1, "patrol": True, "lap": 1})
+
+    assert trajectory["patrol"] is True
+    assert robots.is_following_trajectory("go2_1") is False
+
+
 # --- Snapshots ---
 
 

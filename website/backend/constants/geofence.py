@@ -12,3 +12,5 @@ SIZE_TOLERANCE_M = 1e-6
 # A robot that just started may refuse a zone until it is ready.
 RESEND_ATTEMPTS = 10
 RESEND_PERIOD_SEC = 3.0
+
+GEOFENCE_LOCKED_MESSAGE = "La zone de sécurité est indisponible pendant le retour à la base"

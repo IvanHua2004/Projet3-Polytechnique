@@ -29,6 +29,7 @@ from constants.trajectory import (
     FOLLOW_TRAJECTORY_TYPE,
     TRAJECTORY_STATUS_NAMES,
     TRAJECTORY_STATUS_TYPE,
+    TrajectoryMode,
     TrajectoryStatus,
 )
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
@@ -70,6 +71,7 @@ class _RobotInterface(NamedTuple):
     stop: roslibpy.Service
     identify: roslibpy.Service
     return_home: roslibpy.Service
+    set_battery_threshold: roslibpy.Service
     follow_trajectory: roslibpy.Service
     start_patrol: roslibpy.Service
     set_geofence: roslibpy.Service
@@ -96,6 +98,7 @@ class RobotClient:
         self._mission_distances = {}
         self._last_emitted_battery = {}
         self._trajectories = {}
+        self._trajectory_modes = {}
         self._status_lock = threading.Lock()
         self._map_topic = roslibpy.Topic(self._ros, MAP_TOPIC, MAP_MESSAGE_TYPE,
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
@@ -114,6 +117,11 @@ class RobotClient:
         with self._status_lock:
             return [{"id": robot_id, **position} for robot_id, position in self._positions.items()]
 
+    def position(self, robot_id: str) -> dict | None:
+        self._robot(robot_id)
+        with self._status_lock:
+            return self._positions.get(robot_id)
+
     def mission_distance(self, robot_id):
         with self._status_lock:
             return self._mission_distances.get(robot_id)
@@ -121,6 +129,12 @@ class RobotClient:
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
                     if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def is_following_trajectory(self, robot_id: str) -> bool:
+        """Whether the robot follows a manual trajectory: a patrol is a mission, stopped like one."""
+        with self._status_lock:
+            trajectory = self._trajectories.get(robot_id, {})
+            return trajectory.get("status") == TrajectoryStatus.RUNNING and not trajectory["patrol"]
 
     def record_trajectory(self, robot_id, message):
         """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
@@ -135,6 +149,9 @@ class RobotClient:
             "lap": message.get("lap", 0),
         }
         with self._status_lock:
+            # The mode kept is the last manual trajectory's, not a patrol's.
+            trajectory["mode"] = (TrajectoryMode.WAYPOINTS if trajectory["patrol"] else
+                                  self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS))
             if self._trajectories.get(robot_id) == trajectory:
                 return None
             self._trajectories[robot_id] = trajectory
@@ -276,11 +293,31 @@ class RobotClient:
         return self._call(self._robot(robot_id).return_home, {"robot_id": robot_id},
                           SERVICE_TIMEOUT_SEC)
 
-    def follow_trajectory(self, robot_id, waypoints):
-        return self._call(self._robot(robot_id).follow_trajectory,
-                          {"robot_id": robot_id,
-                           "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
-                          SERVICE_TIMEOUT_SEC)
+    def set_battery_threshold(self, robot_id, threshold):
+        return self._call(
+            self._robot(robot_id).set_battery_threshold,
+            {"robot_id": robot_id, "threshold": float(threshold)},
+            SERVICE_TIMEOUT_SEC,
+        )
+
+    def follow_trajectory(self, robot_id: str, waypoints: list[dict],
+                          mode: TrajectoryMode = TrajectoryMode.WAYPOINTS) -> tuple[bool, str]:
+        robot = self._robot(robot_id)
+        with self._status_lock:
+            previous = self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS)
+            self._trajectory_modes[robot_id] = mode
+        accepted, message = False, ""
+        try:
+            accepted, message = self._call(
+                robot.follow_trajectory,
+                {"robot_id": robot_id,
+                 "waypoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in waypoints]},
+                SERVICE_TIMEOUT_SEC)
+            return accepted, message
+        finally:
+            if not accepted:
+                with self._status_lock:
+                    self._trajectory_modes[robot_id] = previous
 
     def start_patrol(self, robot_id, checkpoints):
         return self._call(self._robot(robot_id).start_patrol,
@@ -330,6 +367,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/identify", "go2_msgs/srv/SelfIdentify"),
             return_home=roslibpy.Service(
                 self._ros, f"/{robot_id}/return_home", "go2_msgs/srv/ReturnHome"),
+            set_battery_threshold=roslibpy.Service(
+                self._ros, f"/{robot_id}/set_battery_threshold", "go2_msgs/srv/SetBatteryThreshold"),
             follow_trajectory=roslibpy.Service(
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
             set_geofence=roslibpy.Service(

@@ -58,7 +58,8 @@ ament_target_dependencies(state_manager_math geometry_msgs)
 
 add_library(state_manager_component SHARED ${STATE_MANAGER_SOURCES})
 target_include_directories(state_manager_component PUBLIC include)
-target_link_libraries(state_manager_component state_manager_math go2_nav::go2_nav_geofence)
+target_link_libraries(state_manager_component state_manager_math go2_nav::go2_nav_geofence
+  go2_nav::go2_nav_robot_frames)
 ament_target_dependencies(state_manager_component ${STATE_MANAGER_DEPENDENCIES})
 rclcpp_components_register_node(state_manager_component
   PLUGIN "go2_state_manager::StateManager"
@@ -88,7 +89,8 @@ if(BUILD_TESTING)
   add_library(state_manager_testable STATIC ${STATE_MANAGER_SOURCES})
   target_include_directories(state_manager_testable PUBLIC include)
   target_compile_definitions(state_manager_testable PUBLIC STATE_MANAGER_INTERNALS=public)
-  target_link_libraries(state_manager_testable state_manager_math go2_nav::go2_nav_geofence)
+  target_link_libraries(state_manager_testable state_manager_math go2_nav::go2_nav_geofence
+  go2_nav::go2_nav_robot_frames)
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
   ament_add_gtest(test_state_manager
@@ -110,6 +112,7 @@ if(BUILD_TESTING)
     test/test_battery_model.cpp
     test/test_identify_gesture.cpp
     test/test_pose_math.cpp
+    test/test_progress.cpp
   )
   target_link_libraries(test_state_manager_math state_manager_math)
 endif()

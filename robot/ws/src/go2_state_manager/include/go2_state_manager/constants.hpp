@@ -41,6 +41,8 @@ inline constexpr const char * GEOFENCE = "geofence";
 inline constexpr const char * PATROL_SNAPSHOT = "patrol_snapshot";
 // The mono camera, bridged from Gazebo by robot.launch.py.
 inline constexpr const char * CAMERA = "rgb_image";
+// This robot's own SLAM map, the only one its Nav2 plans on.
+inline constexpr const char * OWN_MAP = "map";
 }  // namespace topics
 
 namespace services
@@ -49,8 +51,10 @@ inline constexpr const char * START_MISSION = "mission_manager/start";
 inline constexpr const char * STOP_MISSION = "mission_manager/stop";
 inline constexpr const char * SELF_IDENTIFY = "mission_manager/self_identify";
 inline constexpr const char * RETURN_HOME = "mission_manager/return_home";
+inline constexpr const char * SET_BATTERY_THRESHOLD = "mission_manager/set_battery_threshold";
 inline constexpr const char * IDENTIFY = "identify";
 inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
+inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_threshold";
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * START_PATROL = "start_patrol";
@@ -87,6 +91,9 @@ inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr double PATROL_DWELL_SECONDS = 3.0;
 inline constexpr bool WAIT_FOR_NAV2 = false;
 inline constexpr double ROBOT_RADIUS = 0.35;
+// How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
+// alone makes the robot ready.
+inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
 }  // namespace defaults
 
 namespace timing
@@ -103,6 +110,9 @@ inline constexpr milliseconds RTH_RETRY_DELAY{500};
 // Resent at once after an abort, the goal was refused by the same planner
 // state and the robot went to ERROR within a second.
 inline constexpr seconds RTH_ABORT_RETRY_DELAY{3};
+// A walk into the zone Nav2 refuses (not active yet) is sent again this often, this many times.
+inline constexpr milliseconds ENTRY_REJECTION_RETRY_DELAY{1000};
+inline constexpr int ENTRY_REJECTION_LIMIT = 30;
 inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
@@ -112,13 +122,13 @@ inline constexpr int QUEUE_DEPTH = 10;
 inline constexpr double MIN_BATTERY_PERCENT = 0.0;
 inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
-// Progress beyond this since the last return-home abort means the robot is not stuck.
-inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
+// Closer than this to its goal (m) than at best, a robot that tries again is not stuck.
+inline constexpr double PROGRESS_DISTANCE = 1.0;
+// Moved this far (m), a robot's point of the way into the zone replaces the one it walks to.
+inline constexpr double ENTRY_REAIM_DISTANCE = 0.5;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
 inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
-// Between two robots' entry points, beyond their two bodies (m).
-inline constexpr double ENTRY_CLEARANCE_MARGIN = 0.5;
 // min_x, min_y, max_x, max_y
 inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 // R.F.29: the robot stands still at least this long at each checkpoint.

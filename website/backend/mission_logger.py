@@ -4,9 +4,11 @@ import math
 import threading
 import time
 from collections import deque
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from tinydb import TinyDB
+from tinydb.table import Document
 from tinydb.operations import add
 
 from constants.mission import (
@@ -45,8 +47,9 @@ def _append(field, value):
     return transform
 
 
-# Mission kinds whose robots walk through waypoints, and can find one blocked.
-_ROUTE_KINDS = (MissionKind.TRAJECTORY, MissionKind.PATROL)
+def _is_mission(document: dict) -> bool:
+    """Older databases also hold manual trajectories, which are no longer missions."""
+    return document.get("kind", MissionKind.EXPLORATION) in list(MissionKind)
 
 
 def _last_events(document):
@@ -70,15 +73,15 @@ class MissionLogger:
 
     def __init__(self, db_path=MISSION_DB_PATH):
         self._missions = TinyDB(db_path, create_dirs=True, indent=2).table(MISSIONS_TABLE)
-        # Several missions can run at once, such as manual trajectories sent to different robots.
+        # Several missions can run at once, such as explorations started on different robots.
         self._open_missions = {}
         # Robots report their first states just before their answer to the start: start() copies them from here.
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
         self._latest_map = None
         # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
         self._odometers = {}
-        # Each robot's latest trajectory mission: once deleted, no older one takes its place.
-        self._last_trajectory = {}
+        # Each robot's latest patrol: once deleted, no older one takes its place.
+        self._last_patrol = {}
         # TinyDB is not thread-safe.
         self._lock = threading.Lock()
 
@@ -97,8 +100,8 @@ class MissionLogger:
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
                 self._close(previous_id)
-            if kind == MissionKind.TRAJECTORY:
-                self._last_trajectory.update(dict.fromkeys(robot_ids, mission_id))
+            if kind == MissionKind.PATROL:
+                self._last_patrol.update(dict.fromkeys(robot_ids, mission_id))
             self._open_missions[mission_id] = {
                 "robots": set(robot_ids), "started": time.monotonic(), "distances": {}}
             for robot_id in robot_ids:
@@ -110,6 +113,11 @@ class MissionLogger:
                     if arrived_at >= since and entry["robot"] in robot_ids:
                         self._record(entry, distance)
             return mission_id
+
+    def running_robots(self):
+        """The robots still in a mission running, whatever its kind; empty when none is."""
+        with self._lock:
+            return set().union(*(mission["robots"] for mission in self._open_missions.values()))
 
     def log(self, robot_id, event, distance=None, **details):
         """Record an event and its details (a reason, a position); return whether it went into the mission running."""
@@ -188,13 +196,13 @@ class MissionLogger:
             closing["distances"] = mission["distances"]
         self._missions.update(closing, doc_ids=[mission_id])
 
-    def log_blocked_trajectory(self, robot_id):
+    def log_blocked_patrol(self, robot_id):
         with self._lock:
-            mission_id = self._mission_of(robot_id) or self._latest_trajectory(robot_id)
+            mission_id = self._mission_of(robot_id) or self._latest_patrol_of(robot_id)
             if mission_id is None:
                 return False
             document = self._missions.get(doc_id=mission_id)
-            if document.get("kind") not in _ROUTE_KINDS or any(
+            if document.get("kind") != MissionKind.PATROL or any(
                     event["event"] == TRAJECTORY_BLOCKED_EVENT and event["robot"] == robot_id
                     for event in document["events"]):
                 return False
@@ -202,13 +210,20 @@ class MissionLogger:
             self._missions.update(add("events", [entry]), doc_ids=[mission_id])
             return True
 
-    def _latest_trajectory(self, robot_id):
-        if robot_id in self._last_trajectory:
-            mission_id = self._last_trajectory[robot_id]
+    def _latest_patrol_of(self, robot_id):
+        if robot_id in self._last_patrol:
+            mission_id = self._last_patrol[robot_id]
             return mission_id if self._missions.contains(doc_id=mission_id) else None
         missions = [document.doc_id for document in self._missions.all()
-                    if document.get("kind") in _ROUTE_KINDS and robot_id in _robots(document)]
+                    if document.get("kind") == MissionKind.PATROL and robot_id in _robots(document)]
         return max(missions, default=None)
+
+    def _documents(self) -> list[Document]:
+        return [document for document in self._missions.all() if _is_mission(document)]
+
+    def _document(self, mission_id: int) -> Document | None:
+        document = self._missions.get(doc_id=mission_id)
+        return document if document is not None and _is_mission(document) else None
 
     def add_snapshot(self, robot_id, checkpoint, checkpoint_count, lap, position, has_image):
         """Record a photo a robot took at a checkpoint of the patrol it is in (R.F.29).
@@ -264,7 +279,7 @@ class MissionLogger:
     def missions(self, limit=None, sort=DEFAULT_MISSION_SORT, descending=True):
         """Return the missions sorted by one attribute, without their events. Missions without it come last."""
         with self._lock:
-            documents = self._missions.all()
+            documents = self._documents()
             statuses = {document.doc_id: self._status(document) for document in documents}
         key = _SORT_KEYS[sort]
         known = [document for document in documents if key(document) is not None]
@@ -284,17 +299,17 @@ class MissionLogger:
     def documents(self):
         """Return every mission as stored, oldest first, each with its id."""
         with self._lock:
-            documents = self._missions.all()
+            documents = self._documents()
         return [{"id": document.doc_id, **document} for document in sorted(documents, key=lambda d: d.doc_id)]
 
     def count(self):
         with self._lock:
-            return len(self._missions)
+            return len(self._documents())
 
     def mission(self, mission_id):
         """Return a mission with all its events, or None if there is no such mission."""
         with self._lock:
-            document = self._missions.get(doc_id=mission_id)
+            document = self._document(mission_id)
             status = None if document is None else self._status(document)
         if document is None:
             return None
@@ -308,18 +323,18 @@ class MissionLogger:
         with self._lock:
             if mission_id in self._open_missions:
                 return MissionDeletion.RUNNING
-            if not self._missions.contains(doc_id=mission_id):
+            if self._document(mission_id) is None:
                 return MissionDeletion.MISSING
             self._missions.remove(doc_ids=[mission_id])
             return MissionDeletion.DELETED
 
-    def delete_finished(self, mission_ids=None):
+    def delete_finished(self, mission_ids: Iterable[int] | None = None) -> int:
         """Delete every mission that is over, or those of mission_ids; return how many."""
         with self._lock:
             if mission_ids is None:
-                chosen = self._missions.all()
+                chosen = self._documents()
             else:
-                chosen = [self._missions.get(doc_id=mission_id) for mission_id in set(mission_ids)]
+                chosen = [self._document(mission_id) for mission_id in set(mission_ids)]
             over = [document.doc_id for document in chosen
                     if document is not None and document.doc_id not in self._open_missions]
             if over:
@@ -329,5 +344,5 @@ class MissionLogger:
     def mission_map(self, mission_id):
         """Return the map saved at the end of a mission, or None if there is no such mission or it has none."""
         with self._lock:
-            document = self._missions.get(doc_id=mission_id)
+            document = self._document(mission_id)
         return None if document is None else document.get("map")

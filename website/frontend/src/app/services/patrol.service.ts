@@ -93,7 +93,7 @@ export class PatrolService {
   // The positions, in its draft, of the robot's checkpoints no robot has mapped yet: Nav2 cannot plan to them.
   // Loaded ones can be there, and become valid as exploration reaches them.
   unexploredOf(robotId: string | null): number[] {
-    return this.draftOf(robotId).flatMap((point, index) => (this.mapData.isExplored(point) ? [] : [index]));
+    return this.draftOf(robotId).flatMap((point, index) => (this.mapData.isExplored(point, true) ? [] : [index]));
   }
 
   setPlanning(planning: boolean): void {
@@ -111,7 +111,7 @@ export class PatrolService {
     if (robotId === null || this.draftOf(robotId).length >= MAX_CHECKPOINTS) {
       return;
     }
-    if (!this.mapData.isExplored(point)) {
+    if (!this.mapData.isExplored(point, true)) {
       this.outcome.set([{ ok: false, message: UNEXPLORED_MESSAGE }]);
       return;
     }

@@ -4,7 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { Patrol, PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
-import { TrajectoryStatus } from '@app/constants/interfaces/trajectory.interface';
+import { TrajectoryMode, TrajectoryStatus } from '@app/constants/interfaces/trajectory.interface';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MapDataService } from '@app/services/map-data.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
@@ -244,6 +244,7 @@ describe('PatrolService', () => {
       message: '',
       patrol: true,
       lap: 3,
+      mode: TrajectoryMode.Waypoints,
     };
 
     TestBed.inject(TrajectoryService).update(update);

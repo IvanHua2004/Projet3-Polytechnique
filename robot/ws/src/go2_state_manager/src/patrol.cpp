@@ -100,6 +100,7 @@ void StateManager::publish_snapshot()
 void StateManager::next_checkpoint()
 {
   trajectory_abort_count_ = 0;
+  trajectory_step_progress_ = Progress{};
   if (++trajectory_index_ >= trajectory_.size()) {
     trajectory_index_ = 0;
     ++patrol_lap_;

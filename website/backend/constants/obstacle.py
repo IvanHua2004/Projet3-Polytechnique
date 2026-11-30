@@ -5,8 +5,10 @@ REMOVE_OBSTACLE_TYPE = "go2_msgs/srv/RemoveObstacle"
 # Creating a model can take Gazebo a few seconds while two robots walk.
 OBSTACLE_SERVICE_TIMEOUT_SEC = 15.0
 
-SHAPES = ("box", "cylinder")
-DEFAULT_SHAPE = "box"
+BOX_SHAPE = "box"
+CYLINDER_SHAPE = "cylinder"
+SHAPES = (BOX_SHAPE, CYLINDER_SHAPE)
+DEFAULT_SHAPE = BOX_SHAPE
 DEFAULT_COLOR = "#e6661a"
 DEFAULT_SIZE_M = 0.5
 DEFAULT_HEIGHT_M = 1.0

@@ -26,7 +26,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
-    kind: MissionKind.Trajectory,
+    kind: MissionKind.Exploration,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -173,7 +173,7 @@ describe('MissionHistoryPage', () => {
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
     expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
-      'Trajectoire manuelle',
+      'Exploration',
       'Exploration',
     ]);
     expect(page().querySelector('.mission-log')).toBeNull();
@@ -246,16 +246,6 @@ describe('MissionHistoryPage', () => {
 
     expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase());
     expect(text('.event-detail')).toBe('PRÈS DE (68,8 ; -0,2)');
-  });
-
-  it('should show a blocked trajectory among the events', async () => {
-    await answerList();
-
-    await click(missionRow(0));
-    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
-
-    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
-    expect(page().querySelector('.event-detail')).toBeNull();
   });
 
   it('should say why a robot went into maintenance', async () => {
@@ -483,14 +473,14 @@ describe('MissionHistoryPage', () => {
     expect(text('.message-error')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
 
-  it('should show the photos of a patrol under its log', async () => {
+  it('should show the photos of a patrol under its log, and that it was blocked', async () => {
     await answerList();
 
     await click(missionRow(0));
-    const { startedAt, duration, robots, status } = MISSIONS[0];
+    const events = [{ robot: FIRST_ROBOT, event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }];
     http
       .expectOne(`${MISSIONS_URL}/2/logs`)
-      .flush({ id: 2, startedAt, kind: MissionKind.Patrol, events: [], distances: {}, duration, robots, status });
+      .flush({ ...MISSIONS[0], kind: MissionKind.Patrol, events, distances: {} });
     flushMap(2, null);
     // Not stable yet: the photos are asked for once the log, delivered on a later task, says the mission is a patrol.
     await new Promise((resolve) => setTimeout(resolve));
@@ -503,6 +493,7 @@ describe('MissionHistoryPage', () => {
 
     expect(page().querySelector('.snapshot-image')?.getAttribute('src')).toBe('/api/missions/2/snapshots/1/image');
     expect(text('.snapshot-checkpoint')).toBe('Point 2/3');
+    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
   });
 
   it('should not ask for photos when the mission is not a patrol', async () => {
@@ -601,7 +592,7 @@ describe('MissionHistoryPage', () => {
     await check(checkbox(1));
     expect(findButton('.delete-selection').textContent).toContain('Supprimer la sélection (1)');
     await click(findButton('.delete-selection'));
-    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et leur journal ?');
+    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et son journal ?');
     await click(findButton('.delete-tools .danger-btn:not(.outline)'));
     const request = http.expectOne(`${MISSIONS_URL}?ids=1`);
     expect(request.request.method).toBe('DELETE');
@@ -624,5 +615,22 @@ describe('MissionHistoryPage', () => {
 
     expect(checkbox(1).checked).toBe(true);
     expect(findButton('.delete-selection').textContent).toContain('(1)');
+  });
+
+  it('should forget a checked mission that starts running, and close its confirmation', async () => {
+    await answerList();
+    await check(checkbox(1));
+    await click(findButton('.delete-selection'));
+
+    TestBed.inject(MissionHistoryService).notifyChanged();
+    TestBed.tick();
+    await answer(listUrl(), {
+      missions: [MISSIONS[0], { ...MISSIONS[1], status: MissionStatus.InProgress }],
+      total: 2,
+    });
+
+    expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+    expect(checkbox(1).checked).toBe(false);
   });
 });
