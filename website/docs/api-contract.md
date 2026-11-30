@@ -265,6 +265,7 @@ One connection, all robots, multiplexed by `type` + `id`.
 | `missions_update` | none | A mission started, recorded an event or was deleted: the dashboard fetches the missions again |
 | `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
 | `geofence_update` | `{ zone }` | The fleet's safety zone, `null` for none, after every change and on connect |
+| `slope_update` | `{ id, slope }` | `FLAT`, `UP` or `DOWN` (R.F.28), on every change and on connect. `robot_positions`, every second, carries it too |
 
 ### `/ws/map`
 One shared map per mission (not per-robot).
@@ -300,7 +301,7 @@ entry below must be added there too.
 
 | Topic | Type | Notes | Status |
 |---|---|---|---|
-| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`. Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
+| `/{robot_id}/robot_state` | `go2_msgs/msg/RobotState` | `state`, `battery_percent`, `pose`, `mission_distance`, `slope` (`SLOPE_FLAT`, `SLOPE_UP`, `SLOPE_DOWN`). Published by `node_controller` only, on every change and as a 1 Hz heartbeat. The backend forwards `state` changes for now | Implemented (`state`) |
 | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cause` (0 `CLIFF`, 1 `SENSOR_SILENT`, 2 `FALLEN`), `stamp`, `distance`, `has_position`, `x`, `y`. Published by `cliff_guard` once as it stops the robot short of a drop, whatever was driving it, and by the state manager once when the robot falls over, before it reports `ERROR`. The backend dates it, logs it and forwards it as `safety_alert` | Implemented (sim) |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
@@ -347,6 +348,7 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `GET`, `PUT`, `DELETE /api/geofence` | see Safety zone above | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/geofence.cpp` |
 | backend → frontend | Socket.IO | `geofence_update` | `{ zone }` | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `slope_update` | `{ id, slope }` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED` | `socket_events.py` → `robot-socket.service.ts` |

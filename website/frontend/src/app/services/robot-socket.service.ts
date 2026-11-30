@@ -7,6 +7,7 @@ import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
+import { SlopeUpdate } from '@app/constants/interfaces/slope-update.interface';
 import { CommandProgress } from '@app/constants/interfaces/command.interface';
 import { CommandService } from '@app/services/command.service';
 import { GeofenceUpdate } from '@app/constants/interfaces/geofence.interface';
@@ -65,5 +66,8 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
     this.socket.on(SocketEvent.CommandProgress, (progress: CommandProgress) => this.commandData.update(progress));
     this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) => this.geofence.set(update.zone));
+    this.socket.on(SocketEvent.SlopeUpdate, (update: SlopeUpdate) =>
+      this.robotData.setSlope(update.id, update.slope),
+    );
   }
 }

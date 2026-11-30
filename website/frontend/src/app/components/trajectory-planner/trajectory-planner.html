@@ -36,11 +36,17 @@
         } @else if (active.status === trajectoryStatus.Blocked) {
           <p class="blocked" role="alert">
             <strong>Trajectoire {{ modeLabel[active.mode].toLowerCase() }} bloquée :</strong>
-            @if (active.mode === trajectoryMode.Destination) {
-              la destination ne peut plus être atteinte. Choisissez une nouvelle destination.
+            @if (active.message) {
+              {{ active.message }}.
+            } @else if (active.mode === trajectoryMode.Destination) {
+              la destination ne peut plus être atteinte.
             } @else {
-              le point {{ active.waypointIndex + 1 }} est inaccessible. Tracez une nouvelle
-              trajectoire.
+              le point {{ active.waypointIndex + 1 }} est inaccessible.
+            }
+            @if (active.mode === trajectoryMode.Destination) {
+              Choisissez une nouvelle destination.
+            } @else {
+              Tracez une nouvelle trajectoire.
             }
           </p>
         }

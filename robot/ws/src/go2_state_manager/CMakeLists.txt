@@ -50,6 +50,7 @@ add_library(state_manager_math STATIC
   src/battery_model.cpp
   src/identify_gesture.cpp
   src/pose_math.cpp
+  src/slope_detector.cpp
 )
 set_target_properties(state_manager_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(state_manager_math PUBLIC include)
@@ -111,6 +112,7 @@ if(BUILD_TESTING)
     test/test_identify_gesture.cpp
     test/test_pose_math.cpp
     test/test_progress.cpp
+    test/test_slope_detector.cpp
   )
   target_link_libraries(test_state_manager_math state_manager_math)
 endif()

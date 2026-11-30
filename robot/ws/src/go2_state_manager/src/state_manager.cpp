@@ -111,6 +111,9 @@ void StateManager::create_interfaces()
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
   safety_alert_publisher_ =
     create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
+  cliff_stop_subscription_ = create_subscription<go2_msgs::msg::SafetyAlert>(
+    topics::CLIFF_STOP, QUEUE_DEPTH,
+    [this](const go2_msgs::msg::SafetyAlert & stop) {cliff_stop_callback(stop);});
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
     topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
@@ -299,6 +302,7 @@ void StateManager::publish_state(bool from_timer)
   message.mission_distance = static_cast<float>(mission_distance_);
   message.distance_to_home = static_cast<float>(has_initial_pose_ ? distance_to_home() : 0.0);
   message.reason = state_ == RobotState::ERROR ? error_reason_ : "";
+  message.slope = static_cast<uint8_t>(slope_detector_.slope());
   publisher_->publish(message);
   if (from_timer) {
     publish_trajectory_status();

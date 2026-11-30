@@ -25,6 +25,7 @@ from constants.trajectory import (
     TrajectoryMode,
     TrajectoryStatus,
 )
+from constants.slope import SLOPE_NAMES, Slope
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
     CONNECT_TIMEOUT_SEC,
@@ -74,6 +75,7 @@ class RobotClient:
         self._positions = {}
         self._mission_distances = {}
         self._last_emitted_battery = {}
+        self._slopes = {}
         self._trajectories = {}
         self._trajectory_modes = {}
         self._status_lock = threading.Lock()
@@ -149,6 +151,7 @@ class RobotClient:
                 self._positions[robot_id] = {
                     **self._position(message["pose"]),
                     "distanceToHome": message.get("distance_to_home"),
+                    "slope": self._slope_name(message),
                 }
             else:
                 self._positions.pop(robot_id, None)
@@ -184,6 +187,18 @@ class RobotClient:
                 return rounded
         return None
 
+    def record_slope(self, robot_id: str, message: dict) -> Slope | None:
+        slope = self._slope_name(message)
+        with self._status_lock:
+            if self._slopes.get(robot_id, Slope.FLAT) == slope:
+                return None
+            self._slopes[robot_id] = slope
+        return slope
+
+    def slopes(self) -> dict[str, Slope]:
+        with self._status_lock:
+            return {robot_id: self._slopes.get(robot_id, Slope.FLAT) for robot_id in self._robots}
+
     def mark_silent_robots_offline(self):
         """Mark OFFLINE every robot silent for OFFLINE_TIMEOUT_SEC; return their ids."""
         now = time.monotonic()
@@ -199,6 +214,7 @@ class RobotClient:
                     }
                     self._positions.pop(robot_id, None)
                     self._last_emitted_battery.pop(robot_id, None)
+                    self._slopes.pop(robot_id, None)
                     silenced.append(robot_id)
         for robot_id in silenced:
             logger.warning("No robot_state from %s for %.0fs, marking it OFFLINE",
@@ -216,8 +232,18 @@ class RobotClient:
                 robot.alert.subscribe(
                     lambda message, robot_id=robot_id: on_alert(robot_id, *self.alert(robot_id, message)))
 
+    def _report_changes(self, robot_id, message, on_battery, on_slope):
+        if on_slope is not None:
+            slope = self.record_slope(robot_id, message)
+            if slope is not None:
+                on_slope(robot_id, slope)
+        if on_battery is not None:
+            battery = self.record_battery(robot_id, message)
+            if battery is not None:
+                on_battery(robot_id, battery)
+
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None, on_online=None):
+                on_alert=None, on_online=None, on_slope=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
@@ -230,10 +256,7 @@ class RobotClient:
                 on_state(robot_id, state)
             if was_offline and on_online is not None:
                 on_online(robot_id)
-            if on_battery is not None:
-                battery = self.record_battery(robot_id, message)
-                if battery is not None:
-                    on_battery(robot_id, battery)
+            self._report_changes(robot_id, message, on_battery, on_slope)
 
         self._subscribe_robots(on_message, on_trajectory, on_alert)
         if on_map is not None:
@@ -395,6 +418,10 @@ class RobotClient:
         """Why the robot is in its state, as it last said: empty unless it is in ERROR."""
         with self._status_lock:
             return self._status.get(robot_id, {}).get("reason", "")
+
+    @staticmethod
+    def _slope_name(message: dict) -> Slope:
+        return SLOPE_NAMES.get(message.get("slope"), Slope.FLAT)
 
     @staticmethod
     def _state_name(message):

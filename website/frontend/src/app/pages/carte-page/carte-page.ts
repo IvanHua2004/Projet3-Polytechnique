@@ -7,7 +7,7 @@ import { PageShell } from '@app/components/page-shell/page-shell';
 import { GEOFENCE_WAYPOINT_MARGIN_M } from '@app/constants/const/geofence.const';
 import { FULL_PERCENT, GRID_SPACING_M } from '@app/constants/const/map.const';
 import { OBSTACLE_DRAG_TYPE } from '@app/constants/const/obstacle.const';
-import { LEGEND_STATUSES, ROBOT_STATUS_LABEL } from '@app/constants/const/robot.const';
+import { LEGEND_STATUSES, ROBOT_STATUS_LABEL, SLOPE_LABEL } from '@app/constants/const/robot.const';
 import { Geofence } from '@app/constants/interfaces/geofence.interface';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
@@ -53,6 +53,7 @@ export class CartePage {
   protected readonly isSelected = this.robotData.isSelected.bind(this.robotData);
   protected readonly isSelectable = this.robotData.isSelectable.bind(this.robotData);
   protected readonly toggleSelect = this.robotData.toggleSelect.bind(this.robotData);
+  protected readonly slopeLabel = SLOPE_LABEL;
   protected readonly legendEntries = LEGEND_STATUSES.map(
     (status) => [status, ROBOT_STATUS_LABEL[status]] as const,
   );

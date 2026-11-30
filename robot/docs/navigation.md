@@ -515,6 +515,67 @@ ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence "{vertices: []}" 
 In RViz, the global costmap shows everything outside the rectangle as lethal
 once the robot is inside.
 
+## Slopes (R.F.28)
+
+`state_manager` tells which way the robot crosses a slope and sends it in
+`RobotState.slope`: `SLOPE_FLAT`, `SLOPE_UP` or `SLOPE_DOWN`
+(`SlopeDetector`, `src/slope_detector.cpp`). The display must be refreshed at
+1 Hz at least:
+
+- the robot publishes `RobotState`, slope included, at 2 Hz;
+- the backend forwards each change at once (`slope_update`), and the slope with
+  every position, once a second (`robot_positions`);
+- the dashboard shows « Pente montante » or « Pente descendante » on the
+  robot's card in Robot stats and under its marker on the map.
+
+A change reaches the screen within the 0.5 s between two `RobotState`s. The IMU gives the up direction in
+the robot's frame, the odometry its velocity; both are smoothed over 0.5 s.
+
+- Tilted less than 2 degrees, the robot is on flat ground.
+- Walking (above 0.05 m/s) with the ground rising more than 4 degrees along its
+  motion, it climbs; falling more than 4 degrees, it descends. Backing up the
+  slope is climbing.
+- Otherwise it keeps what it had: stopped on the slope, or turning across it
+  at a waypoint. Standing up tilted after a spawn is not a slope.
+
+Measured on `tunnels.sdf`'s ramp (7 degrees, x = 46.4 to 59.2), 29 November
+2026, one robot sent by trajectory from (44, 0) to the gallery at (62, 0) and
+back, nothing tuned. The bounds are those of this detector replayed on the IMU
+and odometry recorded then:
+
+| | up | down |
+|---|---|---|
+| `SLOPE_UP` / `SLOPE_DOWN` from, to (x) | 46.4, 59.4 | 59.0, 46.1 |
+| largest roll, pitch | 14, 16 degrees | 19, 17 degrees |
+
+No fall, no safety alert, and after the round trip SLAM put the robot within
+1 cm of Gazebo's ground truth.
+
+To see it, from the repository root, one robot at the foot of the ramp:
+
+```bash
+docker compose down
+LAUNCH_ARGS="num_robots:=1 world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=44.0 world_init_y:=0.0" ROBOT_IDS=go2_1 docker compose up -d
+docker compose logs -f robot   # until "[go2_1] All set, ready to explore!"
+```
+
+Open <http://localhost:8080>, Robot stats or Carte, then send it up, and once
+it stands on the gallery, down. The gallery is not explored yet, so the
+dashboard would refuse those waypoints: send them from the robot container.
+
+```bash
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 service call /go2_1/follow_trajectory go2_msgs/srv/FollowTrajectory "{robot_id: go2_1, waypoints: [{x: 47.0, y: 0.0}, {x: 52.0, y: 0.0}, {x: 57.0, y: 0.0}, {x: 62.0, y: 0.0}]}"'
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 service call /go2_1/follow_trajectory go2_msgs/srv/FollowTrajectory "{robot_id: go2_1, waypoints: [{x: 57.0, y: 0.0}, {x: 52.0, y: 0.0}, {x: 47.0, y: 0.0}, {x: 44.0, y: 0.0}]}"'
+```
+
+« ▲ Pente montante » shows from x = 46.4 to the top, « ▼ Pente descendante »
+on the way down. The raw value (0 flat, 1 up, 2 down) and its rate:
+
+```bash
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 topic echo /go2_1/state --field slope'
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 topic hz /go2_1/state'
+```
+
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In

@@ -8,6 +8,7 @@ from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.slope import Slope
 from constants.socket_event import SocketEvent
 from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, socketio, robot_client
 from robot_client import RobotUnavailable
@@ -64,6 +65,8 @@ def send_current_state():
     for trajectory in robot_client.trajectories():
         emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
     emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+    for robot_id, slope in robot_client.slopes().items():
+        emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
 def emit_geofence_update():
@@ -105,6 +108,11 @@ def emit_obstacles_update():
 
 def emit_trajectory_update(trajectory):
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
+
+
+def emit_slope_update(robot_id: str, slope: Slope) -> None:
+    logger.info("Slope of %s: %s", robot_id, slope)
+    socketio.emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
 def emit_battery_update(robot_id, battery):

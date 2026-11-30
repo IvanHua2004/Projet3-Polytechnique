@@ -36,6 +36,7 @@
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/pose_math.hpp"
+#include "go2_state_manager/slope_detector.hpp"
 #include "go2_state_manager/progress.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
@@ -128,6 +129,7 @@ STATE_MANAGER_INTERNALS:
   void end_trajectory(uint8_t status, const std::string & message);
   void clear_trajectory();
   void publish_trajectory_status();
+  void cliff_stop_callback(const go2_msgs::msg::SafetyAlert & stop);
   void follow_trajectory_callback(
     const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
     std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
@@ -185,6 +187,9 @@ STATE_MANAGER_INTERNALS:
   double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   double linear_speed_{0.0};
+  PlanarVector velocity_{0.0, 0.0};
+  SlopeDetector slope_detector_{{SLOPE_ENTER_RAD, SLOPE_EXIT_RAD, SLOPE_TIME_CONSTANT_SECONDS,
+    SLOPE_MOVING_SPEED}};
   double angular_speed_{0.0};
   double mission_distance_{0.0};
   bool has_odom_{false};
@@ -236,6 +241,7 @@ STATE_MANAGER_INTERNALS:
   int trajectory_rejections_{0};
   rclcpp::TimerBase::SharedPtr trajectory_step_timer_;
   GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
+  std::optional<rclcpp::Time> trajectory_goal_sent_at_;
   uint8_t previous_state_{RobotState::IDLE};
   double robot_radius_{defaults::ROBOT_RADIUS};
   std::optional<go2_nav::Geofence> geofence_;
@@ -263,6 +269,7 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
+  rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stop_subscription_;
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;

@@ -19,11 +19,12 @@ constexpr std::size_t FALL_REASON_SIZE = 96;
 void StateManager::imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
 {
   const Tilt tilt = tilt_of(message->orientation);
+  const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
+  slope_detector_.update(up_in_body(message->orientation), velocity_, stamp.seconds());
   if (std::abs(tilt.roll) <= MAX_TILT_RAD && std::abs(tilt.pitch) <= MAX_TILT_RAD) {
     tilted_since_.reset();
     return;
   }
-  const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
   if (!tilted_since_) {
     tilted_since_ = stamp;
   }
