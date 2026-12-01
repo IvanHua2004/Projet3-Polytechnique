@@ -45,6 +45,8 @@ export class RobotStatsPage {
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
   private readonly identifyErrors = signal<Record<string, string>>({});
+  private readonly recoveringIds = signal<ReadonlySet<string>>(new Set());
+  private readonly recoverErrors = signal<Record<string, string>>({});
   protected readonly baseThreshold = BASE_THRESHOLD;
   protected readonly thresholdPresets = BATTERY_THRESHOLD_PRESETS;
   protected readonly batteryThreshold = signal(BASE_THRESHOLD);
@@ -219,6 +221,58 @@ export class RobotStatsPage {
 
   protected identifyError(id: string): string | undefined {
     return this.identifyErrors()[id];
+  }
+
+  protected isRecovering(id: string): boolean {
+    return this.recoveringIds().has(id);
+  }
+
+  protected recoverError(id: string): string | undefined {
+    return this.recoverErrors()[id];
+  }
+
+  protected recoverRobot(event: Event, robot: RobotStat): void {
+    event.stopPropagation();
+    if (this.isRecovering(robot.id)) {
+      return;
+    }
+    this.setRecoverError(robot.id, undefined);
+    this.setRecovering(robot.id, true);
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: [robot.id] })
+      .subscribe({
+        next: () => {
+          this.setRecovering(robot.id, false);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.setRecovering(robot.id, false);
+          this.setRecoverError(robot.id, this.refusalReason(error));
+        },
+      });
+  }
+
+  private setRecovering(id: string, recovering: boolean): void {
+    this.recoveringIds.update((current) => {
+      const next = new Set(current);
+      if (recovering) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  private setRecoverError(id: string, message: string | undefined): void {
+    this.recoverErrors.update((current) => {
+      const next = { ...current };
+      if (message === undefined) {
+        delete next[id];
+      } else {
+        next[id] = message;
+      }
+      return next;
+    });
   }
 
   protected identifyRobot(event: Event, robot: RobotStat): void {

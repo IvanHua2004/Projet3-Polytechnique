@@ -1,6 +1,6 @@
 // Copyright 2026 INF3995-102
 // The operator's safety zone (R.F.19), published latched for the costmaps and the explorer.
-#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -26,88 +26,58 @@ std::string format_point(const go2_nav::ZonePoint & point)
 {
   return "(" + format_number(point.x) + ", " + format_number(point.y) + ")";
 }
-
-bool same_zone(
-  const std::optional<go2_nav::Geofence> & a, const std::optional<go2_nav::Geofence> & b)
-{
-  if (!a || !b) {
-    return !a && !b;
-  }
-  const auto & u = a->vertices();
-  const auto & v = b->vertices();
-  return std::equal(
-    u.begin(), u.end(), v.begin(), v.end(),
-    [](const go2_nav::ZonePoint & p, const go2_nav::ZonePoint & q) {
-      return p.x == q.x && p.y == q.y;
-    });
-}
 }  // namespace
 
 std::string StateManager::geofence_refusal(
   const std::vector<geometry_msgs::msg::Point> & vertices,
   std::optional<go2_nav::Geofence> & zone) const
 {
-  zone.reset();
-  if (vertices.empty()) {
-    return "";
+  return geofence_policy_.refusal(vertices, zone);
+}
+
+void StateManager::clear_geofence_state()
+{
+  if (!geofence_policy_.clear()) {
+    return;
   }
-  std::vector<go2_nav::ZonePoint> points;
-  points.reserve(vertices.size());
-  for (const auto & vertex : vertices) {
-    points.push_back({vertex.x, vertex.y});
-  }
-  std::string why;
-  std::optional<go2_nav::Geofence> candidate = go2_nav::Geofence::from(points, &why);
-  if (!candidate) {
-    return why;
-  }
-  if (candidate->area() < MIN_GEOFENCE_AREA - GEOFENCE_AREA_TOLERANCE) {
-    return "La zone doit couvrir au moins " + french_decimal(MIN_GEOFENCE_AREA) + " m², et non " +
-           french_decimal(candidate->area()) + " m²";
-  }
-  const double depth = go2_nav::entry_depth(robot_radius_);
-  if (!candidate->fits(depth)) {
-    return "La zone est trop étroite pour le robot : il faut plus de " +
-           french_decimal(2.0 * depth) + " m entre deux côtés opposés";
-  }
-  if (operating_area_ && !candidate->within(*operating_area_)) {
-    return "La zone doit tenir dans l'aire d'opération";
-  }
-  zone = std::move(candidate);
-  return "";
+  publish_geofence();
+  RCLCPP_INFO(get_logger(), "Zone de sécurité retirée");
 }
 
 void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
 {
   // The backend sends the zone again to a robot back online: not a new zone.
-  if (same_zone(zone, geofence_)) {
+  if (geofence_policy_.same_as_current(zone)) {
     return;
   }
-  geofence_ = std::move(zone);
-  publish_geofence();
-  if (geofence_) {
+  if (zone) {
+    geofence_policy_.set_zone(std::move(*zone));
+    publish_geofence();
+    const auto & active_zone = *geofence_policy_.zone();
     RCLCPP_INFO(
-      get_logger(), "Safety zone set: %zu vertices, %.2f m²", geofence_->vertices().size(),
-      geofence_->area());
+      get_logger(), "Safety zone set: %zu vertices, %.2f m²",
+      active_zone.vertices().size(), active_zone.area());
   } else {
-    RCLCPP_INFO(get_logger(), "Zone de sécurité retirée");
+    clear_geofence_state();
   }
 
   if (state_ == RobotState::NAVIGATING) {
     // A patrol walks its whole loop again, the checkpoints behind it too.
     const std::size_t from = patrol_ ? 0 : trajectory_index_;
-    if (entering_geofence_) {
+    if (geofence_policy_.entering()) {
       // Sent again towards the new zone at the next tick.
       end_trajectory(
         TrajectoryStatus::CANCELED,
-        geofence_ ? "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
+        geofence_policy_.zone() ?
+        "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
     } else if (const auto outside = first_waypoint_outside(trajectory_, from)) {
       end_trajectory(
         TrajectoryStatus::BLOCKED,
-        "Le point " + std::to_string(*outside + 1) + " est hors de la nouvelle zone de sécurité");
+        "Le point " + std::to_string(*outside + 1) +
+        " est hors de la nouvelle zone de sécurité");
     }
   }
-  reentry_pending_ = geofence_.has_value();
+  geofence_policy_.set_reentry_pending(geofence_policy_.zone().has_value());
 }
 
 void StateManager::publish_geofence()
@@ -115,8 +85,8 @@ void StateManager::publish_geofence()
   geometry_msgs::msg::PolygonStamped message;
   message.header.stamp = get_clock()->now();
   message.header.frame_id = MAP_FRAME;
-  if (geofence_) {
-    for (const go2_nav::ZonePoint & vertex : geofence_->vertices()) {
+  if (const auto & active_zone = geofence_policy_.zone()) {
+    for (const go2_nav::ZonePoint & vertex : active_zone->vertices()) {
       geometry_msgs::msg::Point32 point;
       point.x = static_cast<float>(vertex.x);
       point.y = static_cast<float>(vertex.y);
@@ -129,31 +99,29 @@ void StateManager::publish_geofence()
 std::optional<std::size_t> StateManager::first_waypoint_outside(
   const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from) const
 {
-  if (!geofence_) {
-    return std::nullopt;
-  }
-  for (std::size_t i = from; i < waypoints.size(); ++i) {
-    if (!geofence_->contains({waypoints[i].x, waypoints[i].y}, robot_radius_)) {
-      return i;
-    }
-  }
-  return std::nullopt;
+  return geofence_policy_.first_waypoint_outside(waypoints, from);
+}
+
+bool StateManager::can_reenter_geofence() const
+{
+  const bool idle = state_ == RobotState::IDLE &&
+    !mission_start_pending_ && !mission_stop_pending_;
+  const bool battery_unavailable = battery_monitor_.is_depleted() || is_battery_low();
+  const bool nav_ready = ready() && nav_client_ && nav_client_->action_server_is_ready();
+  return geofence_policy_.can_reenter(idle, battery_unavailable, nav_ready);
 }
 
 void StateManager::enter_geofence_if_outside()
 {
-  if (!reentry_pending_ || !geofence_ || state_ != RobotState::IDLE ||
-    mission_start_pending_ || mission_stop_pending_ || battery_depleted_ || !ready() ||
-    !nav_client_ || !nav_client_->action_server_is_ready())
-  {
+  if (!can_reenter_geofence()) {
     return;
   }
   const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
   if (!position) {
     return;  // tried again at the next tick
   }
-  reentry_pending_ = false;
-  if (geofence_->contains(*position, robot_radius_)) {
+  geofence_policy_.set_reentry_pending(false);
+  if (geofence_policy_.contains_robot(*position)) {
     return;
   }
   const std::optional<go2_nav::ZonePoint> entry = shared_entry_point(*position);
@@ -174,8 +142,8 @@ void StateManager::reaim_geofence_entry()
   // Each robot works out where the others walk in from where they stand now, but one that set off
   // earlier aimed from where it stood then: the two may aim at one point. Aimed again as they walk,
   // they agree.
-  if (state_ != RobotState::NAVIGATING || !entering_geofence_ || !geofence_ ||
-    trajectory_.size() != 1)
+  if (state_ != RobotState::NAVIGATING || !geofence_policy_.entering() ||
+    !geofence_policy_.zone() || trajectory_.size() != 1)
   {
     return;
   }
@@ -207,7 +175,8 @@ std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   std::vector<go2_nav::NamedPoint> robots =
     go2_nav::other_robots(*tf_buffer_, MAP_FRAME, name, "base_footprint", now());
   robots.push_back({name, position});
-  return go2_nav::shared_entry_point(*geofence_, robots, name, robot_radius_);
+  return go2_nav::shared_entry_point(
+    *geofence_policy_.zone(), robots, name, geofence_policy_.robot_radius());
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
@@ -224,13 +193,11 @@ std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
 go2_nav::ZonePoint StateManager::nav_step(const go2_nav::ZonePoint & goal) const
 {
   // Inside the zone, the outside is lethal to the planner.
-  std::optional<go2_nav::Geofence> allowed;
-  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
-  if (geofence_ && position && geofence_->contains(*position, robot_radius_)) {
-    allowed = geofence_->shrunk(robot_radius_);
-  }
+  const std::optional<go2_nav::Geofence> allowed =
+    geofence_policy_.shrunk_if_inside(robot_position_in_map());
   return go2_nav::step_on_own_map(
-    *tf_buffer_, MAP_FRAME, own_map_.get(), goal, robot_radius_ + go2_nav::STEP_CLEARANCE_MARGIN,
+    *tf_buffer_, MAP_FRAME, own_map_.get(), goal,
+    geofence_policy_.robot_radius() + go2_nav::STEP_CLEARANCE_MARGIN,
     allowed ? &*allowed : nullptr);
 }
 
