@@ -16,7 +16,7 @@ TEST_F(StateManagerTest, BatteryDrainsFasterWhenMoving)
   const double idle_battery = manager->battery_monitor_.percent();
 
   manager->battery_monitor_.set_percent(100.0);
-  odom->twist.twist.linear.x = manager->moving_speed_threshold_ + 0.1;
+  odom->twist.twist.linear.x = manager->base_->moving_speed_threshold_ + 0.1;
   manager->odom_callback(odom);
   manager->battery_monitor_.set_last_update(std::chrono::steady_clock::now() - 10s);
   manager->publish_state();
@@ -35,19 +35,19 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExpl
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   // Above 30%: remains in exploration
   manager->battery_monitor_.set_percent(30.5);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   // Hits 30% (threshold): automatically abandons exploration and triggers RTH
   manager->battery_monitor_.set_percent(30.0);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   EXPECT_TRUE(manager->active_algorithm_.empty());
 }
 
@@ -59,7 +59,7 @@ TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleAtHome)
   manager->battery_monitor_.set_percent(25.0);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleWithUnavailablePose)
@@ -70,7 +70,7 @@ TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleWithUnavailablePose)
 
   EXPECT_FALSE(manager->away_from_home());
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, AutomaticRTHTriggeredOnceWhenIdleAwayFromHome)
@@ -83,7 +83,7 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredOnceWhenIdleAwayFromHome)
   manager->battery_monitor_.set_percent(25.0);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
   // The operator stops that walk: the robot stays where it is.
   auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
@@ -92,7 +92,7 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredOnceWhenIdleAwayFromHome)
   spin_nodes();
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   // Above the threshold again (a new battery), the next crossing returns it once more.
   manager->battery_monitor_.set_percent(80.0);
@@ -100,7 +100,7 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredOnceWhenIdleAwayFromHome)
   EXPECT_FALSE(manager->battery_monitor_.return_sent());
   manager->battery_monitor_.set_percent(25.0);
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, AReturnTheOperatorStartsUnderTheThresholdCountsAsTheBatteryOne)
@@ -117,7 +117,7 @@ TEST_F(StateManagerTest, AReturnTheOperatorStartsUnderTheThresholdCountsAsTheBat
   manager->stop_mission_callback(request, response);
   spin_nodes();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, VirtualDischargeCounterIncreases)
@@ -156,7 +156,7 @@ TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
   // Updates threshold and triggers RTH when exploring below new threshold
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   manager->battery_monitor_.set_percent(45.0);
 
   request->robot_id = "go2";
@@ -167,7 +167,7 @@ TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
 
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, AReturnUnderWayWhenTheThresholdIsCrossedCountsAsTheBatteryOne)
@@ -189,5 +189,5 @@ TEST_F(StateManagerTest, AReturnUnderWayWhenTheThresholdIsCrossedCountsAsTheBatt
   manager->stop_mission_callback(request, response);
   spin_nodes();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }

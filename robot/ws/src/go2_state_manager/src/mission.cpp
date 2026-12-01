@@ -9,7 +9,7 @@ namespace go2_state_manager
 
 bool StateManager::start_mission(const std::string & algorithm_id)
 {
-  if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
+  if (!state_machine_.is(RobotState::IDLE) || mission_start_pending_ || mission_stop_pending_) {
     return false;
   }
 
@@ -38,9 +38,9 @@ bool StateManager::start_mission(const std::string & algorithm_id)
   auto request = std::make_shared<go2_msgs::srv::StartExploration::Request>();
   request->robot_id = robot_id_;
   active_algorithm_ = algorithm_id;
-  mission_distance_ = 0.0;
+  base_->reset_mission_distance();
   mission_start_pending_ = true;
-  transition_to(RobotState::STARTING, "Mission start requested for " + algorithm_id);
+  state_machine_.transition_to(RobotState::STARTING, "Mission start requested for " + algorithm_id);
   behavior->second.start->async_send_request(
     request,
     [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
@@ -49,14 +49,15 @@ bool StateManager::start_mission(const std::string & algorithm_id)
       if (!response->success) {
         RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
         active_algorithm_.clear();
-        transition_to(RobotState::IDLE, "Exploration rejected start: " + response->message);
+        state_machine_.transition_to(
+          RobotState::IDLE, "Exploration rejected start: " + response->message);
         return;
       }
       consecutive_aborts_ = 0;
       // The explorer takes a robot outside the safety zone in first.
       geofence_policy_.set_reentry_pending(false);
       record_current_pose_as_home("mission start");
-      transition_to(RobotState::EXPLORING, "Exploration started");
+      state_machine_.transition_to(RobotState::EXPLORING, "Exploration started");
     });
   return true;
 }
@@ -86,12 +87,12 @@ bool StateManager::stop_mission()
     return false;
   }
 
-  if (state_ == RobotState::IDENTIFYING) {
+  if (state_machine_.is(RobotState::IDENTIFYING)) {
     stop_identify(RobotState::IDLE);
     return true;
   }
 
-  if (state_ == RobotState::NAVIGATING) {
+  if (state_machine_.is(RobotState::NAVIGATING)) {
     if (!geofence_policy_.entering()) {
       record_current_pose_as_home("mission stop");
     }
@@ -100,16 +101,16 @@ bool StateManager::stop_mission()
     return true;
   }
 
-  if (state_ == RobotState::IDLE && trajectory_status_ == TrajectoryStatus::BLOCKED) {
+  if (state_machine_.is(RobotState::IDLE) && trajectory_status_ == TrajectoryStatus::BLOCKED) {
     clear_trajectory();
     return true;
   }
 
-  if (state_ != RobotState::EXPLORING && state_ != RobotState::RETURNING) {
+  if (!state_machine_.is(RobotState::EXPLORING) && !state_machine_.is(RobotState::RETURNING)) {
     return false;
   }
 
-  if (state_ == RobotState::EXPLORING) {
+  if (state_machine_.is(RobotState::EXPLORING)) {
     const auto behavior = behavior_clients_.find(active_algorithm_);
     if (behavior == behavior_clients_.end()) {
       return false;
@@ -127,24 +128,25 @@ bool StateManager::stop_mission()
       [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture future) {
         mission_stop_pending_ = false;
         const auto response = future.get();
-        navigation_active_ = false;
+        base_->set_navigation_active(false);
         active_algorithm_.clear();
-        stop_robot();
+        base_->stop();
         record_current_pose_as_home("mission stop");
         if (response->success) {
-          transition_to(RobotState::IDLE);
+          state_machine_.transition_to(RobotState::IDLE);
         } else {
           RCLCPP_ERROR(get_logger(), "Exploration rejected stop: %s", response->message.c_str());
-          transition_to(RobotState::IDLE, "Exploration rejected stop: " + response->message);
+          state_machine_.transition_to(
+            RobotState::IDLE, "Exploration rejected stop: " + response->message);
         }
       });
     return true;
   }
   reset_return_home();
-  navigation_active_ = false;
+  base_->set_navigation_active(false);
   active_algorithm_.clear();
-  stop_robot();
-  transition_to(RobotState::IDLE);
+  base_->stop();
+  state_machine_.transition_to(RobotState::IDLE);
   return true;
 }
 
@@ -210,15 +212,15 @@ void StateManager::stop_mission_callback(
 void StateManager::exploration_status_callback(
   const go2_msgs::msg::ExplorationStatus::SharedPtr message)
 {
-  if (state_ != RobotState::EXPLORING) {
+  if (!state_machine_.is(RobotState::EXPLORING)) {
     return;
   }
   if (message->status == go2_msgs::msg::ExplorationStatus::SUCCEEDED ||
     message->status == go2_msgs::msg::ExplorationStatus::CANCELED)
   {
-    navigation_active_ = false;
+    base_->set_navigation_active(false);
     active_algorithm_.clear();
-    transition_to(RobotState::IDLE);
+    state_machine_.transition_to(RobotState::IDLE);
   } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {
     // Return home instead of waiting where the exploration gave up. Going
     // straight from EXPLORING to RETURNING keeps the walk back in the mission,
@@ -227,8 +229,8 @@ void StateManager::exploration_status_callback(
     active_algorithm_.clear();
     RCLCPP_WARN(get_logger(), "Exploration ended (status FAILED); returning home");
     if (!return_home()) {
-      navigation_active_ = false;
-      transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
+      base_->set_navigation_active(false);
+      state_machine_.transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
     }
   }
 }

@@ -51,7 +51,9 @@ set(STATE_MANAGER_SOURCES
   src/odometry.cpp
   src/patrol.cpp
   src/return_home.cpp
+  src/robot_base.cpp
   src/slope.cpp
+  src/state_machine.cpp
   src/state_manager.cpp
   src/trajectory.cpp
 )

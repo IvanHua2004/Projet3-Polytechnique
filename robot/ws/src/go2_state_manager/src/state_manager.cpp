@@ -22,8 +22,11 @@ using std::placeholders::_2;
 StateManager::StateManager(const rclcpp::NodeOptions & options)
 : Node(NODE_NAME, options),
   battery_monitor_(std::chrono::steady_clock::now()),
-  last_odom_(this->get_clock()->now())
+  state_machine_(get_logger())
 {
+  state_machine_.set_callbacks(
+    [this](uint8_t state, const std::string & reason) {on_leaving_state(state, reason);},
+    [this]() {publish_state();});
   declare_parameters();
   create_interfaces();
 }
@@ -52,7 +55,7 @@ void StateManager::declare_parameters()
     "moving_drain_percent_per_second", defaults::MOVING_DRAIN_PERCENT_PER_SECOND);
   moving_speed_threshold_ =
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
-  odom_timeout_ = declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
+  declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
   abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
   identify_gesture_.duration =
     declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
@@ -115,8 +118,7 @@ void StateManager::create_interfaces()
   // robot an independent state topic and independent input subscriptions.
   const std::string robot_prefix = "/" + robot_id_ + "/";
   publisher_ = create_publisher<RobotState>(topics::STATE, QUEUE_DEPTH);
-  body_pose_publisher_ = create_publisher<geometry_msgs::msg::Pose>(topics::BODY_POSE, QUEUE_DEPTH);
-  cmd_vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>(topics::CMD_VEL, QUEUE_DEPTH);
+  base_ = std::make_unique<RobotBase>(*this, moving_speed_threshold_);
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
     topics::ODOM, QUEUE_DEPTH, std::bind(&StateManager::odom_callback, this, _1));
   // Falls are detected from the IMU: odom comes from a 2D filter whose roll
@@ -173,11 +175,6 @@ void StateManager::create_interfaces()
     robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
   pause_mapping_client_ = create_client<slam_toolbox::srv::Pause>(services::PAUSE_MAPPING);
   slam_parameters_ = std::make_shared<rclcpp::AsyncParametersClient>(this, SLAM_NODE);
-  std::string frame_prefix = get_namespace();
-  frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
-  robot_frame_ = frame_prefix.empty() ? "base_footprint" : frame_prefix + "/base_footprint";
-  tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
-  tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, this, true);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(
@@ -345,41 +342,11 @@ std::string StateManager::wrong_robot_message(const std::string & requested_robo
   return "Ce robot est " + robot_id_ + ", pas " + requested_robot_id;
 }
 
-void StateManager::transition_to(uint8_t next_state, const std::string & reason)
+void StateManager::on_leaving_state(uint8_t state, const std::string & reason)
 {
-  if (state_ == next_state) {
-    return;
-  }
-
-  if (state_ == RobotState::NAVIGATING && trajectory_status_ == TrajectoryStatus::RUNNING) {
+  if (state == RobotState::NAVIGATING && trajectory_status_ == TrajectoryStatus::RUNNING) {
     abandon_trajectory(TrajectoryStatus::CANCELED, reason);
   }
-
-  error_reason_ = next_state == RobotState::ERROR ? reason : "";
-  if (next_state == RobotState::ERROR) {
-    RCLCPP_ERROR(
-      get_logger(), "State transition: %u -> %u (reason: %s)",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
-  } else if (!reason.empty()) {
-    RCLCPP_INFO(
-      get_logger(), "State transition: %u -> %u (reason: %s)",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
-  } else {
-    RCLCPP_INFO(
-      get_logger(), "State transition: %u -> %u",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
-  }
-  state_ = next_state;
-  publish_state();
-}
-
-void StateManager::stop_robot()
-{
-  cmd_vel_publisher_->publish(geometry_msgs::msg::Twist());
-
-  geometry_msgs::msg::Pose neutral;
-  neutral.orientation.w = 1.0;
-  body_pose_publisher_->publish(neutral);
 }
 
 void StateManager::publish_state(bool from_timer)
@@ -387,12 +354,12 @@ void StateManager::publish_state(bool from_timer)
   update_battery(from_timer);
 
   const bool need_home_pose =
-    state_ == RobotState::RETURNING || home_tracker_.has_home_pose();
+    state_machine_.is(RobotState::RETURNING) || home_tracker_.has_home_pose();
   const auto current = need_home_pose ? current_pose_in_home_frame() : std::nullopt;
   const std::optional<double> home_dist =
     home_tracker_.has_home_pose() ? home_tracker_.distance_to_home(current) : std::nullopt;
 
-  if (state_ == RobotState::RETURNING) {
+  if (state_machine_.is(RobotState::RETURNING)) {
     const auto & home = home_tracker_.home_pose();
     if (current && home_dist) {
       RCLCPP_INFO_THROTTLE(
@@ -408,7 +375,7 @@ void StateManager::publish_state(bool from_timer)
     }
   }
 
-  if (!ready_logged_ && has_odom_ && ready() && nav_client_ &&
+  if (!ready_logged_ && base_->has_odom() && ready() && nav_client_ &&
     nav_client_->action_server_is_ready())
   {
     ready_logged_ = true;
@@ -419,12 +386,13 @@ void StateManager::publish_state(bool from_timer)
   // use the topic frequency itself as a liveness signal.
   RobotState message;
   message.robot_id = robot_id_;
-  message.state = state_ == RobotState::IDLE && !ready() ? RobotState::NOT_READY : state_;
+  message.state = state_machine_.is(RobotState::IDLE) && !ready() ? RobotState::NOT_READY :
+    state_machine_.state();
   message.battery_percent = static_cast<float>(battery_monitor_.percent());
-  message.pose = pose_;
-  message.mission_distance = static_cast<float>(mission_distance_);
+  message.pose = base_->pose();
+  message.mission_distance = static_cast<float>(base_->mission_distance());
   message.distance_to_home = static_cast<float>(home_dist.value_or(0.0));
-  message.reason = state_ == RobotState::ERROR ? error_reason_ : "";
+  message.reason = state_machine_.is(RobotState::ERROR) ? state_machine_.error_reason() : "";
   message.slope = static_cast<uint8_t>(slope_detector_.slope());
   publisher_->publish(message);
   if (from_timer) {
@@ -445,7 +413,7 @@ void StateManager::nav_status_callback(const action_msgs::msg::GoalStatusArray::
       ++consecutive_aborts_;
     }
     if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
-      if (state_ == RobotState::RETURNING) {
+      if (state_machine_.is(RobotState::RETURNING)) {
         // A step toward a return off the robot's map is not the return; its result says what next.
         if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
           consecutive_aborts_ = 0;

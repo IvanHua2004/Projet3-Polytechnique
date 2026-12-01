@@ -38,52 +38,48 @@ void StateManager::reset_return_home()
 
 void StateManager::complete_return_home()
 {
-  if (state_ != RobotState::RETURNING) {
+  if (!state_machine_.is(RobotState::RETURNING)) {
     return;
   }
   reset_return_home();
-  navigation_active_ = false;
-  stop_robot();
-  transition_to(
+  base_->halt();
+  state_machine_.transition_to(
     RobotState::IDLE, "Returned to starting point (within 1m) and immobilized in stable posture");
 }
 
 void StateManager::abort_return_home(const std::string & reason)
 {
-  if (state_ != RobotState::RETURNING) {
+  if (!state_machine_.is(RobotState::RETURNING)) {
     return;
   }
   reset_return_home();
-  navigation_active_ = false;
-  stop_robot();
-  transition_to(RobotState::ERROR, reason);
+  base_->halt();
+  state_machine_.transition_to(RobotState::ERROR, reason);
 }
 
 std::optional<geometry_msgs::msg::Pose> StateManager::current_pose_in_home_frame() const
 {
   const std::string target_frame = home_tracker_.effective_frame_id();
-  if (tf_buffer_) {
-    try {
-      const auto transform =
-        tf_buffer_->lookupTransform(target_frame, robot_frame_, tf2::TimePointZero).transform;
-      geometry_msgs::msg::Pose pose;
-      pose.position.x = transform.translation.x;
-      pose.position.y = transform.translation.y;
-      pose.position.z = transform.translation.z;
-      pose.orientation = transform.rotation;
-      return pose;
-    } catch (const tf2::TransformException & ex) {
-      // Fall back to odometry below when the TF transform is not available yet.
-      RCLCPP_WARN_THROTTLE(
-        get_logger(), *get_clock(), timing::TF_FALLBACK_LOG_THROTTLE_MS,
-        "TF lookup %s -> %s failed (%s); falling back to odometry",
-        target_frame.c_str(), robot_frame_.c_str(), ex.what());
-    }
+  try {
+    const auto transform = base_->tf_buffer().lookupTransform(
+      target_frame, base_->frame(), tf2::TimePointZero).transform;
+    geometry_msgs::msg::Pose pose;
+    pose.position.x = transform.translation.x;
+    pose.position.y = transform.translation.y;
+    pose.position.z = transform.translation.z;
+    pose.orientation = transform.rotation;
+    return pose;
+  } catch (const tf2::TransformException & ex) {
+    // Fall back to odometry below when the TF transform is not available yet.
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), timing::TF_FALLBACK_LOG_THROTTLE_MS,
+      "TF lookup %s -> %s failed (%s); falling back to odometry",
+      target_frame.c_str(), base_->frame().c_str(), ex.what());
   }
-  if (!has_odom_) {
+  if (!base_->has_odom()) {
     return std::nullopt;
   }
-  return home_tracker_.odom_pose_in_home_frame(pose_);
+  return home_tracker_.odom_pose_in_home_frame(base_->pose());
 }
 
 std::optional<double> StateManager::distance_to_home() const
@@ -98,14 +94,14 @@ bool StateManager::rth_arrived() const
 
 bool StateManager::return_home()
 {
-  if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING ||
+  if (state_machine_.is(RobotState::ERROR) || state_machine_.is(RobotState::RETURNING) ||
     !home_tracker_.has_home_pose() || !ready())
   {
     return false;
   }
 
-  if (state_ != RobotState::IDLE && state_ != RobotState::EXPLORING &&
-    state_ != RobotState::NAVIGATING)
+  if (!state_machine_.is(RobotState::IDLE) && !state_machine_.is(RobotState::EXPLORING) &&
+    !state_machine_.is(RobotState::NAVIGATING))
   {
     return false;
   }
@@ -116,7 +112,8 @@ bool StateManager::return_home()
   battery_monitor_.on_return_home_started();
   rth_progress_ = Progress{};
 
-  transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
+  state_machine_.transition_to(
+    RobotState::RETURNING, "RTH command received, navigating to starting point");
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions
@@ -124,7 +121,7 @@ bool StateManager::return_home()
   const bool waiting_for_stop = stop_active_behavior(
     [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture) {
       rth_stop_pending_ = false;
-      if (state_ != RobotState::RETURNING) {
+      if (!state_machine_.is(RobotState::RETURNING)) {
         return;
       }
       // Give Nav2 and controller_server time to cleanly halt the previous goal
@@ -132,9 +129,9 @@ bool StateManager::return_home()
         timing::RTH_AFTER_STOP_DELAY,
         [this]() {
           cancel_rth_retry();
-          if (state_ == RobotState::RETURNING) {
+          if (state_machine_.is(RobotState::RETURNING)) {
             send_return_home_goal();
-            navigation_active_ = true;
+            base_->set_navigation_active(true);
           }
         });
     });
@@ -144,7 +141,7 @@ bool StateManager::return_home()
   rth_stop_pending_ = false;
 
   send_return_home_goal();
-  navigation_active_ = true;
+  base_->set_navigation_active(true);
   return true;
 }
 
@@ -191,7 +188,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
 {
   if (!goal_handle) {
     RCLCPP_WARN(get_logger(), "Nav2 rejected the return-home goal.");
-    if (state_ != RobotState::RETURNING) {
+    if (!state_machine_.is(RobotState::RETURNING)) {
       return;
     }
     if (rth_retry_count_ < max_rth_retries_) {
@@ -202,7 +199,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
         timing::RTH_RETRY_DELAY,
         [this]() {
           cancel_rth_retry();
-          if (state_ == RobotState::RETURNING) {
+          if (state_machine_.is(RobotState::RETURNING)) {
             send_return_home_goal();
           }
         });
@@ -224,7 +221,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
 void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedResult & result)
 {
   rth_goal_handle_.reset();
-  if (state_ != RobotState::RETURNING) {
+  if (!state_machine_.is(RobotState::RETURNING)) {
     return;
   }
 
@@ -267,7 +264,7 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
       timing::RTH_ABORT_RETRY_DELAY,
       [this]() {
         cancel_rth_retry();
-        if (state_ == RobotState::RETURNING) {
+        if (state_machine_.is(RobotState::RETURNING)) {
           send_return_home_goal();
         }
       });

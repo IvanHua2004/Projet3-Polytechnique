@@ -9,12 +9,12 @@ namespace go2_state_manager
 
 bool StateManager::self_identify()
 {
-  if (state_ == RobotState::ERROR || state_ == RobotState::IDENTIFYING) {
+  if (state_machine_.is(RobotState::ERROR) || state_machine_.is(RobotState::IDENTIFYING)) {
     return false;
   }
 
-  previous_state_ = state_;
-  transition_to(RobotState::IDENTIFYING, "Self-identify gesture requested");
+  previous_state_ = state_machine_.state();
+  state_machine_.transition_to(RobotState::IDENTIFYING, "Self-identify gesture requested");
   identify_started_ = std::chrono::steady_clock::now();
   identify_timer_ = create_wall_timer(timing::IDENTIFY_FRAME_PERIOD, [this]() {play_identify();});
   return true;
@@ -22,7 +22,7 @@ bool StateManager::self_identify()
 
 void StateManager::play_identify()
 {
-  if (state_ != RobotState::IDENTIFYING) {
+  if (!state_machine_.is(RobotState::IDENTIFYING)) {
     return;
   }
   const auto now_steady = std::chrono::steady_clock::now();
@@ -31,7 +31,7 @@ void StateManager::play_identify()
     stop_identify(previous_state_);
     return;
   }
-  body_pose_publisher_->publish(identify_pose(identify_gesture_, elapsed));
+  base_->publish_body_pose(identify_pose(identify_gesture_, elapsed));
 }
 
 void StateManager::stop_identify(uint8_t next_state)
@@ -42,8 +42,8 @@ void StateManager::stop_identify(uint8_t next_state)
   }
   geometry_msgs::msg::Pose neutral;
   neutral.orientation.w = 1.0;
-  body_pose_publisher_->publish(neutral);
-  transition_to(next_state, "Self-identify gesture finished");
+  base_->publish_body_pose(neutral);
+  state_machine_.transition_to(next_state, "Self-identify gesture finished");
 }
 
 void StateManager::self_identify_callback(
@@ -55,17 +55,17 @@ void StateManager::self_identify_callback(
     response->message = wrong_robot_message(request->robot_id);
     return;
   }
-  if (state_ == RobotState::IDENTIFYING) {
+  if (state_machine_.is(RobotState::IDENTIFYING)) {
     response->success = false;
     response->message = "Identification déjà en cours";
     return;
   }
-  if (state_ == RobotState::ERROR) {
+  if (state_machine_.is(RobotState::ERROR)) {
     response->success = false;
     response->message = "Le robot est en erreur";
     return;
   }
-  if (state_ != RobotState::IDLE) {
+  if (!state_machine_.is(RobotState::IDLE)) {
     response->success = false;
     response->message = "Une mission est en cours";
     return;

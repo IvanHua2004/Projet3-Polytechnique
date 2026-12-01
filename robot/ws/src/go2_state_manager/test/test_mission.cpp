@@ -13,26 +13,26 @@ TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
   EXPECT_TRUE(manager->mission_start_pending_);
   spin_nodes();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   EXPECT_TRUE(manager->stop_mission());
   EXPECT_TRUE(manager->mission_stop_pending_);
   spin_nodes();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->base_->navigation_active_);
 }
 
 TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
 {
   EXPECT_FALSE(manager->stop_mission());
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::STARTING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::STARTING);
   spin_nodes();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_TRUE(manager->stop_mission());
   spin_nodes();
 
-  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  manager->state_machine_.transition_to(go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_FALSE(manager->return_home());
   EXPECT_FALSE(manager->self_identify());
@@ -41,41 +41,41 @@ TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
 TEST_F(StateManagerTest, RejectsUnregisteredBehavior)
 {
   EXPECT_FALSE(manager->start_mission("unknown_behavior"));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, RejectsRegisteredBehaviorWhenServiceIsUnavailable)
 {
   EXPECT_FALSE(manager->start_mission("straight_line_test"));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, ExplorationCompletionReturnsToIdle)
 {
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   auto completion = std::make_shared<go2_msgs::msg::ExplorationStatus>();
   completion->status = go2_msgs::msg::ExplorationStatus::SUCCEEDED;
   manager->exploration_status_callback(completion);
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->base_->navigation_active_);
 }
 
 TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
 {
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
   failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
   manager->exploration_status_callback(failure);
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->base_->navigation_active_);
 }
 
 TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
@@ -83,13 +83,13 @@ TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
   manager->odom_callback(std::make_shared<nav_msgs::msg::Odometry>());
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
   failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
   manager->exploration_status_callback(failure);
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
@@ -111,7 +111,7 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 3.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -123,7 +123,7 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
   manager->odom_callback(odom);
   ASSERT_TRUE(manager->stop_mission());
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 8.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 7.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -135,7 +135,7 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
   manager->odom_callback(odom);
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 10.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 11.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -152,7 +152,7 @@ TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturn
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   odom->pose.pose.position.x = 6.0;
   odom->pose.pose.position.y = 4.0;
@@ -160,7 +160,7 @@ TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturn
   ASSERT_TRUE(manager->stop_mission());
   spin_nodes();
 
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 6.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 4.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -170,7 +170,7 @@ TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturn
   manager->battery_monitor_.set_percent(manager->battery_monitor_.low_threshold() - 1.0);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   // Moving away from the new home triggers RTH toward (6.0, 4.0), not (0.0, 0.0).
   odom->pose.pose.position.x = 9.0;
@@ -178,7 +178,7 @@ TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturn
   manager->odom_callback(odom);
   manager->publish_state();
   manager->return_home_on_low_battery();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 6.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 4.0);
 }
@@ -198,14 +198,14 @@ TEST_F(StateManagerTest, StopManualTrajectoryMakesStoppedPositionNewHome)
   manager->trajectory_index_ = 0;
   manager->trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
   manager->geofence_policy_.set_entering(false);
-  manager->transition_to(go2_msgs::msg::RobotState::NAVIGATING);
+  manager->state_machine_.transition_to(go2_msgs::msg::RobotState::NAVIGATING);
 
   odom->pose.pose.position.x = 4.0;
   odom->pose.pose.position.y = 2.0;
   manager->odom_callback(odom);
 
   ASSERT_TRUE(manager->stop_mission());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -228,7 +228,7 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingConfiguredHomeOffset)
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.5);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 5.0);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -250,11 +250,11 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingTfWhenAvailable)
   transform.transform.translation.x = 4.2;
   transform.transform.translation.y = -1.3;
   transform.transform.rotation.w = 1.0;
-  manager->tf_buffer_->setTransform(transform, "test", true);
+  manager->base_->tf_buffer_->setTransform(transform, "test", true);
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.2);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.3);
   ASSERT_TRUE(manager->distance_to_home().has_value());
@@ -262,7 +262,7 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingTfWhenAvailable)
 
   transform.transform.translation.x = 7.2;
   transform.transform.translation.y = 2.7;
-  manager->tf_buffer_->setTransform(transform, "test", true);
+  manager->base_->tf_buffer_->setTransform(transform, "test", true);
   ASSERT_TRUE(manager->distance_to_home().has_value());
   EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 5.0);
 }
@@ -289,7 +289,7 @@ TEST_F(StateManagerTest, RejectedStartMissionPreservesPreviousHomePose)
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 1.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
 }
@@ -301,7 +301,7 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
 
   manager->battery_monitor_.set_percent(29.0);
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   auto start_request = std::make_shared<go2_msgs::srv::StartMission::Request>();
   auto start_response = std::make_shared<go2_msgs::srv::StartMission::Response>();
@@ -310,5 +310,5 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
 
   EXPECT_FALSE(start_response->success);
   EXPECT_EQ(start_response->message, "Batterie trop faible pour lancer une mission");
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }

@@ -23,7 +23,7 @@ void walk(go2_state_manager::StateManager & manager, bool patrol)
   manager.trajectory_index_ = 0;
   manager.patrol_ = patrol;
   manager.trajectory_status_ = TrajectoryStatus::RUNNING;
-  manager.transition_to(RobotState::NAVIGATING);
+  manager.state_machine_.transition_to(RobotState::NAVIGATING);
 }
 
 }  // namespace
@@ -140,7 +140,7 @@ TEST_F(PatrolMappingTest, MappingResumesHoweverThePatrolEnds)
     ASSERT_TRUE(settle());
     ASSERT_TRUE(mapping_paused());
 
-    manager->transition_to(next, "end of the patrol");
+    manager->state_machine_.transition_to(next, "end of the patrol");
     ASSERT_TRUE(settle());
     EXPECT_FALSE(mapping_paused()) << "state " << static_cast<int>(next);
   }
@@ -221,6 +221,6 @@ TEST_F(PatrolMappingTest, APatrolRunsWithoutSlam)
   walk(*manager, true);
   spin_for(1100ms);
 
-  EXPECT_EQ(manager->state_, RobotState::NAVIGATING);
+  EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
 }

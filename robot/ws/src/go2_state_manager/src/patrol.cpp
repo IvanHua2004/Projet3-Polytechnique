@@ -41,7 +41,7 @@ void StateManager::arrive_at_checkpoint()
 {
   patrol_skipped_ = 0;
   trajectory_abort_count_ = 0;
-  stop_robot();
+  base_->stop();
   trajectory_message_ = "Pause au " + checkpoint_label();
   publish_trajectory_status();
 
@@ -68,7 +68,7 @@ void StateManager::finish_dwell()
   if (!dwell_timer_) {
     return;
   }
-  if (state_ != RobotState::NAVIGATING || !patrol_) {
+  if (!state_machine_.is(RobotState::NAVIGATING) || !patrol_) {
     stop_dwell();
     return;
   }

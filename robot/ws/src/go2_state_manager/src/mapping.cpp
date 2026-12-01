@@ -9,7 +9,7 @@ namespace go2_state_manager
 
 bool StateManager::patrolling() const
 {
-  return state_ == RobotState::NAVIGATING && patrol_ &&
+  return state_machine_.is(RobotState::NAVIGATING) && patrol_ &&
          trajectory_status_ == TrajectoryStatus::RUNNING;
 }
 

@@ -61,7 +61,7 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
     clear_geofence_state();
   }
 
-  if (state_ == RobotState::NAVIGATING) {
+  if (state_machine_.is(RobotState::NAVIGATING)) {
     // A patrol walks its whole loop again, the checkpoints behind it too.
     const std::size_t from = patrol_ ? 0 : trajectory_index_;
     if (geofence_policy_.entering()) {
@@ -104,7 +104,7 @@ std::optional<std::size_t> StateManager::first_waypoint_outside(
 
 bool StateManager::can_reenter_geofence() const
 {
-  const bool idle = state_ == RobotState::IDLE &&
+  const bool idle = state_machine_.is(RobotState::IDLE) &&
     !mission_start_pending_ && !mission_stop_pending_;
   const bool battery_unavailable = battery_monitor_.is_depleted() || is_battery_low();
   const bool nav_ready = ready() && nav_client_ && nav_client_->action_server_is_ready();
@@ -116,7 +116,7 @@ void StateManager::enter_geofence_if_outside()
   if (!can_reenter_geofence()) {
     return;
   }
-  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  const std::optional<go2_nav::ZonePoint> position = base_->position_in_map();
   if (!position) {
     return;  // tried again at the next tick
   }
@@ -142,12 +142,12 @@ void StateManager::reaim_geofence_entry()
   // Each robot works out where the others walk in from where they stand now, but one that set off
   // earlier aimed from where it stood then: the two may aim at one point. Aimed again as they walk,
   // they agree.
-  if (state_ != RobotState::NAVIGATING || !geofence_policy_.entering() ||
+  if (!state_machine_.is(RobotState::NAVIGATING) || !geofence_policy_.entering() ||
     !geofence_policy_.zone() || trajectory_.size() != 1)
   {
     return;
   }
-  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  const std::optional<go2_nav::ZonePoint> position = base_->position_in_map();
   if (!position) {
     return;
   }
@@ -171,32 +171,21 @@ void StateManager::reaim_geofence_entry()
 std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(
   const go2_nav::ZonePoint & position) const
 {
-  const std::string name = go2_nav::robot_name(robot_frame_);
+  const std::string name = go2_nav::robot_name(base_->frame());
   std::vector<go2_nav::NamedPoint> robots =
-    go2_nav::other_robots(*tf_buffer_, MAP_FRAME, name, "base_footprint", now());
+    go2_nav::other_robots(base_->tf_buffer(), MAP_FRAME, name, "base_footprint", now());
   robots.push_back({name, position});
   return go2_nav::shared_entry_point(
     *geofence_policy_.zone(), robots, name, geofence_policy_.robot_radius());
-}
-
-std::optional<go2_nav::ZonePoint> StateManager::robot_position_in_map() const
-{
-  try {
-    const auto transform =
-      tf_buffer_->lookupTransform(MAP_FRAME, robot_frame_, tf2::TimePointZero).transform;
-    return go2_nav::ZonePoint{transform.translation.x, transform.translation.y};
-  } catch (const tf2::TransformException &) {
-    return std::nullopt;
-  }
 }
 
 go2_nav::ZonePoint StateManager::nav_step(const go2_nav::ZonePoint & goal) const
 {
   // Inside the zone, the outside is lethal to the planner.
   const std::optional<go2_nav::Geofence> allowed =
-    geofence_policy_.shrunk_if_inside(robot_position_in_map());
+    geofence_policy_.shrunk_if_inside(base_->position_in_map());
   return go2_nav::step_on_own_map(
-    *tf_buffer_, MAP_FRAME, own_map_.get(), goal,
+    base_->tf_buffer(), MAP_FRAME, own_map_.get(), goal,
     geofence_policy_.robot_radius() + go2_nav::STEP_CLEARANCE_MARGIN,
     allowed ? &*allowed : nullptr);
 }
@@ -210,7 +199,7 @@ void StateManager::set_geofence_callback(
     response->message = wrong_robot_message(request->robot_id);
     return;
   }
-  if (state_ == RobotState::RETURNING && !request->vertices.empty()) {
+  if (state_machine_.is(RobotState::RETURNING) && !request->vertices.empty()) {
     response->success = false;
     response->message = "La zone de sécurité est indisponible pendant le retour à la base";
     return;

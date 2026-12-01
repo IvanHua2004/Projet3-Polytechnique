@@ -15,12 +15,8 @@
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
-#include "geometry_msgs/msg/twist.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
-#include "go2_msgs/msg/patrol_snapshot.hpp"
-#include "go2_msgs/msg/robot_state.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
-#include "go2_msgs/msg/trajectory_status.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
 #include "go2_msgs/srv/return_home.hpp"
 #include "go2_msgs/srv/self_identify.hpp"
@@ -40,34 +36,24 @@
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
+#include "go2_state_manager/internals.hpp"
 #include "go2_state_manager/pose_math.hpp"
-#include "go2_state_manager/slope_detector.hpp"
 #include "go2_state_manager/progress.hpp"
-#include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "go2_state_manager/robot_base.hpp"
+#include "go2_state_manager/ros_types.hpp"
+#include "go2_state_manager/slope_detector.hpp"
+#include "go2_state_manager/state_machine.hpp"
 #include "nav2_msgs/srv/manage_lifecycle_nodes.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "slam_toolbox/srv/pause.hpp"
 #include "std_srvs/srv/trigger.hpp"
-#include "tf2_ros/buffer.h"
-#include "tf2_ros/transform_listener.h"
-
-#ifndef STATE_MANAGER_INTERNALS
-#define STATE_MANAGER_INTERNALS private
-#endif
 
 namespace go2_state_manager
 {
-
-using NavigateToPose = nav2_msgs::action::NavigateToPose;
-using GoalHandleNavigateToPose = rclcpp_action::ClientGoalHandle<NavigateToPose>;
-using RobotState = go2_msgs::msg::RobotState;
-using TrajectoryStatus = go2_msgs::msg::TrajectoryStatus;
-using PatrolSnapshot = go2_msgs::msg::PatrolSnapshot;
 
 class StateManager final : public rclcpp::Node
 {
@@ -84,8 +70,7 @@ STATE_MANAGER_INTERNALS:
   void check_controller_active();
   bool valid_robot(const std::string & requested_robot_id) const;
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
-  void transition_to(uint8_t next_state, const std::string & reason = "");
-  void stop_robot();
+  void on_leaving_state(uint8_t state, const std::string & reason);
   void publish_state(bool from_timer = false);
   void nav_status_callback(const action_msgs::msg::GoalStatusArray::SharedPtr message);
 
@@ -164,7 +149,6 @@ STATE_MANAGER_INTERNALS:
   void enter_geofence_if_outside();
   // While walking in: to the point the robots agree on now, once it has moved.
   void reaim_geofence_entry();
-  std::optional<go2_nav::ZonePoint> robot_position_in_map() const;
   // Where this robot walks into the zone, clear of where the other robots walk in or stand.
   std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
   // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
@@ -219,24 +203,16 @@ STATE_MANAGER_INTERNALS:
   HomePoseTracker home_tracker_;
   GeofencePolicy geofence_policy_;
 
+  StateMachine state_machine_;
+  std::unique_ptr<RobotBase> base_;
+
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
-  double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
-  double linear_speed_{0.0};
-  PlanarVector velocity_{0.0, 0.0};
   SlopeDetector slope_detector_{SlopeThresholds{}};
-  double angular_speed_{0.0};
-  double mission_distance_{0.0};
-  bool has_odom_{false};
-  bool navigation_active_{false};
   bool mission_start_pending_{false};
   bool mission_stop_pending_{false};
   std::string active_algorithm_;
-  uint8_t state_{RobotState::IDLE};
-  std::string error_reason_;
   int consecutive_aborts_{0};
-  geometry_msgs::msg::Pose pose_;
-  rclcpp::Time last_odom_;
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
   bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};
@@ -296,9 +272,6 @@ STATE_MANAGER_INTERNALS:
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};
-  std::string robot_frame_;
-  std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
-  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   std::optional<rclcpp::Time> tilted_since_;
   bool fall_reported_{false};
   IdentifyGesture identify_gesture_;
@@ -306,8 +279,6 @@ STATE_MANAGER_INTERNALS:
   std::map<std::string, BehaviorClients> behavior_clients_;
 
   rclcpp::Publisher<RobotState>::SharedPtr publisher_;
-  rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr body_pose_publisher_;
-  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
   rclcpp::Publisher<PatrolSnapshot>::SharedPtr patrol_snapshot_publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;

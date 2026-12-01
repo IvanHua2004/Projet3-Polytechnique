@@ -15,7 +15,7 @@ constexpr double WALK = 0.2;
 
 void climb(go2_state_manager::StateManager & manager, double seconds)
 {
-  manager.velocity_ = {WALK, 0.0};
+  manager.base_->velocity_ = {WALK, 0.0};
   for (double t = PERIOD; t <= seconds; t += PERIOD) {
     auto message = std::make_shared<sensor_msgs::msg::Imu>();
     message->orientation.y = std::sin(-RAMP_RAD / 2.0);
@@ -32,7 +32,7 @@ TEST_F(StateManagerTest, ClimbingTheRampIsSentAsUphill)
   climb(*manager, 3.0);
 
   EXPECT_EQ(manager->slope_detector_.slope(), go2_state_manager::Slope::UP);
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, TheSlopeThresholdsAreParameters)

@@ -43,10 +43,10 @@ void StateManager::report_fall(const Tilt & tilt)
     tilt.roll * RAD_TO_DEG, tilt.pitch * RAD_TO_DEG);
   // Whatever was driving the robot (exploration, return home) must stop too,
   // or it keeps sending velocity commands to a robot lying on its side.
-  navigation_active_ = false;
+  base_->set_navigation_active(false);
   reset_return_home();
   stop_active_behavior();
-  stop_robot();
+  base_->stop();
 
   // The alert goes out before ERROR: the ground station ends the robot's
   // mission on ERROR and would then drop the alert from the mission log.
@@ -56,7 +56,7 @@ void StateManager::report_fall(const Tilt & tilt)
   alert.stamp = get_clock()->now();
   safety_alert_publisher_->publish(alert);
 
-  transition_to(RobotState::ERROR, reason);
+  state_machine_.transition_to(RobotState::ERROR, reason);
 }
 
 }  // namespace go2_state_manager

@@ -24,13 +24,13 @@ std::string StateManager::trajectory_refusal(
   if (const auto outside = first_waypoint_outside(waypoints)) {
     return "Le point " + std::to_string(*outside + 1) + " est hors de la zone de sécurité";
   }
-  if (state_ == RobotState::ERROR) {
+  if (state_machine_.is(RobotState::ERROR)) {
     return "Le robot est en erreur";
   }
   if (!ready()) {
     return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
-  if (state_ != RobotState::IDLE || mission_start_pending_ || mission_stop_pending_) {
+  if (!state_machine_.is(RobotState::IDLE) || mission_start_pending_ || mission_stop_pending_) {
     return "Le robot est occupé";
   }
   if (is_battery_low()) {
@@ -68,8 +68,8 @@ void StateManager::start_trajectory(
   trajectory_status_ = TrajectoryStatus::RUNNING;
   trajectory_message_ = geofence_policy_.entering() ?
     "Entrée dans la zone de sécurité" : "En route vers le " + checkpoint_label();
-  transition_to(RobotState::NAVIGATING, reason);
-  navigation_active_ = true;
+  state_machine_.transition_to(RobotState::NAVIGATING, reason);
+  base_->set_navigation_active(true);
   send_trajectory_goal();
   publish_trajectory_status();
 }
@@ -130,7 +130,7 @@ void StateManager::send_trajectory_goal()
 void StateManager::trajectory_result(rclcpp_action::ResultCode code)
 {
   trajectory_goal_handle_.reset();
-  if (state_ != RobotState::NAVIGATING) {
+  if (!state_machine_.is(RobotState::NAVIGATING)) {
     return;
   }
   const bool retry =
@@ -185,7 +185,7 @@ void StateManager::step_trajectory()
   // At the edge of its map: aim again once SLAM has drawn what it now sees. A waypoint just past
   // that edge may never get onto the map: near enough, it is reached.
   const geometry_msgs::msg::Point & waypoint = trajectory_.at(trajectory_index_);
-  const std::optional<go2_nav::ZonePoint> position = robot_position_in_map();
+  const std::optional<go2_nav::ZonePoint> position = base_->position_in_map();
   const double distance = position ?
     std::hypot(position->x - waypoint.x, position->y - waypoint.y) :
     std::numeric_limits<double>::infinity();
@@ -213,7 +213,7 @@ void StateManager::resend_trajectory_goal_after(std::chrono::milliseconds delay)
   trajectory_step_timer_ = create_wall_timer(
     delay, [this, sequence]() {
       trajectory_step_timer_->cancel();
-      if (sequence == trajectory_goal_sequence_ && state_ == RobotState::NAVIGATING) {
+      if (sequence == trajectory_goal_sequence_ && state_machine_.is(RobotState::NAVIGATING)) {
         send_trajectory_goal();
       }
     });
@@ -238,7 +238,8 @@ void StateManager::advance_trajectory()
 
 void StateManager::cliff_stop_callback(const go2_msgs::msg::SafetyAlert & stop)
 {
-  if (stop.cause != go2_msgs::msg::SafetyAlert::CLIFF || state_ != RobotState::NAVIGATING ||
+  if (stop.cause != go2_msgs::msg::SafetyAlert::CLIFF ||
+    !state_machine_.is(RobotState::NAVIGATING) ||
     trajectory_status_ != TrajectoryStatus::RUNNING || geofence_policy_.entering() ||
     (trajectory_goal_sent_at_ &&
     (get_clock()->now() - *trajectory_goal_sent_at_).seconds() < timing::CLIFF_GRACE_SECONDS))
@@ -271,9 +272,8 @@ void StateManager::abandon_trajectory(uint8_t status, const std::string & messag
 void StateManager::end_trajectory(uint8_t status, const std::string & message)
 {
   abandon_trajectory(status, message);
-  navigation_active_ = false;
-  stop_robot();
-  transition_to(RobotState::IDLE, message);
+  base_->halt();
+  state_machine_.transition_to(RobotState::IDLE, message);
 }
 
 void StateManager::clear_trajectory()
@@ -285,7 +285,7 @@ void StateManager::clear_trajectory()
   patrol_lap_ = 0;
   trajectory_status_ = TrajectoryStatus::IDLE;
   trajectory_message_.clear();
-  stop_robot();
+  base_->stop();
   publish_trajectory_status();
 }
 

@@ -9,19 +9,15 @@ namespace go2_state_manager
 
 void StateManager::update_battery(bool from_timer)
 {
-  // Angular motion counts as movement too: rotations consume more power
-  // even when the planar linear velocity is near zero.
-  const bool moving = linear_speed_ > moving_speed_threshold_ ||
-    angular_speed_ > moving_speed_threshold_;
   // Use elapsed time instead of subtracting a fixed amount per callback so
   // battery drain remains correct if the executor is delayed.
   const bool at_minimum = battery_monitor_.update(
-    std::chrono::steady_clock::now(), moving, !(from_timer && !has_odom_));
+    std::chrono::steady_clock::now(), base_->moving(), !(from_timer && !base_->has_odom()));
 
   if (at_minimum) {
     stop_for_depleted_battery();
   } else if (battery_monitor_.is_depleted()) {
-    stop_robot();
+    base_->stop();
   }
 }
 
@@ -30,19 +26,22 @@ void StateManager::stop_for_depleted_battery()
   if (!battery_monitor_.try_mark_depleted()) {
     return;
   }
-  navigation_active_ = false;
+  base_->set_navigation_active(false);
   cancel_rth_retry();
   cancel_rth_goal();
   stop_active_behavior();
-  stop_robot();
-  transition_to(RobotState::IDLE, "Battery depleted; mission stopped and robot halted");
+  base_->stop();
+  state_machine_.transition_to(
+    RobotState::IDLE, "Battery depleted; mission stopped and robot halted");
   RCLCPP_WARN(get_logger(), "Battery depleted; cancelling navigation and holding zero velocity");
 }
 
 void StateManager::return_home_on_low_battery()
 {
   const bool mission_pending = mission_start_pending_ || mission_stop_pending_;
-  if (!battery_monitor_.should_trigger_return_home(state_, mission_pending, away_from_home())) {
+  if (!battery_monitor_.should_trigger_return_home(state_machine_.state(), mission_pending,
+      away_from_home()))
+  {
     return;
   }
   RCLCPP_WARN(
