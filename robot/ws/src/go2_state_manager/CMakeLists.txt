@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
 find_package(go2_nav REQUIRED)
@@ -22,6 +23,7 @@ find_package(tf2_ros REQUIRED)
 
 set(STATE_MANAGER_DEPENDENCIES
   action_msgs
+  controller_manager_msgs
   geometry_msgs
   go2_msgs
   nav2_msgs
@@ -107,6 +109,7 @@ if(BUILD_TESTING)
     test/test_geofence.cpp
     test/test_identify.cpp
     test/test_mission.cpp
+    test/test_nav2_restart.cpp
     test/test_odometry.cpp
     test/test_patrol.cpp
     test/test_return_home.cpp

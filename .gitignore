@@ -3,6 +3,7 @@ build/
 install/
 log/
 trials/
+.ros_packages
 
 # --- VS Code ---
 .vscode/

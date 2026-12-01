@@ -42,8 +42,9 @@ html {
      Scales fluidly with the viewport instead of jumping at fixed
      breakpoints: 16px at a 13" laptop (~1280px), 20px at a 16" laptop
      (~1920px), up to 32px on a 4K display (3840px). Below ~770px it holds
-     at 14px so phones and tablets keep readable text. */
-  font-size: clamp(14px, 8px + 0.625vw, 32px);
+     at 14px so phones and tablets keep readable text. The height bound
+     keeps ultrawide screens from scaling past what their height can hold. */
+  font-size: clamp(14px, min(8px + 0.625vw, 8px + 1.3vh), 32px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -52,6 +53,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -63,7 +65,41 @@ body {
 /* Notched phones in landscape: keep content clear of the camera cutout and
    rounded corners (pairs with viewport-fit=cover in index.html). */
 body {
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+app-root {
+  display: block;
+  height: 100%;
+}
+
+/* Every routed page: its content fills the screen when it fits and scrolls
+   when it does not. Its blocks may grow but must never shrink below their
+   content (flex: 1 0 ...), or they overlap on short screens. */
+router-outlet + * {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-block: min(6rem, 18dvh);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+@media (pointer: coarse) {
+  button,
+  input[type='number'],
+  input[type='text'],
+  input[type='color'] {
+    min-height: 44px;
+  }
+
+  /* iOS zooms the page in on focus below 16px. */
+  input[type='number'],
+  input[type='text'] {
+    font-size: max(16px, 1em) !important;
+  }
 }
 
 /* Shared status color utilities: reused by the robot list, the robot detail
