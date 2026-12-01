@@ -243,7 +243,7 @@ void StateManager::report_communication_error(const std::string & reason)
 
 bool StateManager::has_initial_pose() const
 {
-  return has_initial_pose_;
+  return home_tracker_.has_home_pose();
 }
 
 bool StateManager::is_ready() const

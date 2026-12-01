@@ -113,7 +113,7 @@ TEST_F(StateManagerTest, GroundStationLossFallsBackToSafeStopIfReturnHomeNotPoss
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
-  manager->has_initial_pose_ = false;
+  manager->home_tracker_.set_has_home_pose(false);
   manager->fallback_service_->set_fallback_behavior("return_to_base");
   manager->fallback_service_->heartbeat_received_ = true;
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
