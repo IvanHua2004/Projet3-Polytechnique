@@ -95,6 +95,21 @@ TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
 }
 
+// Nav2 is up long before the legs: a mission started then cannot walk.
+TEST_F(StateManagerTest, WaitingForTheLegControllerPublishesNotReadyAndRefusesMissions)
+{
+  manager->wait_for_controller_ = "joint_group_effort_controller";
+  manager->publish_state();
+  spin_nodes();
+  EXPECT_FALSE(manager->ready());
+  EXPECT_FALSE(manager->start_mission("frontier_exploration"));
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  manager->controller_active_ = true;
+  EXPECT_TRUE(manager->ready());
+  EXPECT_TRUE(manager->start_mission("frontier_exploration"));
+}
+
 // Nav2's action server is up from its configure on, seconds before Nav2 takes goals: a robot
 // called ready then had its first goal refused.
 TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActionServerIsUp)
