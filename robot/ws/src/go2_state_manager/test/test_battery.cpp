@@ -157,6 +157,8 @@ TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  odom->pose.pose.position.x = 5.0;
+  manager->odom_callback(odom);
   manager->battery_monitor_.set_percent(45.0);
 
   request->robot_id = "go2";
