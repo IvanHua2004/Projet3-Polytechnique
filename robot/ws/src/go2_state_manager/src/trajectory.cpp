@@ -216,7 +216,7 @@ void StateManager::advance_trajectory()
 void StateManager::cliff_stop_callback(const go2_msgs::msg::SafetyAlert & stop)
 {
   if (stop.cause != go2_msgs::msg::SafetyAlert::CLIFF || state_ != RobotState::NAVIGATING ||
-    trajectory_status_ != TrajectoryStatus::RUNNING || entering_geofence_ ||
+    trajectory_status_ != TrajectoryStatus::RUNNING || geofence_policy_.entering() ||
     (trajectory_goal_sent_at_ &&
     (get_clock()->now() - *trajectory_goal_sent_at_).seconds() < timing::CLIFF_GRACE_SECONDS))
   {
