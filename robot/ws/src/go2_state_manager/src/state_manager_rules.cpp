@@ -1,6 +1,10 @@
 // Copyright 2026 INF3995-102
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdio>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -9,6 +13,12 @@
 
 namespace go2_state_manager
 {
+
+namespace
+{
+constexpr double RAD_TO_DEG = 180.0 / M_PI;
+constexpr std::size_t FALL_REASON_SIZE = 96;
+}  // namespace
 
 bool StateManager::start_mission(const std::string & algorithm_id)
 {
@@ -210,6 +220,136 @@ void StateManager::exploration_status_callback(
       state_machine_.transition_to(RobotState::IDLE, "Exploration ended (status FAILED)");
     }
   }
+}
+
+void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
+{
+  if (!geofence_->apply(std::move(zone))) {
+    return;
+  }
+
+  if (state_machine_.is(RobotState::NAVIGATING)) {
+    // A patrol walks its whole loop again, the checkpoints behind it too.
+    const std::size_t from = patrol_->active() ? 0 : trajectory_->index();
+    const auto outside =
+      geofence_policy_.first_waypoint_outside(trajectory_->waypoints(), from);
+    if (geofence_policy_.entering()) {
+      // Sent again towards the new zone at the next tick.
+      trajectory_->end(
+        TrajectoryStatus::CANCELED,
+        geofence_policy_.zone() ?
+        "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
+    } else if (outside) {
+      trajectory_->end(
+        TrajectoryStatus::BLOCKED,
+        "Le point " + std::to_string(*outside + 1) +
+        " est hors de la nouvelle zone de sécurité");
+    }
+  }
+  geofence_policy_.set_reentry_pending(geofence_policy_.zone().has_value());
+}
+
+bool StateManager::can_reenter_geofence() const
+{
+  const bool idle = state_machine_.is(RobotState::IDLE) && !missions_->pending();
+  const bool battery_unavailable = battery_monitor_.is_depleted() || is_battery_low();
+  const bool nav_ready = readiness_->ready() && readiness_->nav2_server_ready();
+  return geofence_policy_.can_reenter(idle, battery_unavailable, nav_ready);
+}
+
+void StateManager::enter_geofence_if_outside()
+{
+  if (!can_reenter_geofence()) {
+    return;
+  }
+  if (const auto entry = geofence_->entry_if_outside()) {
+    trajectory_->start({entry->target}, entry->reason, true);
+  }
+}
+
+void StateManager::reaim_geofence_entry()
+{
+  if (!state_machine_.is(RobotState::NAVIGATING) || !geofence_policy_.entering() ||
+    !geofence_policy_.zone() || trajectory_->waypoints().size() != 1)
+  {
+    return;
+  }
+  if (const auto moved = geofence_->moved_entry(trajectory_->waypoints().front())) {
+    trajectory_->retarget(*moved);
+  }
+}
+
+void StateManager::update_battery(bool from_timer)
+{
+  // Use elapsed time instead of subtracting a fixed amount per callback so
+  // battery drain remains correct if the executor is delayed.
+  const bool at_minimum = battery_monitor_.update(
+    std::chrono::steady_clock::now(), base_->moving(), !(from_timer && !base_->has_odom()));
+
+  if (at_minimum) {
+    stop_for_depleted_battery();
+  } else if (battery_monitor_.is_depleted()) {
+    base_->stop();
+  }
+}
+
+void StateManager::stop_for_depleted_battery()
+{
+  if (!battery_monitor_.try_mark_depleted()) {
+    return;
+  }
+  base_->set_navigation_active(false);
+  return_home_->cancel();
+  missions_->stop_active();
+  base_->stop();
+  state_machine_.transition_to(
+    RobotState::IDLE, "Battery depleted; mission stopped and robot halted");
+  RCLCPP_WARN(get_logger(), "Battery depleted; cancelling navigation and holding zero velocity");
+}
+
+void StateManager::return_home_on_low_battery()
+{
+  const bool mission_pending = missions_->pending();
+  if (!battery_monitor_.should_trigger_return_home(state_machine_.state(), mission_pending,
+      return_home_->away()))
+  {
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
+    battery_monitor_.percent(), battery_monitor_.low_threshold());
+  return_home();
+}
+
+bool StateManager::is_battery_low() const
+{
+  return battery_monitor_.is_low();
+}
+
+// Goes to ERROR and alerts the ground station once per fall.
+void StateManager::report_fall(const Tilt & tilt)
+{
+  char reason[FALL_REASON_SIZE];
+  std::snprintf(
+    reason, sizeof(reason), "Le robot est tombé (roulis %.0f°, tangage %.0f°)",
+    tilt.roll * RAD_TO_DEG, tilt.pitch * RAD_TO_DEG);
+  // Whatever was driving the robot (exploration, return home) must stop too,
+  // or it keeps sending velocity commands to a robot lying on its side.
+  base_->set_navigation_active(false);
+  return_home_->reset();
+  missions_->stop_active();
+  base_->stop();
+
+  // The alert goes out before ERROR: the ground station ends the robot's
+  // mission on ERROR and would then drop the alert from the mission log.
+  go2_msgs::msg::SafetyAlert alert;
+  alert.robot_id = robot_id_;
+  alert.cause = go2_msgs::msg::SafetyAlert::FALLEN;
+  alert.stamp = get_clock()->now();
+  safety_alert_publisher_->publish(alert);
+
+  state_machine_.transition_to(RobotState::ERROR, reason);
 }
 
 }  // namespace go2_state_manager

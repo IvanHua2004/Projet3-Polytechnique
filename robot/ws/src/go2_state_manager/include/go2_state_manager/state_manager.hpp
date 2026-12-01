@@ -1,8 +1,6 @@
 // Copyright 2026 INF3995-102
 #pragma once
 
-#include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -12,7 +10,6 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/point.hpp"
-#include "geometry_msgs/msg/pose.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
 #include "go2_msgs/srv/follow_trajectory.hpp"
@@ -20,11 +17,10 @@
 #include "go2_msgs/srv/self_identify.hpp"
 #include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/set_geofence.hpp"
-#include "go2_msgs/srv/start_patrol.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/start_patrol.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
-#include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/fall_detector.hpp"
@@ -104,12 +100,12 @@ STATE_MANAGER_INTERNALS:
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
+
   std::string patrol_refusal(const std::vector<geometry_msgs::msg::Point> & checkpoints) const;
   bool start_patrol(const std::vector<geometry_msgs::msg::Point> & checkpoints);
   void start_patrol_callback(
     const std::shared_ptr<go2_msgs::srv::StartPatrol::Request> request,
     std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response);
-
 
   void self_identify_callback(
     const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
@@ -118,10 +114,10 @@ STATE_MANAGER_INTERNALS:
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message);
 
   void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message);
-  void update_slope(const sensor_msgs::msg::Imu & message);
   void report_fall(const Tilt & tilt);
 
   std::string robot_id_;
+  NavClient nav_client_;
   BatteryMonitor battery_monitor_;
   HomePoseTracker home_tracker_;
   GeofencePolicy geofence_policy_;
@@ -168,7 +164,6 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
-  rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

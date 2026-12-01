@@ -149,8 +149,8 @@ inactive, or its controller spawner fail: relaunch, as in
 ## Identify (R.F.1)
 
 The dashboard's **Identifier** button makes the robot wiggle its body side to
-side for 3 s while standing in place. `state_manager_node` (`src/identify.cpp`
-and `src/identify_gesture.cpp`) publishes a smooth roll offset on `body_pose` at
+side for 3 s while standing in place. `state_manager_node`
+(`src/identify_gesture_player.cpp` and `src/identify_gesture.cpp`) publishes a smooth roll offset on `body_pose` at
 50 Hz (`IDENTIFY_FRAME_PERIOD = 20 ms`), which CHAMP's `quadruped_controller`
 turns into a trunk roll while all four feet stay planted. The roll fades in and
 out smoothly so the body never jerks, and finishes on the neutral pose.
@@ -173,7 +173,7 @@ locomotion firmware rather than CHAMP:
 - **Go2 AIR/PRO** only exposes the mobile app's WebRTC protocol.
 
 When wiring physical hardware, add the SDK call behind a platform parameter in
-`StateManager::play_identify` (`go2_state_manager/src/identify.cpp`); the ROS
+`IdentifyGesturePlayer::play` (`go2_state_manager/src/identify_gesture_player.cpp`); the ROS
 service, backend and Angular UI stay unchanged.
 
 ## Patrol (R.F.29)

@@ -9,6 +9,16 @@
 namespace go2_state_manager
 {
 
+bool StateManager::valid_robot(const std::string & requested_robot_id) const
+{
+  return requested_robot_id.empty() || requested_robot_id == robot_id_;
+}
+
+std::string StateManager::wrong_robot_message(const std::string & requested_robot_id) const
+{
+  return "Ce robot est " + robot_id_ + ", pas " + requested_robot_id;
+}
+
 void StateManager::start_mission_callback(
   const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
   std::shared_ptr<go2_msgs::srv::StartMission::Response> response)
@@ -126,6 +136,26 @@ void StateManager::set_geofence_callback(
   const bool removed = !zone;
   apply_geofence(std::move(zone));
   response->message = removed ? "Zone de sécurité retirée" : "Zone de sécurité appliquée";
+}
+
+void StateManager::set_battery_threshold_callback(
+  const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
+  std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (!battery_monitor_.set_low_threshold(static_cast<double>(request->threshold))) {
+    response->success = false;
+    response->message = "Threshold must be between 0 and 100";
+    return;
+  }
+  RCLCPP_INFO(
+    get_logger(), "Low battery threshold updated to %.1f%%", battery_monitor_.low_threshold());
+  response->success = true;
+  response->message = "Battery threshold updated";
 }
 
 void StateManager::self_identify_callback(

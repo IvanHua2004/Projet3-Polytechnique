@@ -131,9 +131,8 @@ void StateManager::create_interfaces()
   trajectory_config_.robot_id = robot_id_;
   trajectory_ = std::make_unique<TrajectoryFollower>(
     *this, state_machine_, *base_, geofence_policy_, nav_client_,
-    [this](const go2_nav::ZonePoint & goal) {
-      return geofence_->nav_step(goal);
-      }, trajectory_config_);
+    [this](const go2_nav::ZonePoint & goal) {return geofence_->nav_step(goal);},
+    trajectory_config_);
   patrol_config_.robot_id = robot_id_;
   patrol_ = std::make_unique<Patrol>(*this, state_machine_, *trajectory_, patrol_config_);
   identify_ = std::make_unique<IdentifyGesturePlayer>(
@@ -196,16 +195,6 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::exploration_status_callback, this, _1));
 }
 
-bool StateManager::valid_robot(const std::string & requested_robot_id) const
-{
-  return requested_robot_id.empty() || requested_robot_id == robot_id_;
-}
-
-std::string StateManager::wrong_robot_message(const std::string & requested_robot_id) const
-{
-  return "Ce robot est " + robot_id_ + ", pas " + requested_robot_id;
-}
-
 void StateManager::on_leaving_state(uint8_t state, const std::string & reason)
 {
   if (state == RobotState::NAVIGATING && trajectory_->running()) {
@@ -261,6 +250,27 @@ void StateManager::publish_state(bool from_timer)
   publisher_->publish(message);
   if (from_timer) {
     trajectory_->publish_status();
+  }
+}
+
+void StateManager::odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)
+{
+  base_->update(
+    *message,
+    state_machine_.is(RobotState::EXPLORING) || state_machine_.is(RobotState::RETURNING));
+
+  if (!home_tracker_.has_home_pose()) {
+    return_home_->record_initial_pose(*message);
+  }
+  return_home_->check_arrival();
+}
+
+void StateManager::imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
+{
+  const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
+  slope_detector_.update(up_in_body(message->orientation), base_->velocity(), stamp.seconds());
+  if (const auto tilt = fall_detector_.update(message->orientation, stamp.nanoseconds())) {
+    report_fall(*tilt);
   }
 }
 

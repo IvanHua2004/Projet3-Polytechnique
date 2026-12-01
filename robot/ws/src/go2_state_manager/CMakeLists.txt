@@ -41,23 +41,17 @@ set(STATE_MANAGER_DEPENDENCIES
 set(SLAM_TOOLBOX_SERVICES slam_toolbox::slam_toolbox__rosidl_typesupport_cpp)
 
 set(STATE_MANAGER_SOURCES
-  src/battery.cpp
-  src/fall.cpp
-  src/geofence.cpp
   src/geofence_guard.cpp
   src/identify_gesture_player.cpp
-  src/imu.cpp
   src/mapping_pauser.cpp
-  src/mission.cpp
   src/mission_runner.cpp
-  src/odometry.cpp
   src/patrol.cpp
   src/readiness_monitor.cpp
   src/return_home.cpp
   src/robot_base.cpp
-  src/slope.cpp
   src/state_machine.cpp
   src/state_manager.cpp
+  src/state_manager_rules.cpp
   src/state_manager_services.cpp
   src/trajectory_follower.cpp
 )
