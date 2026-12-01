@@ -83,4 +83,25 @@ describe('MissionHistoryPage pagination', () => {
     });
     expect(text('.page-info')).toBe('Page 1 sur 3');
   });
+
+  it('should return to the first page after deleting the only mission on the last page', async () => {
+    await answer(listUrl(), { missions: MISSIONS, total: 11 });
+
+    await click(page().querySelectorAll<HTMLButtonElement>('.page-btn')[1]);
+    await answer(`${listUrl()}&page=2`, { missions: [MISSIONS[0]], total: 11 });
+
+    const missionCheckbox = page().querySelector<HTMLInputElement>('.mission-select:not(.select-all)');
+    missionCheckbox?.click();
+    TestBed.tick();
+    await click(page().querySelector<HTMLButtonElement>('.delete-selection')!);
+    await click(page().querySelector<HTMLButtonElement>('.delete-tools .danger-btn:not(.outline)')!);
+
+    http.expectOne(`${MISSIONS_URL}?ids=2`).flush({ deleted: 1, message: '1 mission supprimée' });
+    TestBed.tick();
+    await answer(listUrl(), { missions: MISSIONS, total: 10 });
+
+    expect(page().querySelector('.empty-state')).toBeNull();
+    expect(page().querySelector('.pagination')).toBeNull();
+    expect(page().querySelectorAll('.mission-row').length).toBe(MISSIONS.length);
+  });
 });
