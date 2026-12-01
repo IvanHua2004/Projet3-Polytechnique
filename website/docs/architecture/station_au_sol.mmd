@@ -1,30 +1,42 @@
-%% Station au sol : interface Web et serveur, chacun dans son conteneur Docker (R.F.1, R.F.2, R.F.3).
-%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 320, "nodeSpacing": 40, "rankSpacing": 45}, "themeVariables": {"fontFamily": "Arial", "fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333", "edgeLabelBackground": "#ffffff"}}}%%
+%% Station au sol : interface Web Angular, serveur Flask et modèle Ollama en conteneurs Docker.
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 320, "nodeSpacing": 35, "rankSpacing": 45}, "themeVariables": {"fontFamily": "Arial", "fontSize": "14px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333", "edgeLabelBackground": "#ffffff"}}}%%
 flowchart TB
-  NAV["Navigateurs : ordinateur, tablette, téléphone"]
+  NAV["Navigateurs : ordinateur, tablette, téléphone (R.F.10)"]
 
-    subgraph FRONT["Station au sol · conteneur frontend<br/>Angular servi par nginx, port 8080"]
-      STATS["Page Robot Stats<br/>Lancer, Terminer, Identifier"]
-      SERV["RobotDataService : robots, états<br/>RobotSocketService : écoute state_update"]
-    end
+  subgraph FRONT["Station au sol · conteneur frontend<br/>Angular 22 servi par nginx, port 8080"]
+    PAGES["Pages : Accueil, Robot Stats, Cartes,<br/>Missions (historique/rejeu), Analyses<br/>+ CommandBox, GeofencePanel, TrajectoryPlanner, ObstaclePalette"]
+    SERV["Services Angular : RobotData, MapData, MissionHistory,<br/>Trajectory, Geofence, Obstacle, SafetyAlert, Command,<br/>RobotSocketService (Socket.IO)"]
+    PAGES --> SERV
+  end
 
-    subgraph BACK["Station au sol · conteneur backend<br/>Flask + Socket.IO, port 5050"]
-      API["api_routes<br/>routes HTTP"]
-      SOCK["socket_events<br/>diffuse state_update<br/>robot muet 3 s → OFFLINE"]
-      RC["robot_client<br/>client roslibpy<br/>dernier état de chaque robot"]
-    end
+  subgraph BACK["Station au sol · conteneur backend<br/>Flask + Flask-SocketIO, port 5050"]
+    API["api_routes + schemas (Pydantic)<br/>routes REST /api/*"]
+    DOM["Services métier : fleet, path_planner (3 A*),<br/>nl_translator, command_executor, map_image"]
+    DB["Persistance TinyDB : mission_logger,<br/>mission_analysis, alert_logger, geofence"]
+    SOCK["socket_events<br/>diffusion temps réel + surveillance OFFLINE (3 s)"]
+    RC["robot_client (roslibpy)<br/>services et topics de chaque go2_N"]
+    API --> DOM
+    API --> DB
+    API --> RC
+    DOM --> RC
+    RC --> SOCK
+    SOCK --> DB
+  end
 
-  RB["rosbridge, port 9090<br/>couche d'autonomie, robotN/"]
+  subgraph LLM["Station au sol · conteneur ollama<br/>port 11434 (CPU ou GPU NVIDIA)"]
+    MOD["qwen2.5:3b<br/>traduction hors ligne FR/EN (R.F.21)"]
+  end
 
-  NAV --> STATS
-  STATS -- "POST mission/start, stop,<br/>robots/:id/identify<br/>R.F.1, R.F.2" --> API
-  SERV -- "GET /api/robots" --> API
-  SERV <-- "Socket.IO state_update<br/>à tous les navigateurs<br/>R.F.3" --> SOCK
-  API --> RC
-  SOCK <-- "changements d'état,<br/>robots muets" --> RC
-  RC <-- "WebSocket rosbridge<br/>↓ services start_mission, stop_mission, identify<br/>↑ topic robot_state, 1 Hz · R.F.3" --> RB
+  RB["rosbridge, port 9090<br/>couche d'autonomie ROS 2 (go2_1/, go2_2/, /map)"]
+
+  NAV --> PAGES
+  SERV -- "HTTP REST /api/*" --> API
+  SERV <-- "Socket.IO temps réel<br/>à tous les navigateurs" --> SOCK
+  DOM <-->|"HTTP /api/chat"| MOD
+  RC <-->|"WebSocket rosbridge<br/>↓ services filtrés (mission, RTH, identify, trajectory, geofence, obstacles), topic heartbeat (1 Hz)<br/>↑ topics robot_state, trajectory_status, safety_alert, /map"| RB
 
   classDef outside fill:#bdbdbd,stroke:#333333,color:#111111
   class NAV,RB outside
   style FRONT fill:#e4e4e4,stroke:#555555
   style BACK fill:#e4e4e4,stroke:#555555
+  style LLM fill:#e4e4e4,stroke:#555555

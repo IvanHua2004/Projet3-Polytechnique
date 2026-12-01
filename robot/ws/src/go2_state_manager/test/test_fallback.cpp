@@ -1,14 +1,32 @@
 // Copyright 2026 INF3995-102
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "geometry_msgs/msg/point.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
 #include "go2_state_manager/fallback_service.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "state_manager_fixture.hpp"
 
 using namespace std::chrono_literals;
+
+namespace
+{
+
+geometry_msgs::msg::Point make_waypoint(double x, double y)
+{
+  geometry_msgs::msg::Point point;
+  point.x = x;
+  point.y = y;
+  return point;
+}
+
+}  // namespace
 
 TEST_F(StateManagerTest, HeartbeatUpdatesTimestampAndPreservesActiveMission)
 {
@@ -67,7 +85,7 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersSafeStopWhenC
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
-  EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
+  EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
@@ -83,6 +101,66 @@ TEST_F(StateManagerTest, GroundStationLossWhileIdleDoesNotTriggerFallback)
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, GroundStationLossWhileIdleTriggersFallbackOnceTrajectoryStarts)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  manager->fallback_service_->set_fallback_behavior("safe_stop");
+  manager->fallback_service_->heartbeat_received_ = true;
+  manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
+
+  manager->fallback_service_->check_health();
+  ASSERT_TRUE(manager->fallback_service_->is_ground_station_lost());
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+
+  manager->start_trajectory(
+    {make_waypoint(2.0, 0.0), make_waypoint(2.0, 2.0)}, "Patrol", false, true);
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+
+  manager->fallback_service_->check_health();
+
+  EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
+  EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, AlreadyAtBaseAndSafeStopClearFallbackInProgressForLaterPatrols)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  // Robot is already within 1 m of home, so return_to_base finishes immediately in IDLE.
+  manager->fallback_service_->set_fallback_behavior("return_to_base");
+  manager->fallback_service_->heartbeat_received_ = true;
+  manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
+  manager->fallback_service_->check_health();
+
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
+
+  // Starting a patrol later must still be protected by the fallback watchdog.
+  odom->pose.pose.position.x = 5.0;
+  manager->odom_callback(odom);
+  manager->start_trajectory(
+    {make_waypoint(6.0, 0.0), make_waypoint(6.0, 2.0)}, "Patrol", false, true);
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+  EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
+
+  manager->fallback_service_->check_health();
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
 }
 
 TEST_F(StateManagerTest, GroundStationLossWhileAlreadyReturningContinuesSafely)
@@ -125,7 +203,7 @@ TEST_F(StateManagerTest, GroundStationLossFallsBackToSafeStopIfReturnHomeNotPoss
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
-  EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
+  EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
 
@@ -140,32 +218,71 @@ TEST_F(StateManagerTest, GroundStationReconnectionClearsLostFlag)
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
 }
 
-TEST_F(StateManagerTest, OdometryTimeoutTriggersSafeStopAndTransitionsToError)
+TEST_F(StateManagerTest, SensorTimeoutTransitionsDirectlyToErrorWithoutPublishingIdle)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   manager->odom_callback(odom);
+  manager->fallback_service_->on_raw_odometry();
+  manager->fallback_service_->on_imu();
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
-  manager->fallback_service_->last_odom_ =
-    manager->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
+  std::vector<uint8_t> published_states;
+  auto state_sub = exploration_node->create_subscription<go2_msgs::msg::RobotState>(
+    "state", 10,
+    [&published_states](const go2_msgs::msg::RobotState & msg) {
+      published_states.push_back(msg.state);
+    });
+  spin_nodes();
+  published_states.clear();
+
+  // Filtered EKF odom keeps arriving, while raw odom times out on steady_clock.
+  manager->odom_callback(odom);
+  manager->fallback_service_->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
+  manager->fallback_service_->last_imu_ = std::chrono::steady_clock::now();
 
   manager->fallback_service_->check_health();
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(manager);
+  executor.add_node(exploration_node);
+  for (int cycle = 0; cycle < 10; ++cycle) {
+    executor.spin_some();
+    rclcpp::sleep_for(10ms);
+  }
 
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->ready());
+  ASSERT_FALSE(published_states.empty());
+  EXPECT_EQ(
+    std::count(
+      published_states.begin(), published_states.end(), go2_msgs::msg::RobotState::IDLE),
+    0);
+  EXPECT_EQ(published_states.front(), go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, RawOdometryAndImuTopicsAreMonitoredDirectly)
+{
+  auto raw_odom_pub = exploration_node->create_publisher<nav_msgs::msg::Odometry>("odom/raw", 10);
+  auto imu_pub = exploration_node->create_publisher<sensor_msgs::msg::Imu>(
+    "imu/data", rclcpp::SensorDataQoS());
+  spin_nodes();
+
+  raw_odom_pub->publish(nav_msgs::msg::Odometry());
+  imu_pub->publish(sensor_msgs::msg::Imu());
+  spin_nodes();
+
+  EXPECT_TRUE(manager->fallback_service_->has_raw_odom_);
+  EXPECT_TRUE(manager->fallback_service_->has_imu_);
 }
 
 TEST_F(StateManagerTest, OdometryTimeoutPreventsMissionStart)
 {
-  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
-  manager->odom_callback(odom);
-
-  manager->fallback_service_->last_odom_ =
-    manager->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
+  manager->fallback_service_->on_raw_odometry();
+  manager->fallback_service_->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
@@ -186,17 +303,20 @@ TEST_F(StateManagerTest, OdometryTimeoutPreventsMissionStart)
 
 TEST_F(StateManagerTest, OdometryRestorationRestoresReadyState)
 {
-  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
-  manager->odom_callback(odom);
+  manager->fallback_service_->on_raw_odometry();
+  manager->fallback_service_->on_imu();
 
-  manager->fallback_service_->last_odom_ =
-    manager->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
+  manager->fallback_service_->last_imu_ = std::chrono::steady_clock::now() - 5s;
   manager->fallback_service_->check_health();
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
+  EXPECT_FALSE(manager->ready());
 
-  manager->odom_callback(odom);
-  manager->fallback_service_->check_health();
+  // Raw odom alone does not clear communication loss while IMU is still timed out.
+  manager->fallback_service_->on_raw_odometry();
+  EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
 
+  // Once IMU also recovers, robot communication is restored.
+  manager->fallback_service_->on_imu();
   EXPECT_FALSE(manager->fallback_service_->is_robot_communication_lost());
   EXPECT_TRUE(manager->ready());
 }
@@ -229,6 +349,7 @@ class MockFallbackHandler : public go2_state_manager::IFallbackHandler
 {
 public:
   bool return_home_result{true};
+  bool return_home_already_at_base{false};
   bool return_home_called{false};
   std::string return_home_reason;
 
@@ -240,12 +361,17 @@ public:
 
   bool has_initial_pose_val{true};
   bool is_ready_val{true};
-  uint8_t current_state_val{1};  // 1: EXPLORING
+  uint8_t current_state_val{go2_msgs::msg::RobotState::EXPLORING};
 
   bool execute_return_home(const std::string & reason) override
   {
     return_home_called = true;
     return_home_reason = reason;
+    if (return_home_result) {
+      current_state_val = return_home_already_at_base ?
+        go2_msgs::msg::RobotState::IDLE :
+        go2_msgs::msg::RobotState::RETURNING;
+    }
     return return_home_result;
   }
 
@@ -253,12 +379,14 @@ public:
   {
     safe_stop_called = true;
     safe_stop_reason = reason;
+    current_state_val = go2_msgs::msg::RobotState::IDLE;
   }
 
   void report_communication_error(const std::string & reason) override
   {
     error_reported = true;
     error_reason = reason;
+    current_state_val = go2_msgs::msg::RobotState::ERROR;
   }
 
   bool has_initial_pose() const override {return has_initial_pose_val;}
@@ -308,7 +436,7 @@ TEST_F(FallbackServiceTest, HeartbeatRestoresGroundStationConnection)
 
 TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersReturnHomeWhenConfigured)
 {
-  handler->current_state_val = 1;  // EXPLORING
+  handler->current_state_val = go2_msgs::msg::RobotState::EXPLORING;
   handler->has_initial_pose_val = true;
   handler->is_ready_val = true;
   service->set_fallback_behavior("return_to_base");
@@ -325,10 +453,10 @@ TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersReturnHomeWhenConfigured)
 
 TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersSafeStopWhenReturnHomeFails)
 {
-  handler->current_state_val = 1;  // EXPLORING
+  handler->current_state_val = go2_msgs::msg::RobotState::EXPLORING;
   handler->has_initial_pose_val = true;
   handler->is_ready_val = true;
-  handler->return_home_result = false;  // Return home rejected
+  handler->return_home_result = false;
   service->set_fallback_behavior("return_to_base");
   service->heartbeat_received_ = true;
   service->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
@@ -336,14 +464,14 @@ TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersSafeStopWhenReturnHomeFails)
   service->check_health();
 
   EXPECT_TRUE(service->is_ground_station_lost());
-  EXPECT_TRUE(service->is_fallback_in_progress());
+  EXPECT_FALSE(service->is_fallback_in_progress());
   EXPECT_TRUE(handler->return_home_called);
   EXPECT_TRUE(handler->safe_stop_called);
 }
 
 TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersSafeStopWhenBehaviorIsSafeStop)
 {
-  handler->current_state_val = 1;  // EXPLORING
+  handler->current_state_val = go2_msgs::msg::RobotState::EXPLORING;
   service->set_fallback_behavior("safe_stop");
   service->heartbeat_received_ = true;
   service->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
@@ -351,38 +479,41 @@ TEST_F(FallbackServiceTest, HeartbeatTimeoutTriggersSafeStopWhenBehaviorIsSafeSt
   service->check_health();
 
   EXPECT_TRUE(service->is_ground_station_lost());
-  EXPECT_TRUE(service->is_fallback_in_progress());
+  EXPECT_FALSE(service->is_fallback_in_progress());
   EXPECT_FALSE(handler->return_home_called);
   EXPECT_TRUE(handler->safe_stop_called);
 }
 
-TEST_F(FallbackServiceTest, OdometryTimeoutTriggersSafeStopAndErrorReport)
+TEST_F(FallbackServiceTest, SensorTimeoutReportsErrorDirectlyWithoutSafeStop)
 {
-  service->record_odometry(node->get_clock()->now());
-  service->last_odom_ = node->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
+  service->on_raw_odometry();
+  service->on_imu();
+  service->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
 
   service->check_health();
 
   EXPECT_TRUE(service->is_robot_communication_lost());
-  EXPECT_TRUE(handler->safe_stop_called);
+  EXPECT_FALSE(handler->safe_stop_called);
   EXPECT_TRUE(handler->error_reported);
+  EXPECT_EQ(handler->current_state_val, go2_msgs::msg::RobotState::ERROR);
 }
 
-TEST_F(FallbackServiceTest, OdometryRestorationClearsRobotCommunicationLost)
+TEST_F(FallbackServiceTest, SensorRestorationClearsRobotCommunicationLost)
 {
-  service->record_odometry(node->get_clock()->now());
-  service->last_odom_ = node->get_clock()->now() - rclcpp::Duration::from_seconds(5.0);
+  service->on_raw_odometry();
+  service->on_imu();
+  service->last_imu_ = std::chrono::steady_clock::now() - 5s;
   service->check_health();
   EXPECT_TRUE(service->is_robot_communication_lost());
 
-  service->record_odometry(node->get_clock()->now());
+  service->on_imu();
   service->check_health();
   EXPECT_FALSE(service->is_robot_communication_lost());
 }
 
 TEST_F(FallbackServiceTest, DisabledHeartbeatCheckDoesNotTriggerFallback)
 {
-  handler->current_state_val = 1;  // EXPLORING
+  handler->current_state_val = go2_msgs::msg::RobotState::EXPLORING;
   service->set_enable_heartbeat_check(false);
   service->heartbeat_received_ = true;
   service->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;

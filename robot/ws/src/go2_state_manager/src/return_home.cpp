@@ -123,6 +123,9 @@ bool StateManager::return_home(const std::string & reason)
   rth_progress_ = Progress{};
 
   if (rth_arrived()) {
+    if (fallback_service_) {
+      fallback_service_->notify_return_home_finished();
+    }
     stop_active_behavior();
     navigation_active_ = false;
     stop_robot();

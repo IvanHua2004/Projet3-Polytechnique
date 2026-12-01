@@ -21,11 +21,7 @@ void StateManager::odom_callback(const nav_msgs::msg::Odometry::SharedPtr messag
   linear_speed_ = speed;
   velocity_ = {message->twist.twist.linear.x, message->twist.twist.linear.y};
   angular_speed_ = std::abs(message->twist.twist.angular.z);
-  last_odom_ = get_clock()->now();
   has_odom_ = true;
-  if (fallback_service_) {
-    fallback_service_->record_odometry(last_odom_);
-  }
 
   if (!home_tracker_.has_home_pose()) {
     record_initial_pose(*message);

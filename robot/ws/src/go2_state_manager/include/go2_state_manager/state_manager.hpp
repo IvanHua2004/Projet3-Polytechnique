@@ -90,6 +90,7 @@ STATE_MANAGER_INTERNALS:
   bool has_initial_pose() const override;
   bool is_ready() const override;
   uint8_t current_state() const override;
+  void halt_motion();
   void perform_safe_stop(const std::string & reason);
   void check_nav2_active();
   void restart_nav2_if_still_inactive();
@@ -234,7 +235,6 @@ STATE_MANAGER_INTERNALS:
   GeofencePolicy geofence_policy_;
 
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
-  double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   double linear_speed_{0.0};
   PlanarVector velocity_{0.0, 0.0};
@@ -250,7 +250,6 @@ STATE_MANAGER_INTERNALS:
   std::string error_reason_;
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
-  rclcpp::Time last_odom_;
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
   bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};

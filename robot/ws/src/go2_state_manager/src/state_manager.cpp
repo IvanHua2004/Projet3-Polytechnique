@@ -21,8 +21,7 @@ using std::placeholders::_2;
 
 StateManager::StateManager(const rclcpp::NodeOptions & options)
 : Node(NODE_NAME, options),
-  battery_monitor_(std::chrono::steady_clock::now()),
-  last_odom_(this->get_clock()->now())
+  battery_monitor_(std::chrono::steady_clock::now())
 {
   declare_parameters();
   create_interfaces();
@@ -52,7 +51,7 @@ void StateManager::declare_parameters()
     "moving_drain_percent_per_second", defaults::MOVING_DRAIN_PERCENT_PER_SECOND);
   moving_speed_threshold_ =
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
-  odom_timeout_ = declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
+  declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
   abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
   identify_gesture_.duration =
     declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
@@ -238,6 +237,7 @@ void StateManager::execute_safe_stop(const std::string & reason)
 
 void StateManager::report_communication_error(const std::string & reason)
 {
+  halt_motion();
   transition_to(RobotState::ERROR, reason);
 }
 
@@ -256,7 +256,7 @@ uint8_t StateManager::current_state() const
   return state_;
 }
 
-void StateManager::perform_safe_stop(const std::string & reason)
+void StateManager::halt_motion()
 {
   navigation_active_ = false;
   reset_return_home();
@@ -266,6 +266,11 @@ void StateManager::perform_safe_stop(const std::string & reason)
   }
   stop_active_behavior();
   stop_robot();
+}
+
+void StateManager::perform_safe_stop(const std::string & reason)
+{
+  halt_motion();
   transition_to(RobotState::IDLE, reason);
 }
 

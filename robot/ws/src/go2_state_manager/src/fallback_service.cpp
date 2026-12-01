@@ -6,8 +6,25 @@
 #include <memory>
 #include <string>
 
+#include "go2_msgs/msg/robot_state.hpp"
+
 namespace go2_state_manager
 {
+
+namespace
+{
+
+template<typename ValueT>
+ValueT declare_or_get_parameter(
+  rclcpp::Node & node, const std::string & name, const ValueT & default_value)
+{
+  if (!node.has_parameter(name)) {
+    return node.declare_parameter<ValueT>(name, default_value);
+  }
+  return node.get_parameter(name).get_value<ValueT>();
+}
+
+}  // namespace
 
 FallbackService::FallbackService(
   rclcpp::Node & node,
@@ -16,51 +33,49 @@ FallbackService::FallbackService(
 : node_(node),
   robot_id_(robot_id),
   handler_(handler),
+  last_raw_odom_(std::chrono::steady_clock::now()),
+  last_imu_(std::chrono::steady_clock::now()),
   last_heartbeat_(std::chrono::steady_clock::now())
 {
-  if (!node_.has_parameter("heartbeat_timeout_seconds")) {
-    heartbeat_timeout_ = node_.declare_parameter<double>("heartbeat_timeout_seconds", 3.0);
-  } else {
-    heartbeat_timeout_ = node_.get_parameter("heartbeat_timeout_seconds").as_double();
-  }
+  heartbeat_timeout_ = declare_or_get_parameter<double>(
+    node_, "heartbeat_timeout_seconds", defaults::HEARTBEAT_TIMEOUT_SECONDS);
+  fallback_behavior_ = declare_or_get_parameter<std::string>(
+    node_, "fallback_behavior", defaults::FALLBACK_BEHAVIOR);
+  enable_heartbeat_check_ = declare_or_get_parameter<bool>(
+    node_, "enable_heartbeat_check", defaults::ENABLE_HEARTBEAT_CHECK);
+  odom_timeout_ = declare_or_get_parameter<double>(
+    node_, "odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
 
-  if (!node_.has_parameter("fallback_behavior")) {
-    fallback_behavior_ =
-      node_.declare_parameter<std::string>("fallback_behavior", "return_to_base");
-  } else {
-    fallback_behavior_ = node_.get_parameter("fallback_behavior").as_string();
-  }
+  raw_odom_subscription_ = node_.create_subscription<nav_msgs::msg::Odometry>(
+    topics::RAW_ODOM, QUEUE_DEPTH,
+    [this](const nav_msgs::msg::Odometry::SharedPtr) {
+      on_raw_odometry();
+    });
 
-  if (!node_.has_parameter("enable_heartbeat_check")) {
-    enable_heartbeat_check_ = node_.declare_parameter<bool>("enable_heartbeat_check", true);
-  } else {
-    enable_heartbeat_check_ = node_.get_parameter("enable_heartbeat_check").as_bool();
-  }
-
-  if (!node_.has_parameter("odom_timeout_seconds")) {
-    odom_timeout_ = node_.declare_parameter<double>("odom_timeout_seconds", 2.0);
-  } else {
-    odom_timeout_ = node_.get_parameter("odom_timeout_seconds").as_double();
-  }
+  imu_subscription_ = node_.create_subscription<sensor_msgs::msg::Imu>(
+    topics::IMU, rclcpp::SensorDataQoS(),
+    [this](const sensor_msgs::msg::Imu::SharedPtr) {
+      on_imu();
+    });
 
   heartbeat_subscription_ = node_.create_subscription<std_msgs::msg::Empty>(
-    "heartbeat", 10,
+    topics::HEARTBEAT, QUEUE_DEPTH,
     [this](const std_msgs::msg::Empty::SharedPtr) {
       on_heartbeat();
     });
 
-  const std::string direct_heartbeat_topic = "/" + robot_id_ + "/heartbeat";
-  if (direct_heartbeat_topic != "heartbeat" &&
-    direct_heartbeat_topic != node_.get_namespace() + std::string("/heartbeat"))
+  const std::string direct_heartbeat_topic = "/" + robot_id_ + "/" + topics::HEARTBEAT;
+  if (direct_heartbeat_topic != topics::HEARTBEAT &&
+    direct_heartbeat_topic != node_.get_namespace() + std::string("/") + topics::HEARTBEAT)
   {
     direct_heartbeat_subscription_ = node_.create_subscription<std_msgs::msg::Empty>(
-      direct_heartbeat_topic, 10,
+      direct_heartbeat_topic, QUEUE_DEPTH,
       [this](const std_msgs::msg::Empty::SharedPtr) {
         on_heartbeat();
       });
   }
 
-  const std::string trigger_service_name = "/" + robot_id_ + "/trigger_fallback";
+  const std::string trigger_service_name = "/" + robot_id_ + "/" + services::TRIGGER_FALLBACK;
   trigger_fallback_service_ = node_.create_service<std_srvs::srv::Trigger>(
     trigger_service_name,
     std::bind(
@@ -82,20 +97,24 @@ void FallbackService::on_heartbeat()
   }
 }
 
-void FallbackService::record_odometry(const rclcpp::Time & odom_time)
+void FallbackService::on_raw_odometry()
 {
-  last_odom_ = odom_time;
-  has_odom_ = true;
-  if (robot_communication_lost_) {
-    robot_communication_lost_ = false;
-    RCLCPP_INFO(node_.get_logger(), "Communication with robot platform restored (odometry active)");
-  }
+  const auto now = std::chrono::steady_clock::now();
+  last_raw_odom_ = now;
+  has_raw_odom_ = true;
+  restore_robot_communication_if_healthy(now);
+}
+
+void FallbackService::on_imu()
+{
+  const auto now = std::chrono::steady_clock::now();
+  last_imu_ = now;
+  has_imu_ = true;
+  restore_robot_communication_if_healthy(now);
 }
 
 void FallbackService::notify_mission_started()
 {
-  last_heartbeat_ = std::chrono::steady_clock::now();
-  ground_station_lost_ = false;
   fallback_in_progress_ = false;
 }
 
@@ -129,33 +148,57 @@ bool FallbackService::is_fallback_in_progress() const
   return fallback_in_progress_;
 }
 
+bool FallbackService::raw_odom_timed_out(
+  const std::chrono::steady_clock::time_point & now) const
+{
+  return has_raw_odom_ &&
+         std::chrono::duration<double>(now - last_raw_odom_).count() > odom_timeout_;
+}
+
+bool FallbackService::imu_timed_out(
+  const std::chrono::steady_clock::time_point & now) const
+{
+  return has_imu_ &&
+         std::chrono::duration<double>(now - last_imu_).count() > odom_timeout_;
+}
+
+void FallbackService::restore_robot_communication_if_healthy(
+  const std::chrono::steady_clock::time_point & now)
+{
+  if (robot_communication_lost_ && !raw_odom_timed_out(now) && !imu_timed_out(now)) {
+    robot_communication_lost_ = false;
+    RCLCPP_INFO(
+      node_.get_logger(),
+      "Communication with robot platform restored (odom/raw and imu/data active)");
+  }
+}
+
 void FallbackService::check_health()
 {
   const auto now_steady = std::chrono::steady_clock::now();
-  const auto now_ros = node_.get_clock()->now();
 
-  // 1. Robot communication check (Odometry timeout)
-  if (has_odom_) {
-    const double odom_elapsed = (now_ros - last_odom_).seconds();
-    if (odom_elapsed > odom_timeout_) {
-      if (!robot_communication_lost_) {
-        robot_communication_lost_ = true;
-        RCLCPP_ERROR(
-          node_.get_logger(),
-          "Communication loss with robot: odometry timed out (%.2f s > %.2f s). "
-          "Executing safe stop.",
-          odom_elapsed, odom_timeout_);
-        trigger_safe_stop(
-          "Communication loss with robot: odometry timed out (" +
-          std::to_string(odom_elapsed) + " s)");
-        handler_.report_communication_error("Communication loss with robot: odometry timed out");
-      }
-    } else if (robot_communication_lost_) {
-      robot_communication_lost_ = false;
-      RCLCPP_INFO(
+  // 1. Robot platform check (odom/raw and imu/data timeouts on steady clock)
+  const bool raw_odom_lost = raw_odom_timed_out(now_steady);
+  const bool imu_lost = imu_timed_out(now_steady);
+  if (raw_odom_lost || imu_lost) {
+    if (!robot_communication_lost_) {
+      robot_communication_lost_ = true;
+      fallback_in_progress_ = false;
+      const char * timed_out_stream =
+        (raw_odom_lost && imu_lost) ? "odom/raw and imu/data" :
+        (raw_odom_lost ? "odom/raw" : "imu/data");
+      const double elapsed = raw_odom_lost ?
+        std::chrono::duration<double>(now_steady - last_raw_odom_).count() :
+        std::chrono::duration<double>(now_steady - last_imu_).count();
+      RCLCPP_ERROR(
         node_.get_logger(),
-        "Communication with robot platform restored (odometry active)");
+        "Communication loss with robot: %s timed out (%.2f s > %.2f s). Halting in ERROR.",
+        timed_out_stream, elapsed, odom_timeout_);
+      handler_.report_communication_error(
+        std::string("Communication loss with robot: ") + timed_out_stream + " timed out");
     }
+  } else {
+    restore_robot_communication_if_healthy(now_steady);
   }
 
   // 2. Ground station communication check (Heartbeat timeout)
@@ -164,8 +207,10 @@ void FallbackService::check_health()
       std::chrono::duration<double>(now_steady - last_heartbeat_).count();
 
     const uint8_t state = handler_.current_state();
-    // 1: EXPLORING, 5: STARTING, 7: NAVIGATING (constants from RobotState.msg)
-    const bool mission_active = (state == 1 || state == 5 || state == 7);
+    const bool mission_active =
+      state == go2_msgs::msg::RobotState::EXPLORING ||
+      state == go2_msgs::msg::RobotState::STARTING ||
+      state == go2_msgs::msg::RobotState::NAVIGATING;
 
     if (heartbeat_elapsed > heartbeat_timeout_) {
       if (!ground_station_lost_) {
@@ -174,10 +219,10 @@ void FallbackService::check_health()
           node_.get_logger(),
           "Communication loss with ground station: no heartbeat for %.2f s (timeout: %.2f s)",
           heartbeat_elapsed, heartbeat_timeout_);
+      }
 
-        if (mission_active && !fallback_in_progress_) {
-          trigger_fallback("ground station timeout");
-        }
+      if (mission_active && !fallback_in_progress_ && !robot_communication_lost_) {
+        trigger_fallback("ground station timeout");
       }
     }
   }
@@ -194,14 +239,20 @@ void FallbackService::trigger_fallback(const std::string & trigger_cause)
     "Triggering fallback behavior due to %s: %s",
     trigger_cause.c_str(), fallback_behavior_.c_str());
 
-  if (fallback_behavior_ == "return_to_base" || fallback_behavior_ == "return_home") {
+  if (fallback_behavior_ == FALLBACK_RETURN_TO_BASE ||
+    fallback_behavior_ == FALLBACK_RETURN_HOME)
+  {
     if (handler_.has_initial_pose() && handler_.is_ready()) {
       fallback_in_progress_ = true;
       const bool started = handler_.execute_return_home(
         "Communication loss (" + trigger_cause + "): returning to base (fallback)");
       if (started) {
+        if (handler_.current_state() != go2_msgs::msg::RobotState::RETURNING) {
+          fallback_in_progress_ = false;
+        }
         return;
       }
+      fallback_in_progress_ = false;
       RCLCPP_WARN(node_.get_logger(), "Return to base rejected, falling back to safe stop");
     } else {
       RCLCPP_WARN(
@@ -217,6 +268,7 @@ void FallbackService::trigger_safe_stop(const std::string & reason)
 {
   fallback_in_progress_ = true;
   handler_.execute_safe_stop(reason);
+  fallback_in_progress_ = false;
 }
 
 void FallbackService::handle_trigger_fallback_service(

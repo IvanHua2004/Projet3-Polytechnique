@@ -3,11 +3,13 @@
 
 #include <chrono>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 
+#include "go2_state_manager/constants.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -47,7 +49,8 @@ public:
     IFallbackHandler & handler);
 
   void on_heartbeat();
-  void record_odometry(const rclcpp::Time & odom_time);
+  void on_raw_odometry();
+  void on_imu();
   void notify_mission_started();
   void notify_mission_stopped();
   void notify_return_home_finished();
@@ -72,6 +75,9 @@ public:
   bool enable_heartbeat_check() const;
 
 STATE_MANAGER_INTERNALS:
+  bool raw_odom_timed_out(const std::chrono::steady_clock::time_point & now) const;
+  bool imu_timed_out(const std::chrono::steady_clock::time_point & now) const;
+  void restore_robot_communication_if_healthy(const std::chrono::steady_clock::time_point & now);
   void handle_trigger_fallback_service(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response);
@@ -80,13 +86,15 @@ STATE_MANAGER_INTERNALS:
   std::string robot_id_;
   IFallbackHandler & handler_;
 
-  double heartbeat_timeout_{3.0};
-  double odom_timeout_{2.0};
-  std::string fallback_behavior_{"return_to_base"};
-  bool enable_heartbeat_check_{true};
+  double heartbeat_timeout_{defaults::HEARTBEAT_TIMEOUT_SECONDS};
+  double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
+  std::string fallback_behavior_{defaults::FALLBACK_BEHAVIOR};
+  bool enable_heartbeat_check_{defaults::ENABLE_HEARTBEAT_CHECK};
 
-  bool has_odom_{false};
-  rclcpp::Time last_odom_;
+  bool has_raw_odom_{false};
+  std::chrono::steady_clock::time_point last_raw_odom_;
+  bool has_imu_{false};
+  std::chrono::steady_clock::time_point last_imu_;
   bool robot_communication_lost_{false};
 
   bool heartbeat_received_{false};
@@ -94,6 +102,8 @@ STATE_MANAGER_INTERNALS:
   bool ground_station_lost_{false};
   bool fallback_in_progress_{false};
 
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr raw_odom_subscription_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr heartbeat_subscription_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr direct_heartbeat_subscription_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr trigger_fallback_service_;

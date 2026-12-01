@@ -1,53 +1,62 @@
-%% Vue globale du projet : interface Web, serveur, couche d'autonomie et plateforme.
+%% Vue globale du projet : station au sol (Angular, Flask, Ollama), couche d'autonomie ROS 2 et plateforme.
 flowchart TB
   OP(["Opérateur"])
 
   subgraph STATION["Station au sol, docker compose website"]
     direction TB
 
-    subgraph FRONTEND["Interface Web, Angular, nginx 8080"]
+    subgraph FRONTEND["Interface Web, Angular 22, nginx 8080"]
       direction LR
-      PAGES["Pages<br/>accueil, missions,<br/>robots, cartes"]
-      FSVC["Services<br/>robot-data,<br/>mission-data"]
+      PAGES["Pages<br/>accueil, missions, analyses,<br/>robot-stats, cartes"]
+      FSVC["Services<br/>robot-data, map-data, mission-history,<br/>geofence, trajectory, obstacle,<br/>safety-alert, command"]
       FSOCK["robot-socket<br/>Socket.IO"]
       PAGES --> FSVC
       FSOCK --> FSVC
     end
 
-    subgraph BACKEND["Serveur, Flask 5050"]
+    subgraph BACKEND["Serveur, Flask + Socket.IO 5050"]
       direction LR
-      API["Routes HTTP<br/>robots, missions,<br/>config"]
+      API["Routes HTTP /api<br/>robots, mission, missions,<br/>geofence, obstacles, alerts,<br/>command, config"]
+      PLAN["Services métier<br/>fleet, path_planner (3 A*),<br/>nl_translator, command_executor"]
       WS["Événements<br/>Socket.IO"]
       RC["robot_client<br/>roslibpy"]
-      HIST["Historique<br/>missions, journaux,<br/>cartes"]
+      HIST["Persistance TinyDB<br/>missions, alertes,<br/>geofence, cartes"]
+      API --> PLAN
       API --> RC
+      PLAN --> RC
       RC --> WS
       API --> HIST
     end
+
+    OLLAMA["Modèle local Ollama 11434<br/>qwen2.5:3b (R.F.21)"]
+    PLAN <-->|"HTTP /api/chat"| OLLAMA
   end
 
   subgraph ROBOT["Couche d'autonomie, docker compose robot, ROS 2 Jazzy"]
     direction TB
     RB["rosbridge 9090<br/>liste blanche"]
+    SHARED["Noeuds partagés<br/>map_merger (/map),<br/>obstacle_bridge (sim)"]
 
-    subgraph PARROBOT["Par robot, sous robotN/"]
+    subgraph PARROBOT["Par robot, sous go2_N/"]
       direction LR
-      MIS["Mission<br/>mission_manager,<br/>node_controller"]
-      COMP["Comportements<br/>exploration, trajectoires,<br/>identification"]
-      NAV["Navigation<br/>Nav2, slam_toolbox"]
-      PER["Perception<br/>nuage vers scan, EKF"]
+      MIS["État et mission<br/>state_manager,<br/>node_controller"]
+      COMP["Comportements<br/>frontier_explorer_node,<br/>trajectoires, identification"]
+      NAV["Navigation<br/>Nav2 (SmacPlanner2D, MPPI),<br/>slam_toolbox, GeofenceLayer,<br/>CliffLayer, Escape"]
+      PER["Perception et sécurité<br/>cliff_guard (D455), ground_filter,<br/>pointcloud_to_laserscan,<br/>robot_scan_filter, rko_lio, EKF"]
     end
   end
 
   subgraph PLATEFORME["Plateforme, choisie au lancement"]
     direction LR
-    SIM["Simulation Gazebo<br/>deux robots ou plus"]
+    SIM["Simulation Gazebo Harmonic<br/>CHAMP, mondes aléatoires,<br/>deux robots ou plus"]
     REAL["Go2 X physiques<br/>SDK Unitree"]
   end
 
   OP -->|"navigateur"| FRONTEND
   FRONTEND -->|"HTTP /api"| BACKEND
-  BACKEND -->|"Socket.IO<br/>état, batterie, position, carte"| FRONTEND
-  BACKEND <-->|"WebSocket<br/>services de mission, robot_state"| RB
-  RB --> PARROBOT
-  PARROBOT <-->|"vitesse, capteurs"| PLATEFORME
+  BACKEND -->|"Socket.IO<br/>états, batterie, positions, carte,<br/>trajectoires, alertes, geofence"| FRONTEND
+  BACKEND <-->|"WebSocket rosbridge<br/>services, topics filtrés, heartbeat (1 Hz)"| RB
+  RB <--> SHARED
+  RB <--> PARROBOT
+  PARROBOT --> SHARED
+  PARROBOT <-->|"cmd_vel_safe, body_pose,<br/>capteurs, odométrie"| PLATEFORME
