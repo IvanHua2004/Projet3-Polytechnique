@@ -86,7 +86,8 @@ bool StateManager::can_recover_from_error() const
     !fall_reported_ &&
     !tilted_since_.has_value() &&
     ready() &&
-    !battery_monitor_.is_depleted();
+    !battery_monitor_.is_depleted() &&
+    battery_monitor_.percent() > MIN_BATTERY_PERCENT;
 }
 
 bool StateManager::stop_mission()
@@ -228,9 +229,9 @@ void StateManager::stop_mission_callback(
   if (response->success) {
     response->message = was_error ? "Robot réinitialisé" : "Mission arrêtée";
   } else if (was_error) {
-    response->message = fall_reported_ || tilted_since_.has_value()
-      ? "Récupération refusée : le robot est tombé"
-      : "Récupération refusée : le robot ne peut pas marcher";
+    response->message = fall_reported_ || tilted_since_.has_value() ?
+      "Récupération refusée : le robot est tombé" :
+      "Récupération refusée : le robot ne peut pas marcher";
   } else {
     response->message = "Arrêt refusé";
   }

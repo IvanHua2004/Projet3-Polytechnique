@@ -80,10 +80,14 @@ TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
 
 TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
 {
-  manager->odom_callback(std::make_shared<nav_msgs::msg::Odometry>());
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  odom->pose.pose.position.x = 3.0;
+  manager->odom_callback(odom);
 
   auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
   failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
