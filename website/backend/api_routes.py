@@ -58,7 +58,13 @@ from extensions import (
     robot_client,
     snapshot_store,
 )
-from map_image import unexplored_points
+from map_image import (
+    saved_map_to_jpg,
+    saved_map_to_pgm,
+    saved_map_to_png,
+    saved_map_to_yaml,
+    unexplored_points,
+)
 from mission_analysis import analyse
 from path_planner import PlanningError, robot_obstacles
 from patrol_snapshots import snapshot_view
@@ -262,6 +268,9 @@ def list_missions():
     limit = request.args.get("limit", type=int)
     if "limit" in request.args and (limit is None or limit < 1):
         return jsonify(status=MissionStatus.ERROR, message="limit doit être un entier positif"), BAD_REQUEST_CODE
+    page = request.args.get("page", type=int)
+    if "page" in request.args and (page is None or page < 1):
+        return jsonify(status=MissionStatus.ERROR, message="page doit être un entier positif"), BAD_REQUEST_CODE
     sort = request.args.get("sort", DEFAULT_MISSION_SORT)
     if sort not in MISSION_SORT_ATTRIBUTES:
         return jsonify(status=MissionStatus.ERROR,
@@ -270,7 +279,8 @@ def list_missions():
     if order not in MISSION_SORT_ORDERS:
         return jsonify(status=MissionStatus.ERROR,
                        message=f"order doit valoir {', '.join(MISSION_SORT_ORDERS)}"), BAD_REQUEST_CODE
-    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER),
+    offset = ((page or 1) - 1) * limit if limit is not None else 0
+    return jsonify(missions=mission_logger.missions(limit, sort, order == DESCENDING_ORDER, offset=offset),
                    total=mission_logger.count())
 
 
@@ -342,6 +352,54 @@ def get_mission_map(mission_id):
         message = f"Aucune carte enregistrée pour la mission {mission_id}"
         return jsonify(status=MissionStatus.ERROR, message=message), NOT_FOUND_CODE
     return jsonify(mission_map)
+
+
+def _mission_map_export(
+    mission_id: int,
+    payload_builder,
+    mimetype: str,
+    extension: str,
+) -> Response | tuple[Response, int]:
+    bundle = mission_logger.mission_map_bundle(mission_id)
+    if bundle is None:
+        message = f"Aucune carte enregistrée pour la mission {mission_id}"
+        return jsonify(status=MissionStatus.ERROR, message=message), NOT_FOUND_CODE
+    mission_map, semantic_objects, placed_obstacles = bundle
+    return Response(
+        payload_builder(mission_map, semantic_objects, placed_obstacles),
+        mimetype=mimetype,
+        headers={"Content-Disposition": f'attachment; filename="mission_{mission_id}.{extension}"'},
+    )
+
+
+@api.route("/api/missions/<int:mission_id>/map/pgm", methods=["GET"])
+def get_mission_map_pgm(mission_id: int) -> Response | tuple[Response, int]:
+    return _mission_map_export(
+        mission_id,
+        lambda mission_map, _semantic, _obstacles: saved_map_to_pgm(mission_map),
+        "image/x-portable-graymap",
+        "pgm",
+    )
+
+
+@api.route("/api/missions/<int:mission_id>/map/yaml", methods=["GET"])
+def get_mission_map_yaml(mission_id: int) -> Response | tuple[Response, int]:
+    return _mission_map_export(
+        mission_id,
+        lambda mission_map, _semantic, _obstacles: saved_map_to_yaml(mission_map, f"mission_{mission_id}.pgm"),
+        "application/yaml",
+        "yaml",
+    )
+
+
+@api.route("/api/missions/<int:mission_id>/map/png", methods=["GET"])
+def get_mission_map_png(mission_id: int) -> Response | tuple[Response, int]:
+    return _mission_map_export(mission_id, saved_map_to_png, "image/png", "png")
+
+
+@api.route("/api/missions/<int:mission_id>/map/jpg", methods=["GET"])
+def get_mission_map_jpg(mission_id: int) -> Response | tuple[Response, int]:
+    return _mission_map_export(mission_id, saved_map_to_jpg, "image/jpeg", "jpg")
 
 
 # --- Safety alerts ---

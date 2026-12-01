@@ -1,9 +1,11 @@
 // Copyright 2026 INF3995-102
+#include <cmath>
 #include <memory>
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "sensor_msgs/msg/imu.hpp"
 #include "state_manager_fixture.hpp"
 
 using namespace std::chrono_literals;
@@ -80,10 +82,14 @@ TEST_F(StateManagerTest, ExplorationFailureReturnsToIdle)
 
 TEST_F(StateManagerTest, ExplorationFailureReturnsHomeWhenHomeIsKnown)
 {
-  manager->odom_callback(std::make_shared<nav_msgs::msg::Odometry>());
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  odom->pose.pose.position.x = 3.0;
+  manager->odom_callback(odom);
 
   auto failure = std::make_shared<go2_msgs::msg::ExplorationStatus>();
   failure->status = go2_msgs::msg::ExplorationStatus::FAILED;
@@ -311,4 +317,59 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
   EXPECT_FALSE(start_response->success);
   EXPECT_EQ(start_response->message, "Batterie trop faible pour lancer une mission");
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
+}
+
+TEST_F(StateManagerTest, StopMissionRecoversFromNonFallErrorWhenReadyToWalk)
+{
+  manager->state_machine_.transition_to(
+    go2_msgs::msg::RobotState::ERROR, "Nav2 a refusé le retour à la base");
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
+
+  auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StopMission::Response>();
+  request->robot_id = manager->robot_id_;
+  manager->stop_mission_callback(request, response);
+
+  EXPECT_TRUE(response->success);
+  EXPECT_EQ(response->message, "Robot réinitialisé");
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(manager->state_machine_.error_reason_.empty());
+}
+
+TEST_F(StateManagerTest, StopMissionRefusesRecoveryWhenFallenOrNotWalkable)
+{
+  auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StopMission::Response>();
+  request->robot_id = manager->robot_id_;
+
+  // Fallen robot cannot recover
+  auto imu = std::make_shared<sensor_msgs::msg::Imu>();
+  imu->orientation.x = std::sin(1.2 / 2.0);
+  imu->orientation.w = std::cos(1.2 / 2.0);
+  imu->header.stamp = rclcpp::Time(10, 0, RCL_ROS_TIME);
+  manager->imu_callback(imu);
+  imu->header.stamp = rclcpp::Time(11, 0, RCL_ROS_TIME);
+  manager->imu_callback(imu);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot est tombé");
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
+
+  // Upright, but Nav2 / leg controller not ready
+  manager->fall_detector_ = go2_state_manager::FallDetector{};
+  manager->readiness_->config_.wait_for_nav2 = true;
+  manager->readiness_->nav2_active_ = false;
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot ne peut pas marcher");
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
+
+  // Upright and ready, but battery depleted
+  manager->readiness_->config_.wait_for_nav2 = false;
+  manager->battery_monitor_.set_percent(0.0);
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot ne peut pas marcher");
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
 }

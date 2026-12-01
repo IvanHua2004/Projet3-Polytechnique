@@ -19,6 +19,8 @@ public:
   std::optional<Tilt> update(
     const geometry_msgs::msg::Quaternion & orientation, int64_t stamp_nanoseconds);
   bool reported() const;
+  // Fallen, or tilted too recently to tell.
+  bool tilted() const;
 
 private:
   std::optional<int64_t> tilted_since_;

@@ -147,10 +147,30 @@ bool StateManager::start_patrol(const std::vector<geometry_msgs::msg::Point> & c
   return true;
 }
 
+bool StateManager::can_recover_from_error() const
+{
+  return state_machine_.is(RobotState::ERROR) &&
+         !fall_detector_.tilted() &&
+         readiness_->ready() &&
+         !battery_monitor_.is_depleted() &&
+         battery_monitor_.percent() > MIN_BATTERY_PERCENT;
+}
+
 bool StateManager::stop_mission()
 {
   if (missions_->pending()) {
     return false;
+  }
+
+  if (state_machine_.is(RobotState::ERROR)) {
+    if (!can_recover_from_error()) {
+      return false;
+    }
+    return_home_->reset();
+    missions_->clear();
+    base_->halt();
+    state_machine_.transition_to(RobotState::IDLE, "Récupération après erreur");
+    return true;
   }
 
   if (state_machine_.is(RobotState::IDENTIFYING)) {

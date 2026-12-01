@@ -164,6 +164,14 @@ void ReturnHome::start(const StopBehavior & stop_behavior)
   reset();
   progress_ = Progress{};
 
+  if (arrived()) {
+    stop_behavior(nullptr);
+    base_.halt();
+    state_machine_.transition_to(
+      RobotState::IDLE, "Already at starting point (within 1m) and immobilized in stable posture");
+    return;
+  }
+
   state_machine_.transition_to(
     RobotState::RETURNING, "RTH command received, navigating to starting point");
 
@@ -249,6 +257,10 @@ void ReturnHome::goal_response_callback(GoalHandleNavigateToPose::SharedPtr goal
   if (!goal_handle) {
     RCLCPP_WARN(node_.get_logger(), "Nav2 rejected the return-home goal.");
     if (!state_machine_.is(RobotState::RETURNING)) {
+      return;
+    }
+    if (arrived()) {
+      complete();
       return;
     }
     if (retry_count_ < config_.max_retries) {

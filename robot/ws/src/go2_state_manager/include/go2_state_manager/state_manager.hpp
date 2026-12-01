@@ -72,6 +72,7 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response);
 
   bool start_mission(const std::string & algorithm_id);
+  bool can_recover_from_error() const;
   bool stop_mission();
   void start_mission_callback(
     const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,

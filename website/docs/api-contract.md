@@ -91,6 +91,10 @@ Coordinates are expressed in metres in the shared `map` frame:
 | DELETE | `/api/missions/:id` | Delete a mission that is over → 200 `{ id, message }`, 404 unknown, 409 still running |
 | DELETE | `/api/missions` | Delete every mission that is over, or only those of `?ids=1,2,3`; running and unknown ones are skipped, so `deleted` may be 0 → 200 `{ deleted, message }`; 400 unless `ids` is digits and commas (an empty `?ids=` included, never read as every mission) |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
+| GET | `/api/missions/:id/map/png` | Export saved map as PNG image (with semantic objects and placed obstacles) |
+| GET | `/api/missions/:id/map/jpg` | Export saved map as JPEG image (with semantic objects and placed obstacles) |
+| GET | `/api/missions/:id/map/pgm` | Export saved map as ROS2 PGM (P5) |
+| GET | `/api/missions/:id/map/yaml` | Export saved map metadata as ROS2 YAML |
 | GET | `/api/missions/:id/snapshots` | A patrol's photos, with their robot, checkpoint, lap and time (R.F.29) |
 | GET | `/api/missions/:id/snapshots/:snapshotId/image` | One photo, as `image/jpeg` (R.F.29) |
 | GET | `/api/missions/analysis` | Figures of the completed missions, for the "Analyses" page (R.F.16) |

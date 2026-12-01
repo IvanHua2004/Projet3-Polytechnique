@@ -34,4 +34,9 @@ bool FallDetector::reported() const
   return reported_;
 }
 
+bool FallDetector::tilted() const
+{
+  return reported_ || tilted_since_.has_value();
+}
+
 }  // namespace go2_state_manager

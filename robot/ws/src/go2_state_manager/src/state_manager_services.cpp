@@ -53,8 +53,17 @@ void StateManager::stop_mission_callback(
     // Stopped by the operator, a robot outside the safety zone stays put.
     geofence_policy_.set_reentry_pending(false);
   }
+  const bool was_error = mine && state_machine_.is(RobotState::ERROR);
   response->success = mine && stop_mission();
-  response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";
+  if (response->success) {
+    response->message = was_error ? "Robot réinitialisé" : "Mission arrêtée";
+  } else if (was_error) {
+    response->message = fall_detector_.tilted() ?
+      "Récupération refusée : le robot est tombé" :
+      "Récupération refusée : le robot ne peut pas marcher";
+  } else {
+    response->message = "Arrêt refusé";
+  }
 }
 
 void StateManager::return_home_callback(

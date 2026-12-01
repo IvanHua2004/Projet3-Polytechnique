@@ -169,12 +169,13 @@ TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
     "geofence", rclcpp::QoS(1).reliable().transient_local(),
     [&zones](const geometry_msgs::msg::PolygonStamped & zone) {zones.push_back(zone);});
   place_robot(0.0, 0.0);
+  place_robot(-2.0, 0.0);
   ASSERT_TRUE(set(rectangle(2.0, -1.0, 5.0, 1.0))->success);
   ASSERT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_machine_.state_, RobotState::RETURNING);
   EXPECT_FALSE(manager->geofence_policy_.zone().has_value());
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
-  EXPECT_TRUE(manager->return_home_->arrived());
+  EXPECT_FALSE(manager->return_home_->arrived());
   spin_nodes();
   ASSERT_FALSE(zones.empty());
   EXPECT_TRUE(zones.back().polygon.points.empty());

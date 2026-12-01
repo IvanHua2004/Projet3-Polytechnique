@@ -36,6 +36,8 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExpl
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
+  odom->pose.pose.position.x = 5.0;
+  manager->odom_callback(odom);
 
   // Above 30%: remains in exploration
   manager->battery_monitor_.set_percent(30.5);
@@ -157,6 +159,8 @@ TEST_F(StateManagerTest, SetBatteryThresholdUpdatesThresholdAndTriggersRTH)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
+  odom->pose.pose.position.x = 5.0;
+  manager->odom_callback(odom);
   manager->battery_monitor_.set_percent(45.0);
 
   request->robot_id = "go2";

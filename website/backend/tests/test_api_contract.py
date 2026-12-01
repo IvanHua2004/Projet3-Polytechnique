@@ -456,6 +456,41 @@ def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
 
     assert client.get("/api/missions/1/map").status_code == NOT_FOUND_CODE
     assert client.get("/api/missions/999/map").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/pgm").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/yaml").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/png").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/jpg").status_code == NOT_FOUND_CODE
+
+
+def test_a_mission_map_can_be_exported_as_pgm_yaml_png_and_jpg(client, monkeypatch):
+    monkeypatch.setattr(socket_events, "latest_map", None)
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_map_update(GRID)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    pgm_response = client.get("/api/missions/1/map/pgm")
+    assert pgm_response.status_code == 200
+    assert pgm_response.data.startswith(b"P5\n")
+    assert "mission_1.pgm" in pgm_response.headers["Content-Disposition"]
+
+    yaml_response = client.get("/api/missions/1/map/yaml")
+    assert yaml_response.status_code == 200
+    assert "image: mission_1.pgm\n" in yaml_response.get_data(as_text=True)
+    assert "mission_1.yaml" in yaml_response.headers["Content-Disposition"]
+
+    png_response = client.get("/api/missions/1/map/png")
+    assert png_response.status_code == 200
+    assert png_response.mimetype == "image/png"
+    assert png_response.data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert "mission_1.png" in png_response.headers["Content-Disposition"]
+
+    jpg_response = client.get("/api/missions/1/map/jpg")
+    assert jpg_response.status_code == 200
+    assert jpg_response.mimetype == "image/jpeg"
+    assert jpg_response.data.startswith(b"\xff\xd8\xff")
+    assert "mission_1.jpg" in jpg_response.headers["Content-Disposition"]
 def test_return_to_base_accepted(client, monkeypatch):
     returned = []
 
