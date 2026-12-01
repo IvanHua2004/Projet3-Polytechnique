@@ -1,3 +1,4 @@
+import { frenchDecimal } from '@app/utils/decimal';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
 
 export const SAFETY_CAUSE_LABEL: Record<SafetyCause, string> = {
@@ -19,5 +20,5 @@ export const ALERT_CATCH_UP_MS = 600_000;
 
 // Metres in the map, as the dashboard shows them.
 export function formatPosition(position: { x: number; y: number }): string {
-  return `(${position.x.toFixed(1)}, ${position.y.toFixed(1)})`;
+  return `(${frenchDecimal(position.x, 1)} ; ${frenchDecimal(position.y, 1)})`;
 }

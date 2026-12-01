@@ -8,6 +8,36 @@
         mission{{ missionList.value().total > 1 ? 's' : '' }}
       </span>
     }
+    <div class="delete-tools">
+      @if (confirmingSelection() && selection().length > 0) {
+        <span class="confirm-text">
+          Supprimer {{ selection().length }} mission{{ selection().length > 1 ? 's' : '' }} et
+          {{ selection().length > 1 ? 'leurs journaux' : 'son journal' }} ?
+        </span>
+        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+        <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
+      } @else if (selection().length > 0) {
+        <button class="danger-btn outline delete-selection" [disabled]="deleting()" (click)="askDeleteSelection()">
+          Supprimer la sélection ({{ selection().length }})
+        </button>
+      }
+      @if (confirmingAll()) {
+        <span class="confirm-text">Supprimer toutes les missions terminées ?</span>
+        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+        <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
+      } @else {
+        <button
+          class="danger-btn outline delete-all"
+          [disabled]="deleting() || !hasFinished()"
+          (click)="askDelete(null)"
+        >
+          Supprimer les missions terminées
+        </button>
+      }
+    </div>
+    @if (deleteResult(); as result) {
+      <p class="delete-result" [class.error]="!result.accepted" role="status">{{ result.message }}</p>
+    }
     <div class="segmented" role="group" aria-label="Nombre de missions à afficher">
       <span class="segmented-label">Afficher</span>
       @for (option of limitOptions; track option.limit) {
@@ -25,6 +55,15 @@
 
   <div class="mission-table">
     <div class="list-head" role="group" aria-label="Trier les missions">
+      <input
+        type="checkbox"
+        class="mission-select select-all"
+        aria-label="Sélectionner les missions terminées affichées"
+        [checked]="allSelected()"
+        [indeterminate]="selection().length > 0 && !allSelected()"
+        [disabled]="deleting() || deletableIds().length === 0"
+        (change)="toggleAll()"
+      />
       <span class="head-sort-label">Trier par</span>
       @for (option of sortOptions; track option.sort) {
         <button
@@ -52,6 +91,15 @@
       <ul class="missions" [class.refreshing]="missionList.isLoading()">
         @for (mission of missionList.value().missions; track mission.id) {
           <li class="mission" [class.open]="openedId() === mission.id" [class]="'mission is-' + mission.status">
+            <input
+              type="checkbox"
+              class="mission-select"
+              [attr.aria-label]="'Sélectionner la mission ' + mission.id"
+              [checked]="isSelected(mission.id)"
+              [disabled]="deleting() || isRunning(mission.status)"
+              [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
+              (change)="toggleSelected(mission.id)"
+            />
             <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
               <span class="cell cell-date">
                 <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
@@ -89,7 +137,23 @@
             </button>
 
             @if (openedId() === mission.id) {
-              <app-mission-detail [log]="openedLog" [map]="openedMap" />
+              <app-mission-detail [log]="openedLog" [map]="openedMap" [snapshots]="openedSnapshots" />
+              <div class="mission-actions">
+                @if (confirmingId() === mission.id) {
+                  <span class="confirm-text">Supprimer cette mission et son journal ?</span>
+                  <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+                  <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
+                } @else {
+                  <button
+                    class="danger-btn outline delete-one"
+                    [disabled]="deleting() || isRunning(mission.status)"
+                    [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
+                    (click)="askDelete(mission.id)"
+                  >
+                    Supprimer cette mission
+                  </button>
+                }
+              </div>
             }
           </li>
         } @empty {

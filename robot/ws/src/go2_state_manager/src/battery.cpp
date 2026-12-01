@@ -53,21 +53,35 @@ void StateManager::stop_for_depleted_battery()
 
 void StateManager::return_home_on_low_battery()
 {
-  if (battery_depleted_ || battery_percent_ > low_battery_threshold_) {
+  if (battery_percent_ > low_battery_threshold_) {
+    low_battery_return_sent_ = false;
     return;
   }
-  const bool active_mission =
-    state_ == RobotState::EXPLORING || state_ == RobotState::NAVIGATING;
-  const bool away_from_home =
-    state_ == RobotState::IDLE && has_initial_pose_ && ready() &&
-    distance_to_home() > home_tolerance_;
-  if (active_mission || away_from_home) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
-      battery_percent_, low_battery_threshold_);
-    return_home();
+  // Crossing the threshold on the way home: that return is the one the battery calls for.
+  if (state_ == RobotState::RETURNING) {
+    low_battery_return_sent_ = true;
+    return;
   }
+  // The short walk into the safety zone is not a mission.
+  const bool on_mission = state_ == RobotState::EXPLORING ||
+    (state_ == RobotState::NAVIGATING && !entering_geofence_);
+  // Left away from its base (an exploration that ended there), once: an operator who stops that
+  // walk is not overruled at the next tick.
+  const bool idle_away = state_ == RobotState::IDLE && !low_battery_return_sent_ &&
+    !battery_depleted_ && !mission_start_pending_ && !mission_stop_pending_ && away_from_home();
+  if (!on_mission && !idle_away) {
+    return;
+  }
+  RCLCPP_WARN(
+    get_logger(),
+    "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
+    battery_percent_, low_battery_threshold_);
+  return_home();
+}
+
+bool StateManager::away_from_home()
+{
+  return !rth_arrived();
 }
 
 void StateManager::set_battery_threshold_callback(

@@ -2,10 +2,16 @@ import { Component, inject } from '@angular/core';
 import {
   OBSTACLE_DRAG_TYPE,
   OBSTACLE_HEIGHT_RANGE,
+  OBSTACLE_MODEL_LABEL,
+  OBSTACLE_MODELS,
   OBSTACLE_SHAPE_LABEL,
   OBSTACLE_SIZE_RANGE,
 } from '@app/constants/const/obstacle.const';
-import { ObstacleDraft, ObstacleShape } from '@app/constants/interfaces/obstacle.interface';
+import {
+  ObstacleDraft,
+  ObstacleModel,
+  ObstacleShape,
+} from '@app/constants/interfaces/obstacle.interface';
 import { ObstacleService } from '@app/services/obstacle.service';
 
 @Component({
@@ -21,11 +27,24 @@ export class ObstaclePalette {
   protected readonly result = this.obstacleData.lastResult;
   protected readonly placedObstacles = this.obstacleData.all;
   protected readonly shapes = Object.entries(OBSTACLE_SHAPE_LABEL) as [ObstacleShape, string][];
+  protected readonly modelsOfInterest = OBSTACLE_MODELS.filter((choice) => choice.ofInterest);
+  protected readonly lookAlikes = OBSTACLE_MODELS.filter((choice) => !choice.ofInterest);
+  protected readonly modelLabel = OBSTACLE_MODEL_LABEL;
   protected readonly sizeRange = OBSTACLE_SIZE_RANGE;
   protected readonly heightRange = OBSTACLE_HEIGHT_RANGE;
 
   protected setShape(shape: ObstacleShape): void {
-    this.draft.update((draft) => ({ ...draft, shape }));
+    this.draft.update((draft) => ({ ...draft, model: null, shape }));
+  }
+
+  // The first object of interest when switching from a shape.
+  protected chooseObject(): void {
+    this.draft.update((draft) => ({ ...draft, model: draft.model ?? OBSTACLE_MODELS[0].model }));
+  }
+
+  protected setModel(event: Event): void {
+    const model = (event.target as HTMLSelectElement).value as ObstacleModel;
+    this.draft.update((draft) => ({ ...draft, model }));
   }
 
   protected setColor(event: Event): void {
@@ -51,7 +70,8 @@ export class ObstaclePalette {
   }
 
   protected startDrag(event: DragEvent): void {
-    event.dataTransfer?.setData(OBSTACLE_DRAG_TYPE, this.draft().shape);
+    const draft = this.draft();
+    event.dataTransfer?.setData(OBSTACLE_DRAG_TYPE, draft.model ?? draft.shape);
   }
 
   protected remove(name: string): void {

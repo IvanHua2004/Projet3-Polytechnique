@@ -1,0 +1,9 @@
+# Runs the language model on an NVIDIA GPU: a few seconds per plan instead of about
+# a minute. Needs an NVIDIA GPU and the NVIDIA Container Toolkit; without them the
+# ollama container does not start. Selected by COMPOSE_FILE in a gitignored .env:
+# - whole system: the setup snippet in robot/README.md adds it to the root .env
+#   when it finds both
+# - website only, in website/.env: COMPOSE_FILE=docker-compose.yml:docker-compose.nvidia.yml
+services:
+  ollama:
+    gpus: all

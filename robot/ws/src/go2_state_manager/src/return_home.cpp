@@ -28,6 +28,7 @@ void StateManager::cancel_rth_goal()
 
 void StateManager::reset_return_home()
 {
+  ++rth_send_sequence_;
   cancel_rth_retry();
   rth_retry_count_ = 0;
   cancel_rth_goal();
@@ -43,8 +44,7 @@ void StateManager::complete_return_home()
   navigation_active_ = false;
   stop_robot();
   transition_to(
-    RobotState::IDLE,
-    "Returned to starting point (within 1m) and immobilized in stable posture");
+    RobotState::IDLE, "Returned to starting point (within 1m) and immobilized in stable posture");
 }
 
 void StateManager::abort_return_home(const std::string & reason)
@@ -78,6 +78,11 @@ double StateManager::distance_to_home() const
     current_home_frame_x(), current_home_frame_y(), home_pose_.position.x, home_pose_.position.y);
 }
 
+bool StateManager::rth_arrived() const
+{
+  return distance_to_home() <= home_tolerance_;
+}
+
 bool StateManager::return_home()
 {
   if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING || !has_initial_pose_ ||
@@ -92,16 +97,25 @@ bool StateManager::return_home()
     return false;
   }
 
+  if (geofence_) {
+    apply_geofence(std::nullopt);
+  }
   reset_return_home();
-  rth_abort_count_ = 0;
-  rth_abort_distance_ = std::numeric_limits<double>::infinity();
+  // Whoever started it, a return under the threshold is the one the battery calls for.
+  if (battery_percent_ <= low_battery_threshold_) {
+    low_battery_return_sent_ = true;
+  }
+  rth_progress_ = Progress{};
+  reentry_pending_ = false;
 
   transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions
+  rth_stop_pending_ = true;
   const bool waiting_for_stop = stop_active_behavior(
     [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture) {
+      rth_stop_pending_ = false;
       if (state_ != RobotState::RETURNING) {
         return;
       }
@@ -119,6 +133,7 @@ bool StateManager::return_home()
   if (waiting_for_stop) {
     return true;
   }
+  rth_stop_pending_ = false;
 
   send_return_home_goal();
   navigation_active_ = true;
@@ -131,6 +146,9 @@ void StateManager::send_return_home_goal()
     return;
   }
 
+  // Nav2 republishes a finished goal's status: until this goal is accepted, none may end the return
+  // (an earlier goal's success would read as this return's end).
+  rth_goal_id_.clear();
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
   goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
@@ -140,10 +158,23 @@ void StateManager::send_return_home_goal()
   }
 
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  const uint64_t sequence = ++rth_send_sequence_;
   options.goal_response_callback =
-    std::bind(&StateManager::rth_goal_response_callback, this, std::placeholders::_1);
+    [this, sequence](GoalHandleNavigateToPose::SharedPtr goal_handle) {
+      if (sequence != rth_send_sequence_) {
+        if (goal_handle && nav_client_) {
+          nav_client_->async_cancel_goal(goal_handle);
+        }
+        return;
+      }
+      rth_goal_response_callback(goal_handle);
+    };
   options.result_callback =
-    std::bind(&StateManager::rth_result_callback, this, std::placeholders::_1);
+    [this, sequence](const GoalHandleNavigateToPose::WrappedResult & result) {
+      if (sequence == rth_send_sequence_) {
+        rth_result_callback(result);
+      }
+    };
 
   nav_client_->async_send_goal(goal, options);
 }
@@ -172,7 +203,7 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
         get_logger(),
         "Nav2 rejected return-home goal after %d retries. Transitioning to ERROR.",
         max_rth_retries_);
-      abort_return_home("Nav2 rejected return-home goal");
+      abort_return_home("Nav2 a refusé le retour à la base");
     }
     return;
   }
@@ -190,25 +221,25 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
   }
 
   const double dist = distance_to_home();
-  const bool retry =
-    result.code == rclcpp_action::ResultCode::ABORTED && rth_abort_count_ < abort_limit_;
-  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || dist <= home_tolerance_) {
+  const bool aborted = result.code == rclcpp_action::ResultCode::ABORTED;
+  // Any 1 m gained on the best so far, not on the last try, starts the count again.
+  if (aborted) {
+    rth_progress_.record(dist);
+  }
+  const bool retry = aborted && rth_progress_.misses < abort_limit_;
+  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
     RCLCPP_INFO(
       get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
       dist, home_tolerance_);
     complete_return_home();
   } else if (retry) {
     // Nav2 also aborts on a passing hiccup, such as a late transform under load.
-    if (dist < rth_abort_distance_ - RTH_PROGRESS_RESET_DISTANCE) {
-      rth_abort_count_ = 0;
-    }
-    rth_abort_distance_ = dist;
-    ++rth_abort_count_;
+    ++rth_progress_.misses;
     RCLCPP_WARN(
       get_logger(),
       "Return-home navigation aborted (dist=%.2f), sending it again in %d s (%d/%d).",
       dist, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
-      rth_abort_count_, abort_limit_);
+      rth_progress_.misses, abort_limit_);
     rth_retry_timer_ = create_wall_timer(
       timing::RTH_ABORT_RETRY_DELAY,
       [this]() {
@@ -223,8 +254,8 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
       "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
       static_cast<int>(result.code), dist, home_tolerance_);
     abort_return_home(
-      "Return-to-home navigation failed before reaching starting point (dist=" +
-      std::to_string(dist) + "m > tolerance " + std::to_string(home_tolerance_) + "m)");
+      "Retour à la base échoué à " + french_decimal(dist) + " m du but (tolérance " +
+      french_decimal(home_tolerance_) + " m)");
   }
 }
 
@@ -239,11 +270,11 @@ void StateManager::return_home_callback(
   }
   if (!has_initial_pose_) {
     response->success = false;
-    response->message = "No initial pose recorded from /odom yet";
+    response->message = "Aucune position de départ enregistrée : pas encore d'odométrie";
     return;
   }
   response->success = return_home();
-  response->message = response->success ? "Return-home started" : "Return-home rejected";
+  response->message = response->success ? "Retour à la base lancé" : "Retour à la base refusé";
 }
 
 }  // namespace go2_state_manager

@@ -133,6 +133,6 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
   manager->start_mission_callback(start_request, start_response);
 
   EXPECT_FALSE(start_response->success);
-  EXPECT_EQ(start_response->message, "Battery too low to start mission");
+  EXPECT_EQ(start_response->message, "Batterie trop faible pour lancer une mission");
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }

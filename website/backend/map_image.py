@@ -1,5 +1,6 @@
 import base64
 import io
+import math
 
 from PIL import Image
 
@@ -55,11 +56,16 @@ def map_update(grid):
     }
 
 
-def explored_area_m2(saved_map):
-    """Return the area of the cells a map_update knows about, free or occupied."""
+def _known_cells(saved_map):
+    """Return the map_update's alpha channel: zero on the cells it knows nothing about."""
     png = base64.b64decode(saved_map["image"].split(",", 1)[1])
     # Through the alpha channel: optimising the PNG may have reordered its palette.
-    alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
+    return Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
+
+
+def explored_area_m2(saved_map):
+    """Return the area of the cells a map_update knows about, free or occupied."""
+    alpha = _known_cells(saved_map)
     known_cells = alpha.width * alpha.height - alpha.histogram()[0]
     return known_cells * saved_map["resolution"] ** 2
 
@@ -94,3 +100,18 @@ def saved_map_to_yaml(saved_map, pgm_filename):
         f"occupied_thresh: {YAML_OCCUPIED_THRESH}\n"
         f"free_thresh: {YAML_FREE_THRESH}\n"
     )
+
+
+def unexplored_points(saved_map, points):
+    """Return the indices of the points, in the map plane, that are off the map or on a cell it knows nothing about."""
+    alpha = _known_cells(saved_map)
+    resolution, origin = saved_map["resolution"], saved_map["origin"]
+    unexplored = []
+    for index, point in enumerate(points):
+        column = math.floor((point["x"] - origin["x"]) / resolution)
+        row = math.floor((point["y"] - origin["y"]) / resolution)
+        # The image is upside down from the grid: its first row is the map's last.
+        inside = 0 <= column < alpha.width and 0 <= row < alpha.height
+        if not inside or alpha.getpixel((column, alpha.height - 1 - row)) == 0:
+            unexplored.append(index)
+    return unexplored

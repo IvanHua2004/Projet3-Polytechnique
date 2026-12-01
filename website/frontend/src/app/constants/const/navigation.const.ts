@@ -8,11 +8,12 @@ export enum RoutePath {
   History = 'historique',
   Analysis = 'analyses',
   Cartes = 'cartes',
+  Patrol = 'patrouille',
 }
 
 export const NAV_TABS: NavTab[] = [
   {
-    label: 'Robot Stats',
+    label: 'Robots',
     icon: TabIcon.Robot,
     description: "Suivez l'état et les performances de vos robots en temps réel",
     route: `/${RoutePath.RobotStats}`,
@@ -34,5 +35,11 @@ export const NAV_TABS: NavTab[] = [
     icon: TabIcon.Map,
     description: 'Visualisez la position de vos robots sur la carte interactive',
     route: `/${RoutePath.Cartes}`,
+  },
+  {
+    label: 'Patrouille',
+    icon: TabIcon.Camera,
+    description: 'Suivez les patrouilles et les photos prises à chaque point de contrôle',
+    route: `/${RoutePath.Patrol}`,
   },
 ];

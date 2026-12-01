@@ -7,6 +7,11 @@ export enum SocketEvent {
   MissionsUpdate = 'missions_update',
   TrajectoryUpdate = 'trajectory_update',
   SafetyAlert = 'safety_alert',
+  PatrolSnapshot = 'patrol_snapshot',
+  CommandProgress = 'command_progress',
+  GeofenceUpdate = 'geofence_update',
+  SlopeUpdate = 'slope_update',
+  SemanticObjectsUpdate = 'semantic_objects_update',
 }
 
 export enum ApiEndpoint {
@@ -19,4 +24,11 @@ export enum ApiEndpoint {
   BatteryThreshold = '/config/battery-threshold',
   Obstacles = '/obstacles',
   Alerts = '/alerts',
+  Patrol = '/patrol',
+  PatrolStart = '/patrol/start',
+  PatrolStop = '/patrol/stop',
+  PatrolCheckpoints = '/patrol/checkpoints',
+  CommandInterpret = '/command/interpret',
+  CommandExecute = '/command/execute',
+  Geofence = '/geofence',
 }

@@ -14,7 +14,7 @@ export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
 
 export const MISSION_KIND_LABEL: Record<MissionKind, string> = {
   [MissionKind.Exploration]: 'Exploration',
-  [MissionKind.Trajectory]: 'Trajectoire manuelle',
+  [MissionKind.Patrol]: 'Patrouille',
 };
 
 export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';
@@ -40,3 +40,5 @@ export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const DISTANCE_FORMAT = '1.1-1';
 
+// A mission still recording cannot be deleted.
+export const RUNNING_MISSION_STATUSES = [MissionStatus.Starting, MissionStatus.InProgress];

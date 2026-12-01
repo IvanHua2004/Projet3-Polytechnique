@@ -10,6 +10,7 @@
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 
+#include "go2_nav/geofence.hpp"
 #include "go2_self_exploration/robot_utils.hpp"
 
 namespace go2_self_exploration
@@ -25,13 +26,15 @@ class FrontierExplorer
   static constexpr double DROP_REACH = 8.0;
 
   static constexpr double K_EPSILON = 0.1;              // avoids division by zero
-  // Nav2's robot_radius: its planner never puts the robot's centre nearer an
-  // obstacle, so a goal there fails or is cut short.
-  static constexpr double ROBOT_RADIUS = 0.35;          // in meters
   // How far from a frontier its goal may be.
   static constexpr double GOAL_REACH_RADIUS = 1.0;      // in meters
 
 public:
+  // Nav2's robot_radius: its planner never puts the robot's centre nearer an
+  // obstacle, so a goal there fails or is cut short.
+  static constexpr double ROBOT_RADIUS = 0.35;          // in meters
+  // Goals are kept this much further than ROBOT_RADIUS inside the safety zone (m).
+  static constexpr double ZONE_GOAL_MARGIN = 0.1;
   static constexpr double OTHER_ROBOT_GOAL_RADIUS = 2.0;
   // Goals this close to one already reached are skipped: reaching it did not
   // clear the frontier, and reaching it again will not either (m).
@@ -57,6 +60,10 @@ public:
     robot_utils::Point2D cell) const;
   robot_utils::Point2D calculateCentroid(
     const std::vector<robot_utils::Point2D> & points) const;
+  // The cluster's cell nearest its centroid, a point on the frontier itself.
+  // A frontier that wraps round the robot, as the first scan's does in the
+  // open, has its centroid under the robot, nowhere near any unknown cell.
+  robot_utils::Point2D nearestCellToCentroid(const robot_utils::FrontierCluster & cluster) const;
   std::optional<robot_utils::Point2D> findValidGoalCell(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & centroid) const;
@@ -65,7 +72,8 @@ public:
   // when the robot is off the map or has no such cell around it.
   std::vector<bool> reachableCells(
     const nav_msgs::msg::OccupancyGrid & map,
-    const robot_utils::Point2D & robot_position) const;
+    const robot_utils::Point2D & robot_position,
+    const std::optional<go2_nav::Geofence> & zone = std::nullopt) const;
   // Free cells 4-connected to a reachable cell through free cells (diagonal
   // steps would cross a wall's line). Frontiers outside were seen through a
   // wall. O(width * height).
@@ -79,14 +87,20 @@ public:
     const robot_utils::Point2D & centroid) const;
   // The most useful frontier the robot can reach, aimed at a cell it can stand
   // on. A frontier outside the walls, or one only a wall's thickness away,
-  // never gets a goal Nav2 would fail.
+  // never gets a goal Nav2 would fail. With a safety zone (map frame), only the
+  // part of a frontier inside it counts, and the robot's body fits at the goal.
   std::optional<geometry_msgs::msg::PoseStamped> findNextGoal(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & robot_position,
     const std::vector<robot_utils::Point2D> & banned_goals = {},
     const std::vector<robot_utils::Point2D> & other_robot_goals = {},
     const std::vector<Drop> & drops = {},
-    const std::vector<robot_utils::Point2D> & visited_goals = {}) const;
+    const std::vector<robot_utils::Point2D> & visited_goals = {},
+    const std::optional<go2_nav::Geofence> & zone = std::nullopt) const;
+  // Clears the cells whose centre is not inside zone shrunk by margin, row by row.
+  static void keepInsideZone(
+    const nav_msgs::msg::OccupancyGrid & map, const go2_nav::Geofence & zone, double margin,
+    std::vector<bool> & cells);
   // Whether position lies past a drop, within DROP_REACH. O(drops).
   static bool isPastDrop(const robot_utils::Point2D & position, const std::vector<Drop> & drops);
   static bool isNearAny(

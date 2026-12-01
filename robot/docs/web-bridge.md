@@ -71,7 +71,11 @@ which is the quickest way to tell a robot problem from a backend one:
 ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
 ros2 service call /go2_1/stop_mission  go2_msgs/srv/StopMission  "{}"
 ros2 service call /go2_1/identify      go2_msgs/srv/SelfIdentify "{}"
+ros2 service call /go2_1/set_geofence  go2_msgs/srv/SetGeofence "{vertices: []}"
 ```
+
+`set_geofence` is the state manager's, not `node_controller`'s: the safety
+zone (R.F.19), described in [navigation.md](navigation.md#staying-inside-the-safety-zone-rf19).
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
@@ -104,12 +108,18 @@ comma separated).
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
 
-When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
-`NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
-(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
-"Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
-refuse it. A robot stuck there had its Nav2 abort its own bringup, which
-leaves the servers up but inactive: relaunch, as in
+`robot_state` says `NOT_READY` instead of `IDLE` until the robot can walk:
+until its leg controller (`joint_group_effort_controller`) is active and, when
+the launch runs Nav2 (`slam`, `nav` and `exploration`), until its Nav2 reports
+itself active (`lifecycle_manager_navigation/is_active`). Nav2 is up some ten
+seconds before the legs, and a mission started in between had a robot that
+could not move. Nav2's action server alone is not enough either, as it is up a
+few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
+not come up within `nav2_service_grace` (60 s, a state manager parameter) is
+taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
+unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
+there had its Nav2 abort its own bringup, which leaves the servers up but
+inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
 
 ## Identify (R.F.1)
@@ -162,6 +172,47 @@ is possible:
 Whichever it is, the place to add it is `NodeController::play_identify`, behind
 a parameter choosing the simulator or the robot. The service, the backend and
 the dashboard stay as they are.
+
+## Patrol (R.F.29)
+
+The dashboard's "Patrouille" tool, on the map page, gives each robot an ordered
+list of checkpoints, or loads them from the backend's `config/patrol.json`, and
+starts them all at once. The state manager serves it, like the manual trajectory
+it is built on:
+
+```bash
+ros2 service call /go2_1/start_patrol go2_msgs/srv/StartPatrol \
+  "{checkpoints: [{x: 1.0, y: 1.5}, {x: -1.0, y: 1.5}, {x: -1.0, y: -1.5}]}"
+ros2 topic echo /go2_1/trajectory_status --field message   # En route vers le point de contrôle 2 du tour 1
+ros2 topic echo /go2_1/patrol_snapshot --no-arr             # one per checkpoint reached
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
+```
+
+The robot drives to each checkpoint through Nav2, `NAVIGATING` all along, and
+after the last one starts over at the first, counting laps from 1. At each one
+it stops, listens to its mono camera (`rgb_image`) for `patrol_dwell_seconds`
+(3 s, clamped to at least the 2 s R.F.29 asks for, on the simulation's clock)
+and publishes the last frame on `patrol_snapshot`, with the checkpoint, the lap
+and the time. It goes on until `stop_mission`. A checkpoint it cannot reach is
+skipped, so that an obstacle dropped on one does not end the patrol; once it has
+given up on every checkpoint in a row, it stops with `trajectory_status`
+`BLOCKED`. A fall, a low battery or an empty one end the patrol as they end a
+trajectory.
+
+A patrol does not map. While it runs, pauses included, the state manager keeps
+slam_toolbox from taking new scans, and lets it again however the patrol ends:
+`ros2 param get /go2_1/slam_toolbox paused_new_measurements` tells. The lidar
+itself stays on, since the collision monitor stops a robot without it, and the
+costmaps, the cliff guard and the odometry need it. Two consequences: nothing
+corrects `map` to `odom` during a patrol, which relies on the lidar odometry
+alone ([mapping.md](mapping.md#lidar-odometry)), and a checkpoint beyond the
+edge of the robot's own map, which no longer grows, is skipped.
+
+The camera bridge is lazy: Gazebo still renders the camera, but its frames,
+raw 640 x 480 RGB ten times a second, are converted and sent only while the
+state manager listens, during the pauses. `exploration.launch.py` keeps the
+camera since it is needed here; `disable_camera:=true` leaves it out to spare
+Gazebo, and the patrol then goes on with photos marked as missing.
 
 ## Adding an algorithm
 
@@ -232,13 +283,16 @@ allocation, can deadlock on a lock one of those threads held.
 ## What rosbridge lets through
 
 Only what the backend uses: calls to `/*/start_mission`, `/*/stop_mission`,
-`/*/identify`, `/*/return_home` and `/*/follow_trajectory`, and subscriptions to `/*/robot_state` and `/*/trajectory_status`. Publishing on any topic, calling any
+`/*/identify`, `/*/return_home`, `/*/follow_trajectory`, `/*/set_geofence`, `/*/start_patrol`,
+`/spawn_obstacle` and `/remove_obstacle`, and subscriptions to `/*/robot_state`, `/*/trajectory_status`,
+`/*/safety_alert`, `/*/patrol_snapshot` and `/map`. Publishing on any topic, calling any
 other service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
 
 The lists are the `services_glob`, `topics_sub_glob`, `topics_pub_glob` and
-`params_glob` arguments of the rosbridge include in `sim.launch.py`. When a
+`params_glob` arguments of the rosbridge include in `sim.launch.py` and
+`exploration.launch.py`. When a
 backend feature needs a new topic or service, add it there, or rosbridge
 refuses it and the backend reports the robot as not answering. An empty list
 `""` means "allow everything", not nothing; `"[]"` is what refuses all.

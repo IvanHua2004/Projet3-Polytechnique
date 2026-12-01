@@ -2,11 +2,14 @@
 #include "go2_sim_tools/world_geometry.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -20,6 +23,7 @@
 #include <sdf/Geometry.hh>
 #include <sdf/Link.hh>
 #include <sdf/Model.hh>
+#include <sdf/ParserConfig.hh>
 #include <sdf/Root.hh>
 #include <sdf/World.hh>
 
@@ -133,6 +137,77 @@ bool overlaps(const Shape & shape, const Shape & other, double pad)
     [&](const Point & p) {return other.hits(p.first, p.second, pad);});
 }
 
+namespace
+{
+
+std::string find_model_file(const std::string & uri)
+{
+  const std::string prefix = "model://";
+  const char * paths = std::getenv("GZ_SIM_RESOURCE_PATH");
+  if (paths == nullptr || uri.rfind(prefix, 0) != 0) {
+    return "";
+  }
+  const std::string relative = uri.substr(prefix.size());
+  std::stringstream directories(paths);
+  std::string directory;
+  while (std::getline(directories, directory, ':')) {
+    if (directory.empty()) {
+      continue;
+    }
+    const std::filesystem::path candidate = std::filesystem::path(directory) / relative;
+    if (std::filesystem::exists(candidate)) {
+      return candidate.string();
+    }
+  }
+  return "";
+}
+
+// The boxes and cylinders a model stands on the floor with, one per collision.
+void add_shapes(const sdf::Model & model, std::vector<Shape> & shapes)
+{
+  const std::string & name = model.Name();
+  if (name == "ground_plane") {
+    return;
+  }
+  // None at all: paint on the floor, or anything else only seen.
+  const std::vector<const sdf::Collision *> collisions = collisions_of(model);
+  if (collisions.empty()) {
+    return;
+  }
+  const gz::math::Pose3d placed = resolve(model.SemanticPose(), "world", name);
+  for (const sdf::Collision * collision : collisions) {
+    // A model built of several parts, as tunnels.sdf's walls are, names each
+    // after its collision.
+    const std::string & part = collisions.size() > 1 ? collision->Name() : name;
+    const sdf::Geometry & geometry = *collision->Geom();
+    // The ground, and terrain the robot walks over, like tunnels.sdf's hills.
+    if (geometry.MeshShape() || geometry.PlaneShape() || geometry.HeightmapShape()) {
+      continue;
+    }
+    const gz::math::Pose3d pose = placed *
+      resolve(collision->SemanticPose(), "__model__", part);
+    Shape shape;
+    double height = 0.0;
+    if (const sdf::Box * box = geometry.BoxShape()) {
+      shape = Shape::box(
+        part, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
+        pose.Rot().Yaw());
+      height = box->Size().Z();
+    } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
+      shape = Shape::cylinder(part, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius());
+      height = cylinder->Length();
+    } else {
+      throw std::runtime_error("model " + part + " is neither a box nor a cylinder");
+    }
+    if (pose.Pos().Z() + height / 2 <= FLOOR_TOP || pose.Pos().Z() - height / 2 > OVERHEAD) {
+      continue;
+    }
+    shapes.push_back(shape);
+  }
+}
+
+}  // namespace
+
 bool is_wall(const Shape & shape)
 {
   return shape.name.rfind("wall", 0) == 0;
@@ -146,8 +221,10 @@ World read_world(const std::string & path)
   if (!std::filesystem::is_regular_file(path)) {
     throw std::runtime_error("no world file at " + path);
   }
+  sdf::ParserConfig config;
+  config.SetFindCallback(find_model_file);
   sdf::Root root;
-  const sdf::Errors errors = root.Load(path);
+  const sdf::Errors errors = root.Load(path, config);
   if (!errors.empty()) {
     throw std::runtime_error(path + ": " + errors.front().Message());
   }
@@ -159,46 +236,7 @@ World read_world(const std::string & path)
   World result;
   result.name = world->Name();
   for (uint64_t i = 0; i < world->ModelCount(); ++i) {
-    const sdf::Model & model = *world->ModelByIndex(i);
-    const std::string & name = model.Name();
-    if (name == "ground_plane") {
-      continue;
-    }
-    // None at all: paint on the floor, or anything else only seen.
-    const std::vector<const sdf::Collision *> collisions = collisions_of(model);
-    if (collisions.empty()) {
-      continue;
-    }
-    const gz::math::Pose3d placed = resolve(model.SemanticPose(), "world", name);
-    for (const sdf::Collision * collision : collisions) {
-      // A model built of several parts, as tunnels.sdf's walls are, names each
-      // after its collision.
-      const std::string & part = collisions.size() > 1 ? collision->Name() : name;
-      const sdf::Geometry & geometry = *collision->Geom();
-      // The ground, and terrain the robot walks over, like tunnels.sdf's hills.
-      if (geometry.MeshShape() || geometry.PlaneShape() || geometry.HeightmapShape()) {
-        continue;
-      }
-      const gz::math::Pose3d pose = placed *
-        resolve(collision->SemanticPose(), "__model__", part);
-      Shape shape;
-      double height = 0.0;
-      if (const sdf::Box * box = geometry.BoxShape()) {
-        shape = Shape::box(
-          part, pose.Pos().X(), pose.Pos().Y(), box->Size().X(), box->Size().Y(),
-          pose.Rot().Yaw());
-        height = box->Size().Z();
-      } else if (const sdf::Cylinder * cylinder = geometry.CylinderShape()) {
-        shape = Shape::cylinder(part, pose.Pos().X(), pose.Pos().Y(), cylinder->Radius());
-        height = cylinder->Length();
-      } else {
-        throw std::runtime_error("model " + part + " is neither a box nor a cylinder");
-      }
-      if (pose.Pos().Z() + height / 2 <= FLOOR_TOP || pose.Pos().Z() - height / 2 > OVERHEAD) {
-        continue;
-      }
-      result.shapes.push_back(shape);
-    }
+    add_shapes(*world->ModelByIndex(i), result.shapes);
   }
 
   // Bounded by the boxes, its walls: cylinders stand inside them.
@@ -226,6 +264,51 @@ World read_world(const std::string & path)
   result.half_x = (max_x - min_x) / 2;
   result.half_y = (max_y - min_y) / 2;
   return result;
+}
+
+std::optional<double> model_reach(const std::string & model)
+{
+  // A name, not a path: nothing outside the resource path's model folders.
+  if (model.empty() ||
+    !std::all_of(
+      model.begin(), model.end(),
+      [](unsigned char c) {return std::islower(c) || std::isdigit(c) || c == '_';}) ||
+    find_model_file("model://" + model).empty())
+  {
+    return std::nullopt;
+  }
+  // Included as a generated world includes it, so its poses resolve the same way.
+  sdf::ParserConfig config;
+  config.SetFindCallback(find_model_file);
+  sdf::Root root;
+  const sdf::Errors errors = root.LoadSdfString(
+    "<sdf version='1.9'><world name='reach'><include><uri>model://" + model +
+    "</uri></include></world></sdf>", config);
+  const sdf::World * world = root.WorldCount() > 0 ? root.WorldByIndex(0) : nullptr;
+  if (!errors.empty() || world == nullptr || world->ModelCount() == 0) {
+    return std::nullopt;
+  }
+  std::vector<Shape> shapes;
+  try {
+    add_shapes(*world->ModelByIndex(0), shapes);
+  } catch (const std::runtime_error &) {
+    // A sphere or a capsule: nothing the placement rules can keep clear.
+    return std::nullopt;
+  }
+  if (shapes.empty()) {
+    return std::nullopt;
+  }
+  double furthest = 0.0;
+  for (const Shape & shape : shapes) {
+    if (shape.kind == Shape::Kind::CYLINDER) {
+      furthest = std::max(furthest, std::hypot(shape.x, shape.y) + shape.radius);
+      continue;
+    }
+    const auto [reach_x, reach_y] = reach(shape);
+    furthest = std::max(
+      furthest, std::hypot(std::abs(shape.x) + reach_x, std::abs(shape.y) + reach_y));
+  }
+  return furthest;
 }
 
 Floor::Floor(const std::string & path, double pad)

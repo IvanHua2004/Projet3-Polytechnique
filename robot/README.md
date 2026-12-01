@@ -25,6 +25,7 @@ past that lives in [`docs/`](docs/):
 |---|---|
 | [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `node_controller`, adding a mission algorithm |
 | [nav2-settings.md](docs/nav2-settings.md) | why each Nav2 setting has its value, with the measurements |
+| [semantic-map.md](docs/semantic-map.md) | semantic object categories, camera detection, and 2D map projection |
 | [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, health checks, the settings navigation depends on |
 | [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |
@@ -62,12 +63,19 @@ cd robot
   else
     printf 'COMPOSE_FILE=docker-compose.yml\n'
   fi; } > .env
-ln -sf robot/.env ../.env
+if command -v nvidia-smi > /dev/null && nvidia-smi -L > /dev/null 2>&1 &&
+   command -v nvidia-ctk > /dev/null; then
+  sed '/^COMPOSE_FILE=/s|$|:website/docker-compose.nvidia.yml|' .env > ../.env
+else
+  cp .env ../.env
+fi
 ```
 
-The link gives the whole system, started from the repository root, the same
-settings. Docker Compose reads `.env` automatically, so this is a one-off, and
-it is why none of the commands in this file need `-f` flags. Do not skip it.
+The second `.env`, at the repository root, gives the whole system the same
+settings, plus the website's language model on an NVIDIA GPU when there is one.
+Docker Compose reads `.env` automatically, so this is a one-off, and it is why
+none of the commands in this file need `-f` flags. Do not skip it. Rerun the
+whole snippet after changing GPU, rather than editing one of the two files.
 Three things depend on it:
 
 - `UID` and `GID`. Bash does not set `GID` at all and makes `UID` readonly, so
@@ -75,8 +83,11 @@ Three things depend on it:
   falls back to uid 1000, which is wrong for anyone whose account is not 1000
   and leaves root-owned files in `ws/build` and `ws/install`. If that already
   happened: `sudo chown -R $USER:$USER ws`.
-- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU. The snippet
-  detects this for you.
+- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU, and, in the
+  root `.env`, an NVIDIA GPU for the website's language model when you have one
+  and the NVIDIA Container Toolkit (`nvidia-ctk`). The snippet detects both for
+  you. Without them, the model runs on the CPU, at about a minute per plan; see
+  [website/docker-compose.nvidia.yml](../website/docker-compose.nvidia.yml).
 - `RENDER_GID` and `VIDEO_GID`. `/dev/dri/renderD128` is owned by `root:render`
   with mode 660, so mounting the device is not enough on its own; the container
   user has to be in that group. These ids differ between machines. Get them
@@ -134,6 +145,20 @@ Launch arguments go through `LAUNCH_ARGS`. The website lists the robots named in
 ```bash
 LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
 LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d   # no Gazebo or RViz window
+```
+
+To run the whole system in the course's tunnels world (see [Running](#running)),
+starting the robots in its flat north-west room:
+
+```bash
+docker compose down
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d
+```
+
+If the website is already running, recreate only the robot container:
+
+```bash
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d --force-recreate robot
 ```
 
 | Variable | Default | Meaning |
@@ -225,6 +250,9 @@ the repo root:
 
 - In the full system (`docker compose up -d` at the root), it relaunches the
   exploration on its own. Follow it with `docker compose logs -f robot`.
+  It relaunches with the `LAUNCH_ARGS` the container was created with, so it
+  cannot switch worlds. To change the world, recreate the robot container with
+  new `LAUNCH_ARGS`, as in [The whole system in one command](#the-whole-system-in-one-command).
 - In the dev container, your shells stay at a prompt; relaunch by hand in
   terminal 1.
 
@@ -321,6 +349,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
 | `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
 | `nav_stagger_sec` | `15` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
+| `disable_camera` | `false` | Leave out the mono camera, which only a patrol (R.F.29) uses, to spare Gazebo |
 
 `sim.launch.py` also takes:
 
@@ -335,11 +364,16 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
 | `lock_battery_percent` | `false` | Keep the battery fixed at `initial_battery_percent` |
 
+At or below the threshold, a robot exploring or following a trajectory returns
+home. So does an idle robot away from its base, such as one whose exploration
+ended where it was, once: if the operator stops that walk, it stays put until
+the battery is above the threshold again.
+
 To test the low-battery return-home threshold without waiting for the battery
 model to drain, start the simulation at or below the default 30% threshold:
 
 ```bash
-ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
+ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30.0
 ```
 
 To keep the value fixed for the entire run, add

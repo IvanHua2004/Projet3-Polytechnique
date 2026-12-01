@@ -6,18 +6,24 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(go2_nav REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(slam_toolbox REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
 
 set(STATE_MANAGER_DEPENDENCIES
   action_msgs
+  controller_manager_msgs
   geometry_msgs
   go2_msgs
   nav2_msgs
@@ -27,15 +33,25 @@ set(STATE_MANAGER_DEPENDENCIES
   rclcpp_components
   sensor_msgs
   std_srvs
+  tf2
+  tf2_ros
 )
+
+# Only its services: ament_target_dependencies would link its RViz plugin too.
+set(SLAM_TOOLBOX_SERVICES slam_toolbox::slam_toolbox__rosidl_typesupport_cpp)
 
 set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
+  src/geofence.cpp
   src/identify.cpp
+  src/imu.cpp
+  src/mapping.cpp
   src/mission.cpp
   src/odometry.cpp
+  src/patrol.cpp
   src/return_home.cpp
+  src/slope.cpp
   src/state_manager.cpp
   src/trajectory.cpp
 )
@@ -44,6 +60,7 @@ add_library(state_manager_math STATIC
   src/battery_model.cpp
   src/identify_gesture.cpp
   src/pose_math.cpp
+  src/slope_detector.cpp
 )
 set_target_properties(state_manager_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(state_manager_math PUBLIC include)
@@ -51,7 +68,8 @@ ament_target_dependencies(state_manager_math geometry_msgs)
 
 add_library(state_manager_component SHARED ${STATE_MANAGER_SOURCES})
 target_include_directories(state_manager_component PUBLIC include)
-target_link_libraries(state_manager_component state_manager_math)
+target_link_libraries(state_manager_component state_manager_math go2_nav::go2_nav_geofence
+  go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
 ament_target_dependencies(state_manager_component ${STATE_MANAGER_DEPENDENCIES})
 rclcpp_components_register_node(state_manager_component
   PLUGIN "go2_state_manager::StateManager"
@@ -81,26 +99,36 @@ if(BUILD_TESTING)
   add_library(state_manager_testable STATIC ${STATE_MANAGER_SOURCES})
   target_include_directories(state_manager_testable PUBLIC include)
   target_compile_definitions(state_manager_testable PUBLIC STATE_MANAGER_INTERNALS=public)
-  target_link_libraries(state_manager_testable state_manager_math)
+  target_link_libraries(state_manager_testable state_manager_math go2_nav::go2_nav_geofence
+  go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
   ament_add_gtest(test_state_manager
     test/test_battery.cpp
     test/test_fall.cpp
+    test/test_geofence.cpp
     test/test_identify.cpp
     test/test_mission.cpp
+    test/test_nav2_restart.cpp
     test/test_odometry.cpp
+    test/test_patrol.cpp
     test/test_return_home.cpp
+    test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
     TIMEOUT 180
   )
   target_link_libraries(test_state_manager state_manager_testable)
 
+  ament_add_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
+  target_link_libraries(test_patrol_mapping state_manager_testable)
+
   ament_add_gtest(test_state_manager_math
     test/test_battery_model.cpp
     test/test_identify_gesture.cpp
     test/test_pose_math.cpp
+    test/test_progress.cpp
+    test/test_slope_detector.cpp
   )
   target_link_libraries(test_state_manager_math state_manager_math)
 endif()

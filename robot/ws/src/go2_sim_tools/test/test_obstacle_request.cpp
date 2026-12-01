@@ -228,7 +228,7 @@ TEST(Place, even_forced_it_never_lands_on_a_robot)
   request.force = true;
   const auto refused = place(request, walking_east());
   EXPECT_FALSE(refused.shape);
-  EXPECT_NE(refused.reason.find("on a robot"), std::string::npos) << refused.reason;
+  EXPECT_NE(refused.reason.find("sur un robot"), std::string::npos) << refused.reason;
   request.x = -1.0;   // 0.5 m from its centre to the box's face
   EXPECT_TRUE(place(request, walking_east()).shape);
 }
@@ -312,4 +312,53 @@ TEST(PanelModels, match_what_the_bridge_assumes)
       EXPECT_NEAR(geometry.CylinderShape()->Length(), bridge::DEFAULT_HEIGHT, 1e-9);
     }
   }
+}
+
+TEST(Place, a_model_is_kept_clear_as_the_disc_it_reaches)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.x = 2.0;
+  request.y = 1.0;
+  request.model = "construction_cone";
+  request.model_reach = 0.25;
+  const auto placement = place(request, {});
+  ASSERT_TRUE(placement.shape) << placement.reason;
+  EXPECT_EQ(placement.model, "construction_cone");
+  EXPECT_EQ(placement.shape->kind, Shape::Kind::CYLINDER);
+  EXPECT_DOUBLE_EQ(placement.shape->radius, 0.25);
+}
+
+TEST(Place, a_model_ignores_shape_and_color)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.shape = "pyramid";
+  request.color = "not a colour";
+  request.model = "chair_red";
+  request.model_reach = 0.32;
+  EXPECT_TRUE(place(request, {}).shape);
+}
+
+TEST(Place, an_unknown_model_is_refused_even_forced)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.force = true;
+  request.model = "no_such_model";
+  const auto placement = place(request, {});
+  EXPECT_FALSE(placement.shape);
+  EXPECT_NE(placement.reason.find("no_such_model"), std::string::npos) << placement.reason;
+}
+
+TEST(Place, a_model_still_keeps_off_the_walls)
+{
+  bridge::Request request;
+  request.at_position = true;
+  request.x = 4.5;
+  request.model = "cardboard_box";
+  request.model_reach = 0.64;
+  const auto refused = place(request, {});
+  EXPECT_FALSE(refused.shape);
+  EXPECT_NE(refused.reason.find("wall_east"), std::string::npos) << refused.reason;
 }

@@ -5,7 +5,16 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { PageShell } from '@app/components/page-shell/page-shell';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE, DISTANCE_FORMAT } from '@app/constants/const/mission.const';
-import { DEGREES_PER_RADIAN, POSITION_FORMAT, ROBOT_STATUS_LABEL, MAX_BATTERY, BASE_THRESHOLD } from '@app/constants/const/robot.const';
+import {
+  BASE_THRESHOLD,
+  BATTERY_THRESHOLD_PRESETS,
+  DEGREES_PER_RADIAN,
+  LOW_BATTERY_THRESHOLD_WARNING,
+  MAX_BATTERY,
+  POSITION_FORMAT,
+  ROBOT_STATUS_LABEL,
+  SLOPE_LABEL,
+} from '@app/constants/const/robot.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
@@ -29,20 +38,41 @@ export class RobotStatsPage {
   protected readonly missionRunning = computed(
     () => this.startRequested() || this.robotData.missionInProgress(),
   );
+  protected readonly returningHome = computed(() =>
+    this.robotData.all().some((robot) => robot.status === RobotStatus.Returning),
+  );
   protected readonly actionStatus = signal<MissionActionStatus>(MissionActionStatus.Idle);
   protected readonly actionError = signal('');
   private readonly missionRobotIds = signal<string[]>([]);
-  protected readonly returnHomeRequested = signal(false);
   private readonly identifyErrors = signal<Record<string, string>>({});
+  protected readonly baseThreshold = BASE_THRESHOLD;
+  protected readonly thresholdPresets = BATTERY_THRESHOLD_PRESETS;
   protected readonly batteryThreshold = signal(BASE_THRESHOLD);
   protected readonly thresholdInput = signal(BASE_THRESHOLD);
   protected readonly thresholdSaving = signal(false);
   protected readonly thresholdStatus = signal<'idle' | 'saved' | 'error'>('idle');
   protected readonly thresholdError = signal('');
+  protected readonly thresholdDirty = computed(
+    () => this.thresholdInput() !== this.batteryThreshold(),
+  );
+  protected readonly thresholdWarning = computed(() => {
+    const value = this.thresholdInput();
+    if (value < LOW_BATTERY_THRESHOLD_WARNING) {
+      return 'Seuil très bas : le robot risque de manquer de batterie avant d’atteindre la base.';
+    }
+    if (
+      this.thresholdDirty() &&
+      this.robots().some((robot) => robot.status !== RobotStatus.Offline && robot.battery <= value)
+    ) {
+      return 'Attention : au moins un robot actif est déjà sous ce seuil et rentrera immédiatement.';
+    }
+    return '';
+  });
 
   protected readonly missionActionStatus = MissionActionStatus;
   protected readonly robotStatus = RobotStatus;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
+  protected readonly slopeLabel = SLOPE_LABEL;
   protected readonly positionFormat = POSITION_FORMAT;
   protected readonly distanceFormat = DISTANCE_FORMAT;
   protected readonly robots = this.robotData.all;
@@ -54,11 +84,12 @@ export class RobotStatsPage {
     this.loadBatteryThreshold();
     effect(() => {
       const running = this.missionRunning();
+      const returning = this.returningHome();
       untracked(() => {
+        const status = this.actionStatus();
         if (
-          !running &&
-          (this.actionStatus() === MissionActionStatus.Moving ||
-            this.actionStatus() === MissionActionStatus.Returning)
+          (!running && status === MissionActionStatus.Moving) ||
+          (!running && !returning && status === MissionActionStatus.Returning)
         ) {
           this.actionStatus.set(MissionActionStatus.Idle);
         }
@@ -86,7 +117,7 @@ export class RobotStatsPage {
     return robot.status === RobotStatus.Identifying;
   }
 
-  protected canReturnHome(robot: RobotStat): boolean {
+  private canReturnHome(robot: RobotStat): boolean {
     return (
       robot.distanceToHome !== null &&
       robot.distanceToHome > RobotStatsPage.homeToleranceMeters &&
@@ -96,9 +127,8 @@ export class RobotStatsPage {
     );
   }
 
-  protected canReturnMissionHome(): boolean {
-    const missionRobotIds = new Set(this.targetRobotIds());
-    return this.robots().some((robot) => missionRobotIds.has(robot.id) && this.canReturnHome(robot));
+  protected canReturnFleetHome(): boolean {
+    return this.robots().some((robot) => this.canReturnHome(robot));
   }
 
   protected toggleSelect(robot: RobotStat): void {
@@ -111,52 +141,55 @@ export class RobotStatsPage {
     }
     const robotIds = this.robotData.selectedIdList();
     this.missionRobotIds.set(robotIds);
-    this.returnHomeRequested.set(false);
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.startRequested.set(false);
-        this.actionStatus.set(MissionActionStatus.Moving);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.startRequested.set(false);
-        // A stop during start makes the start fail on purpose.
-        if (this.actionStatus() === MissionActionStatus.Starting) {
-          this.actionError.set(this.refusalReason(error));
-          this.actionStatus.set(MissionActionStatus.Error);
-        }
-      },
-    });
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds })
+      .subscribe({
+        next: () => {
+          this.startRequested.set(false);
+          this.actionStatus.set(MissionActionStatus.Moving);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.startRequested.set(false);
+          // A stop during start makes the start fail on purpose.
+          if (this.actionStatus() === MissionActionStatus.Starting) {
+            this.actionError.set(this.refusalReason(error));
+            this.actionStatus.set(MissionActionStatus.Error);
+          }
+        },
+      });
   }
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.targetRobotIds();
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds }).subscribe({
-      next: () => {
-        this.actionStatus.set(MissionActionStatus.Stopped);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds })
+      .subscribe({
+        next: () => {
+          this.actionStatus.set(MissionActionStatus.Stopped);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        },
+      });
   }
 
   protected returnToHome(): void {
-    if (this.returnHomeRequested() || !this.canReturnMissionHome()) {
+    if (this.returningHome() || !this.canReturnFleetHome()) {
       return;
     }
-    this.returnHomeRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Returning);
-    const robotIds = this.targetRobotIds();
+    const robotIds = this.robots()
+      .filter((robot) => this.canReturnHome(robot))
+      .map((robot) => robot.id);
     const previousStatuses = this.markReturning(robotIds);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, { robots: robotIds }).subscribe({
+    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, {}).subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: () => {
-        this.returnHomeRequested.set(false);
         this.restoreStatuses(previousStatuses);
         this.actionError.set(BACKEND_UNREACHABLE_MESSAGE);
         this.actionStatus.set(MissionActionStatus.Error);
@@ -180,7 +213,7 @@ export class RobotStatsPage {
       return error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE;
     }
     return Object.entries(results)
-      .map(([robotId, result]) => `${robotId}: ${result.message}`)
+      .map(([robotId, result]) => `${robotId} : ${result.message}`)
       .join(' ; ');
   }
 
@@ -216,24 +249,6 @@ export class RobotStatsPage {
     });
   }
 
-  protected returnRobotToHome(event: Event, robot: RobotStat): void {
-    event.stopPropagation();
-    if (!this.canReturnHome(robot)) {
-      return;
-    }
-    this.actionStatus.set(MissionActionStatus.Returning);
-    const previousStatus = robot.status;
-    this.robotData.setStatus(robot.id, RobotStatus.Returning);
-    this.http.post(`${environment.apiUrl}/robots/${robot.id}/return_home`, {}).subscribe({
-      next: () => this.actionStatus.set(MissionActionStatus.Returning),
-      error: (error: HttpErrorResponse) => {
-        this.robotData.setStatus(robot.id, previousStatus);
-        this.actionError.set(this.refusalReason(error));
-        this.actionStatus.set(MissionActionStatus.Error);
-      },
-    });
-  }
-
   private markReturning(robotIds: string[]): Map<string, RobotStatus> {
     const previousStatuses = new Map<string, RobotStatus>();
     for (const robotId of robotIds) {
@@ -259,6 +274,22 @@ export class RobotStatsPage {
     }
     const clamped = Math.max(0, Math.min(MAX_BATTERY, Math.round(parsed)));
     this.thresholdInput.set(clamped);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected setThresholdPreset(value: number): void {
+    this.thresholdInput.set(value);
+    this.thresholdStatus.set('idle');
+  }
+
+  protected cancelThresholdEdit(): void {
+    this.thresholdInput.set(this.batteryThreshold());
+    this.thresholdStatus.set('idle');
+    this.thresholdError.set('');
+  }
+
+  protected resetDefaultThreshold(): void {
+    this.thresholdInput.set(BASE_THRESHOLD);
     this.thresholdStatus.set('idle');
   }
 
