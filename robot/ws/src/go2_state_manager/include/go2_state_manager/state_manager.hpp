@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,8 +35,11 @@
 #include "go2_nav/map_reach.hpp"
 #include "go2_nav/robot_frames.hpp"
 #include "go2_state_manager/battery_model.hpp"
+#include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/fallback_service.hpp"
+#include "go2_state_manager/geofence_policy.hpp"
+#include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/slope_detector.hpp"
@@ -102,12 +104,15 @@ STATE_MANAGER_INTERNALS:
   void update_battery(bool from_timer);
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
-  bool away_from_home();
+  bool away_from_home() const;
+  bool is_battery_low() const;
   void set_battery_threshold_callback(
     const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
     std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response);
 
   bool start_mission(const std::string & algorithm_id);
+  void record_current_pose_as_home(const std::string & context);
+  bool can_recover_from_error() const;
   bool stop_mission();
   bool stop_active_behavior(
     rclcpp::Client<go2_msgs::srv::StopExploration>::CallbackType on_stopped = nullptr);
@@ -124,10 +129,9 @@ STATE_MANAGER_INTERNALS:
   void reset_return_home();
   void complete_return_home();
   void abort_return_home(const std::string & reason);
-  double distance_to_home() const;
+  std::optional<double> distance_to_home() const;
   bool rth_arrived() const;
-  double current_home_frame_x() const;
-  double current_home_frame_y() const;
+  std::optional<geometry_msgs::msg::Pose> current_pose_in_home_frame() const;
   bool return_home(
     const std::string & reason = "RTH command received, navigating to starting point");
   void send_return_home_goal();
@@ -165,10 +169,12 @@ STATE_MANAGER_INTERNALS:
   std::string geofence_refusal(
     const std::vector<geometry_msgs::msg::Point> & vertices,
     std::optional<go2_nav::Geofence> & zone) const;
+  void clear_geofence_state();
   void apply_geofence(std::optional<go2_nav::Geofence> zone);
   void publish_geofence();
   std::optional<std::size_t> first_waypoint_outside(
     const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
+  bool can_reenter_geofence() const;
   void enter_geofence_if_outside();
   // While walking in: to the point the robots agree on now, once it has moved.
   void reaim_geofence_entry();
@@ -223,14 +229,10 @@ STATE_MANAGER_INTERNALS:
   };
 
   std::string robot_id_;
-  double initial_battery_{defaults::INITIAL_BATTERY_PERCENT};
-  bool lock_battery_percent_{defaults::LOCK_BATTERY_PERCENT};
-  double battery_percent_{defaults::INITIAL_BATTERY_PERCENT};
-  bool battery_depleted_{false};
-  double low_battery_threshold_{defaults::LOW_BATTERY_THRESHOLD};
-  double total_discharged_percent_{0.0};
-  double idle_drain_{defaults::IDLE_DRAIN_PERCENT_PER_SECOND};
-  double moving_drain_{defaults::MOVING_DRAIN_PERCENT_PER_SECOND};
+  BatteryMonitor battery_monitor_;
+  HomePoseTracker home_tracker_;
+  GeofencePolicy geofence_policy_;
+
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
   double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
@@ -249,16 +251,7 @@ STATE_MANAGER_INTERNALS:
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
   rclcpp::Time last_odom_;
-  std::chrono::steady_clock::time_point last_update_;
   std::map<std::string, uint8_t> goal_statuses_;
-  geometry_msgs::msg::Pose home_pose_;
-  geometry_msgs::msg::Pose initial_odom_pose_;
-  double home_tolerance_{defaults::HOME_TOLERANCE};
-  std::string home_frame_id_{defaults::HOME_FRAME_ID};
-  bool configured_home_{defaults::HOME_POSE_CONFIGURED};
-  double configured_home_x_{defaults::HOME_X};
-  double configured_home_y_{defaults::HOME_Y};
-  bool has_initial_pose_{false};
   bool ready_logged_{false};
   bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};
   bool nav2_active_{false};
@@ -314,15 +307,6 @@ STATE_MANAGER_INTERNALS:
   uint64_t mapping_request_sequence_{0};
   std::optional<rclcpp::Time> trajectory_goal_sent_at_;
   uint8_t previous_state_{RobotState::IDLE};
-  double robot_radius_{defaults::ROBOT_RADIUS};
-  std::optional<go2_nav::Geofence> geofence_;
-  // The lab's floor on the physical robot (R.O.2); none in simulation.
-  std::optional<go2_nav::Geofence> operating_area_;
-  // A new zone was set: an IDLE robot outside it walks in, once.
-  bool reentry_pending_{false};
-  bool entering_geofence_{false};
-  // The automatic return home under the battery threshold was sent; cleared above it.
-  bool low_battery_return_sent_{false};
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};

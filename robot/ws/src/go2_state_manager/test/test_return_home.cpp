@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
 #include <memory>
+#include <string>
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -20,8 +21,8 @@ TEST_F(StateManagerTest, ReturnHomeStoresPoseAndEntersReturning)
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 4.0);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -2.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -2.0);
 }
 
 TEST_F(StateManagerTest, DirectReturnHomeServiceExposedForRobotId)
@@ -37,27 +38,27 @@ TEST_F(StateManagerTest, ReturnHomeStoresInitialPoseAndPreservesIt)
   odom->pose.pose.position.y = -1.5;
   manager->odom_callback(odom);
 
-  EXPECT_TRUE(manager->has_initial_pose_);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+  EXPECT_TRUE(manager->home_tracker_.has_home_pose());
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.5);
 
   // Subsequent odom updates do not overwrite initial pose
   odom->pose.pose.position.x = 10.0;
   odom->pose.pose.position.y = 8.0;
   manager->odom_callback(odom);
 
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.5);
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.x, 2.5);
-  EXPECT_DOUBLE_EQ(manager->home_pose_.position.y, -1.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 2.5);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.5);
 }
 
 TEST_F(StateManagerTest, ReturnHomeRejectedWithoutInitialPose)
 {
-  EXPECT_FALSE(manager->has_initial_pose_);
+  EXPECT_FALSE(manager->home_tracker_.has_home_pose());
   EXPECT_FALSE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
@@ -73,6 +74,9 @@ TEST_F(StateManagerTest, ReturnHomeCancelsActiveExploration)
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_EQ(manager->active_algorithm_, "frontier_exploration");
+
+  odom->pose.pose.position.x = 3.0;
+  manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
   spin_nodes();
@@ -138,6 +142,8 @@ TEST_F(StateManagerTest, NavStatusSucceededIgnoredWhenGoalIdDoesNotMatch)
 {
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
 
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
@@ -180,8 +186,10 @@ TEST_F(StateManagerTest, ReturnHomeCallbackValidatesRobotIdAndInitialPose)
   EXPECT_FALSE(response->success);
   EXPECT_EQ(response->message, "Aucune position de départ enregistrée : pas encore d'odométrie");
 
-  // Record initial odom
+  // Record initial odom and move away from home
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
 
   // Wrong robot id
@@ -279,4 +287,83 @@ TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenEx
   // Rejection 3 (exhausted)
   manager->rth_goal_response_callback(nullptr);
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}
+
+TEST_F(StateManagerTest, UnavailablePoseLeavesHomeUnchangedAndReturnsEmptyDistance)
+{
+  manager->home_tracker_.set_configured_home(true, 5.0, 3.0);
+  manager->home_tracker_.set_home_position(1.0, 2.0);
+
+  EXPECT_FALSE(manager->current_pose_in_home_frame().has_value());
+  EXPECT_FALSE(manager->distance_to_home().has_value());
+  EXPECT_FALSE(manager->rth_arrived());
+  EXPECT_FALSE(manager->away_from_home());
+
+  manager->record_current_pose_as_home("test");
+
+  EXPECT_FALSE(manager->home_tracker_.has_home_pose());
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 1.0);
+  EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
+}
+
+TEST_F(StateManagerTest, ReturnHomeDoesNotCompleteOnMissingPoseWhenGoalAborts)
+{
+  manager->home_tracker_.set_home_position(0.0, 0.0);
+  manager->home_tracker_.set_has_home_pose(true);
+  ASSERT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  manager->publish_state();
+
+  GoalHandleNavigateToPose::WrappedResult aborted_result;
+  aborted_result.code = rclcpp_action::ResultCode::ABORTED;
+  aborted_result.result = std::make_shared<NavigateToPose::Result>();
+  for (int i = 0; i < manager->abort_limit_; ++i) {
+    manager->rth_result_callback(aborted_result);
+    EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  }
+  manager->rth_result_callback(aborted_result);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_NE(manager->error_reason_.find("distance inconnue"), std::string::npos)
+    << manager->error_reason_;
+}
+
+TEST_F(StateManagerTest, ReturnHomeCompletesImmediatelyWhenAlreadyWithinTolerance)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->pose.pose.position.x = 0.0;
+  odom->pose.pose.position.y = 0.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  spin_nodes();
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+
+  // Robot is 0.7m from home (within default 1.0m tolerance)
+  odom->pose.pose.position.x = 0.7;
+  manager->odom_callback(odom);
+
+  EXPECT_TRUE(manager->return_home());
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
+  EXPECT_TRUE(manager->active_algorithm_.empty());
+}
+
+TEST_F(StateManagerTest, ReturnHomeCompletesOnGoalRejectionWhenWithinTolerance)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  manager->odom_callback(odom);
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
+
+  ASSERT_TRUE(manager->return_home());
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+
+  // Robot moves within home tolerance while returning, then Nav2 rejects the goal
+  odom->pose.pose.position.x = 0.7;
+  manager->odom_callback(odom);
+  manager->rth_goal_response_callback(nullptr);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_FALSE(manager->navigation_active_);
 }

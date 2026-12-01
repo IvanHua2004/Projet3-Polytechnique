@@ -61,8 +61,8 @@ TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
 
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_TRUE(manager->has_odom_);
-  EXPECT_GE(manager->battery_percent_, 0.0);
-  EXPECT_LE(manager->battery_percent_, 100.0);
+  EXPECT_GE(manager->battery_monitor_.percent(), 0.0);
+  EXPECT_LE(manager->battery_monitor_.percent(), 100.0);
 }
 
 TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)

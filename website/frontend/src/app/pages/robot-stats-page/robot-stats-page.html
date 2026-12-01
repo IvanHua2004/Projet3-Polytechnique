@@ -126,9 +126,23 @@
           >
             Identifier
           </button>
+          @if (robot.status === robotStatus.Maintenance) {
+            <button
+              class="recover-button"
+              [disabled]="isRecovering(robot.id)"
+              (click)="recoverRobot($event, robot)"
+              (keydown.enter)="$event.stopPropagation()"
+              (keydown.space)="$event.stopPropagation()"
+            >
+              {{ isRecovering(robot.id) ? 'Récupération…' : 'Récupérer' }}
+            </button>
+          }
         </div>
         @if (identifyError(robot.id); as message) {
           <p class="identify-error" role="alert">Identification impossible : {{ message }}</p>
+        }
+        @if (recoverError(robot.id); as message) {
+          <p class="identify-error" role="alert">{{ message }}</p>
         }
       </div>
     }

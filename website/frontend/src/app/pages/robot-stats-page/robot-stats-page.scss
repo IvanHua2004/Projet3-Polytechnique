@@ -586,7 +586,8 @@
   padding-top: 0.4em;
 }
 
-.identify-button {
+.identify-button,
+.recover-button {
   flex: 1;
   height: 2.6em;
   align-self: center;
@@ -610,7 +611,17 @@
   background: rgba(34, 211, 238, 0.12);
 }
 
-.identify-button:disabled {
+.recover-button {
+  border: 2px solid var(--amber);
+  color: var(--amber);
+}
+
+.recover-button:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.identify-button:disabled,
+.recover-button:disabled {
   border-color: var(--text-muted);
   color: var(--text-muted);
   opacity: 0.5;
