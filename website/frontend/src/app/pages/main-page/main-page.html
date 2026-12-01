@@ -2,7 +2,7 @@
 
 <main class="hero">
   <div class="hero-intro">
-    <h1>Bienvenue sur le Dashboard</h1>
+    <h1>Bienvenue sur le tableau de bord</h1>
     <p class="subtitle">Centre de contrôle de votre flotte robotique</p>
     <p class="hint">Sélectionnez un onglet pour commencer :</p>
   </div>
@@ -34,6 +34,12 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="8" />
                   <polyline points="12,7.5 12,12 15,14" />
+                </svg>
+              }
+              @case (tabIcon.Chart) {
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4,4 4,20 20,20" />
+                  <polyline points="7,15 11,10 14,13 19,7" />
                 </svg>
               }
               @case (tabIcon.Map) {

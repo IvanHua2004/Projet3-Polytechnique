@@ -126,7 +126,7 @@ def generate_launch_description():
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument("publish_map_odom_tf", default_value="true"),
         DeclareLaunchArgument("disable_camera", default_value="false"),
-        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
         DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
     ]

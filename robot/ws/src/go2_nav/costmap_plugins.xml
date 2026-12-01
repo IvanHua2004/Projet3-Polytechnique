@@ -1,0 +1,12 @@
+<class_libraries>
+  <library path="go2_nav_cliff_layer">
+    <class type="go2_nav::CliffLayer" base_class_type="nav2_costmap_2d::Layer">
+      <description>Marks the drops cliff_guard remembers as lethal, and clears the ones it lets go of.</description>
+    </class>
+  </library>
+  <library path="go2_nav_geofence_layer">
+    <class type="go2_nav::GeofenceLayer" base_class_type="nav2_costmap_2d::Layer">
+      <description>Makes everything outside the operator's safety zone lethal once the robot is inside it, and costly while it is outside.</description>
+    </class>
+  </library>
+</class_libraries>

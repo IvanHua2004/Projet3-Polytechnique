@@ -288,11 +288,11 @@ def generate_launch_description():
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",
-            default_value="true",
-            description="Leave out the RGB camera to reduce Gazebo load; "
-                        "exploration only uses the Velodyne.",
+            default_value="false",
+            description="Leave out the RGB camera, and with it the semantic map's "
+                        "detector, to lighten Gazebo.",
         ),
-        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
         DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
         DeclareLaunchArgument(
@@ -342,8 +342,9 @@ def generate_launch_description():
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
                              "/spawn_obstacle, /remove_obstacle, /*/return_home, "
-                             "/*/follow_trajectory]'",
-            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /map]'",
+                             "/*/set_battery_threshold, /*/follow_trajectory, /*/set_geofence]'",
+            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
+                               "/*/semantic_objects, /map]'",
             "topics_pub_glob": "'[/*/heartbeat]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",

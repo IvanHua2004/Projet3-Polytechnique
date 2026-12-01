@@ -1,21 +1,6 @@
 // Copyright 2026 INF3995-102
-//
-// Compare the maps frontier exploration built with the reference map_world
-// made of the same world.
-//
-//   ros2 run go2_sim_tools compare_maps --reference world_20261023_101500.yaml \
-//     --robots go2_1 go2_2 --image explored.ppm
-//
-// A bare map name is looked up in /home/ws/trials/maps, where map_world saves.
-// Results go to /home/ws/trials/csv, the picture to /home/ws/trials/images.
-//
-// map_world tours a world knowing its layout, so its map is what a complete
-// SLAM map of that world looks like. This reads the robots' live maps, or
-// saved ones with --map, places each in the reference's frame (live maps
-// through TF, saved ones at --offset), and reports how much of the reference's
-// floor they cover and whether their walls sit where its walls do. The
-// reference must come from the same world file, with map_world's robot
-// spawned at the origin, as slam.launch.py spawns it.
+// Compare the maps frontier exploration built with the reference map_world made of the same
+// world.
 
 #include <rcutils/error_handling.h>
 #include <rcutils/logging.h>

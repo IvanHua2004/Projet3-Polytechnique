@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #ifndef GO2_STATE_MANAGER__FALLBACK_SERVICE_HPP_
 #define GO2_STATE_MANAGER__FALLBACK_SERVICE_HPP_
 
@@ -9,6 +10,10 @@
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "std_srvs/srv/trigger.hpp"
+
+#ifndef STATE_MANAGER_INTERNALS
+#define STATE_MANAGER_INTERNALS private
+#endif
 
 namespace go2_state_manager
 {
@@ -66,7 +71,7 @@ public:
   const std::string & fallback_behavior() const;
   bool enable_heartbeat_check() const;
 
-private:
+STATE_MANAGER_INTERNALS:
   void handle_trigger_fallback_service(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response);

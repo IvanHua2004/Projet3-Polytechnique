@@ -1,0 +1,101 @@
+:host {
+  display: block;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 0.78rem;
+}
+
+.panel-title {
+  color: var(--amber);
+  font-weight: 700;
+  margin-bottom: 0.2rem;
+}
+
+.panel-subtitle {
+  margin-top: 0.3rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.hint,
+.empty,
+.coords,
+.size {
+  margin: 0;
+}
+
+.hint,
+.empty {
+  color: var(--text-muted);
+}
+
+.size {
+  font-weight: 700;
+}
+
+.problem {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--red);
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--red);
+}
+
+.draft-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.secondary,
+.send,
+.remove {
+  font: inherit;
+  cursor: pointer;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+}
+
+.secondary {
+  flex: 1;
+  color: inherit;
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.send {
+  flex: 2;
+  font-weight: 700;
+  color: var(--bg);
+  border: none;
+  background: var(--amber);
+}
+
+.remove {
+  color: var(--red);
+  border: 1px solid var(--red);
+  background: transparent;
+}
+
+.send:disabled,
+.remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.result {
+  margin: 0.2rem 0 0;
+  color: var(--green);
+}
+
+.result.error {
+  color: var(--red);
+}

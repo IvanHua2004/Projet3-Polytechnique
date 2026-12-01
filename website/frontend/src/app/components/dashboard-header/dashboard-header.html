@@ -1,29 +1,59 @@
-<header class="topbar">
-  <a class="team-name" routerLink="/" aria-label="Retour à l'accueil">
-    <img src="/homble-logo.webp" alt="Homble logo" class="team-logo" />
-    <span class="team-name-text">HOMBLE</span>
-  </a>
-  <span class="status" role="status">
-    Status&nbsp;:
-    @if (connected()) {
-      <strong class="status-live"><span class="status-dot"></span>LIVE</strong>
-    } @else {
-      <strong class="status-down"><span class="status-dot"></span>HORS LIGNE</strong>
+<div class="chrome">
+  <header class="topbar">
+    <a class="team-name" routerLink="/" aria-label="Retour à l'accueil">
+      <img src="/homble-logo.webp" alt="Logo Homble" class="team-logo" />
+      <span class="team-name-text">HOMBLE</span>
+    </a>
+
+    <nav class="tabs" aria-label="Navigation principale">
+      @for (tab of tabs; track tab.route) {
+        <a class="tab-btn" [routerLink]="tab.route" routerLinkActive="active">{{ tab.label }}</a>
+      }
+    </nav>
+
+    <span class="status" role="status">
+      <span class="status-label">Statut&nbsp;:</span>
+      @if (connected()) {
+        <strong class="status-live"><span class="status-dot"></span>EN DIRECT</strong>
+      } @else {
+        <strong class="status-down"><span class="status-dot"></span>HORS LIGNE</strong>
+      }
+    </span>
+  </header>
+
+  <div class="alerts">
+    @if (loadFailed()) {
+      <div class="load-error" role="alert">
+        <span>Impossible de récupérer la liste des robots : le serveur ne répond pas.</span>
+        <button type="button" class="retry-btn" (click)="retry()">Réessayer</button>
+      </div>
     }
-  </span>
-</header>
 
-@if (loadFailed()) {
-  <div class="load-error" role="alert">
-    <span>Impossible de récupérer la liste des robots : le serveur ne répond pas.</span>
-    <button type="button" class="retry-btn" (click)="retry()">Réessayer</button>
+    @if (alerts().length > 0) {
+      <ul class="safety-alerts" role="alert" aria-label="Alertes de sécurité">
+        @for (alert of alerts(); track alert.id) {
+          <li class="safety-alert">
+            <span class="safety-alert-icon" aria-hidden="true">⚠</span>
+            <strong class="safety-alert-robot">{{ alert.robot }}</strong>
+            <span class="safety-alert-cause">{{ causeLabel[alert.cause] }}</span>
+            @if (alert.position; as position) {
+              <span class="safety-alert-position">près de {{ formatPosition(position) }}</span>
+            }
+            <time class="safety-alert-time" [attr.datetime]="alert.at">{{ alert.at | date: alertTimeFormat }}</time>
+            <button
+              type="button"
+              class="safety-alert-dismiss"
+              [attr.aria-label]="'Fermer l\'alerte de ' + alert.robot"
+              (click)="dismiss(alert.id)"
+            >
+              Fermer
+            </button>
+          </li>
+        }
+      </ul>
+    }
+    <app-trajectory-alert />
   </div>
-}
+</div>
 
-<app-trajectory-alert />
-
-<nav class="tabs">
-  @for (tab of tabs; track tab.route) {
-    <a class="tab-btn" [routerLink]="tab.route" routerLinkActive="active">{{ tab.label }}</a>
-  }
-</nav>
+<app-command-box />

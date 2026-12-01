@@ -1,0 +1,10 @@
+# SetGeofence.srv
+# Safety zone the robot may navigate in (R.F.19): a convex polygon in the
+# shared "map" frame, vertices in order, z ignored. No vertex clears the zone.
+string robot_id
+geometry_msgs/Point[] vertices
+# Check the zone against this robot's rules without applying it.
+bool validate_only
+---
+bool success
+string message

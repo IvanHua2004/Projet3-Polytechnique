@@ -40,9 +40,11 @@ describe('ObstacleService', () => {
     const request = http.expectOne(URL);
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({
-      ...DEFAULT_OBSTACLE_DRAFT,
       shape: 'cylinder',
       color: '#3b82f6',
+      size: DEFAULT_OBSTACLE_DRAFT.size,
+      height: DEFAULT_OBSTACLE_DRAFT.height,
+      force: false,
       x: 2,
       y: -1.5,
     });
@@ -50,9 +52,18 @@ describe('ObstacleService', () => {
 
     expect(service.lastResult()).toEqual({
       ok: true,
-      message: 'obstacle_1 ajouté en (2.00, -1.50)',
+      message: 'obstacle_1 ajouté en (2,00 ; -1,50)',
     });
     expect(service.placing()).toBe(false);
+  });
+
+  it('should send only the model, the force and the point for an object', () => {
+    service.draft.set({ ...DEFAULT_OBSTACLE_DRAFT, model: 'construction_cone', color: '#3b82f6' });
+    service.place(1, 2);
+
+    const request = http.expectOne(URL);
+    expect(request.request.body).toEqual({ model: 'construction_cone', force: false, x: 1, y: 2 });
+    request.flush({ obstacle: { ...BOX, model: 'construction_cone' }, message: 'spawned obstacle_1' });
   });
 
   it("should report the robot's reason when a drop is refused", () => {

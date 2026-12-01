@@ -8,8 +8,11 @@ cycle. main.py binds it to the app with init_app at startup.
 
 from flask_socketio import SocketIO
 
+from alert_logger import AlertLogger
 from constants.server import ROBOT_IDS, ROSBRIDGE_HOST, ROSBRIDGE_PORT
+from geofence import FleetGeofence
 from mission_logger import MissionLogger
+from path_planner import PathPlanner
 from robot_client import RobotClient
 
 socketio = SocketIO()
@@ -18,4 +21,10 @@ robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
 
 mission_logger = MissionLogger()
 
+alert_logger = AlertLogger()
+
+path_planner = PathPlanner()
+
 obstacles = {}
+
+geofence = FleetGeofence()

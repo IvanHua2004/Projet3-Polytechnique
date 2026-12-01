@@ -23,3 +23,11 @@ float32 mission_distance
 
 # Distance to the configured home position, in metres.
 float32 distance_to_home
+# Why the robot is in its state, when it is ERROR: what made it stop working
+# (a fall, a failed return home). Empty otherwise.
+string reason
+
+uint8 SLOPE_FLAT=0
+uint8 SLOPE_UP=1
+uint8 SLOPE_DOWN=2
+uint8 slope 0

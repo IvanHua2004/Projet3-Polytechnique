@@ -2,11 +2,36 @@
   <div class="trajectory-alert" role="alert">
     <span class="alert-text">
       <strong>{{ alert.id }} est bloqué :</strong>
-      un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
-      {{ alert.waypointCount }}. Définissez une nouvelle trajectoire.
+      @if (alert.mode === trajectoryMode.Destination) {
+        un obstacle l'empêche d'atteindre sa destination.
+        @if (inMission(alert.id)) {
+          Une nouvelle destination pourra être choisie quand sa mission sera terminée.
+        } @else {
+          Choisissez une nouvelle destination.
+        }
+      } @else {
+        un obstacle l'empêche d'atteindre le point {{ alert.waypointIndex + 1 }} sur
+        {{ alert.waypointCount }}.
+        @if (inMission(alert.id)) {
+          Une nouvelle trajectoire pourra être définie quand sa mission sera terminée.
+        } @else {
+          Définissez une nouvelle trajectoire.
+        }
+      }
     </span>
     <span class="alert-actions">
-      <button type="button" class="replan" (click)="replan(alert.id)">Nouvelle trajectoire</button>
+      <button
+        type="button"
+        class="replan"
+        [disabled]="inMission(alert.id)"
+        (click)="replan(alert.id)"
+      >
+        {{
+          alert.mode === trajectoryMode.Destination
+            ? 'Nouvelle destination'
+            : 'Nouvelle trajectoire'
+        }}
+      </button>
     </span>
   </div>
 }

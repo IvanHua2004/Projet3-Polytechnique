@@ -20,3 +20,8 @@ TRAJECTORY_STATUS_NAMES = {
     3: TrajectoryStatus.BLOCKED,
     4: TrajectoryStatus.CANCELED,
 }
+
+
+class TrajectoryMode(StrEnum):
+    WAYPOINTS = "WAYPOINTS"
+    DESTINATION = "DESTINATION"

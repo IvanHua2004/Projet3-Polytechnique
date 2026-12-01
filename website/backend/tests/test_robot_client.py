@@ -39,6 +39,7 @@ def test_record_state_returns_the_state_only_when_it_changes(client, clock):
         "state": RobotState.EXPLORING,
         "battery": 79.0,
         "distanceToHome": None,
+        "reason": "",
     }
 
 

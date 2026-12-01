@@ -26,7 +26,7 @@ std::string listed(const std::vector<std::string> & names)
   std::string text;
   for (const std::string & name : names) {
     text += (text.empty() ? "" : ", ") +
-      (name.empty() ? std::string("the un-namespaced one") : name);
+      (name.empty() ? std::string("celui sans namespace") : name);
   }
   return text;
 }
@@ -60,22 +60,28 @@ Placement place(
   const std::string & name)
 {
   Placement result;
+  const bool modelled = !request.model.empty();
   const std::string shape = request.shape.empty() ? "box" : request.shape;
-  const double size = or_default(request.size, DEFAULT_SIZE);
+  const double size = modelled ? 2 * request.model_reach : or_default(request.size, DEFAULT_SIZE);
   const double height = or_default(request.height, DEFAULT_HEIGHT);
   const double lead = or_default(request.lead, DEFAULT_LEAD);
-  if (shape != "box" && shape != "cylinder") {
-    result.reason = "shape must be box or cylinder, not " + shape;
+  if (modelled && request.model_reach <= 0.0) {
+    result.reason = "aucun modèle " + request.model + " à poser : introuvable, ou sans "
+      "collision en boîte ou en cylindre posée au sol";
+    return result;
+  }
+  if (!modelled && shape != "box" && shape != "cylinder") {
+    result.reason = "la forme doit être box ou cylinder, pas " + shape;
     return result;
   }
   const auto color = avoidance::parse_color(request.color);
-  if (!color) {
-    result.reason = "color must be red, green, blue, yellow, orange, purple, white, black, "
-      "grey or #rrggbb, not " + request.color;
+  if (!modelled && !color) {
+    result.reason = "la couleur doit être red, green, blue, yellow, orange, purple, white, black, "
+      "grey ou #rrggbb, pas " + request.color;
     return result;
   }
   if (size < 0.0 || height < 0.0 || lead < 0.0) {
-    result.reason = "size, height and lead cannot be negative";
+    result.reason = "la taille, la hauteur et l'avance ne peuvent pas être négatives";
     return result;
   }
 
@@ -84,12 +90,12 @@ Placement place(
   double yaw = 0.0;
   if (!request.at_position) {
     if (robot.empty()) {
-      result.reason = "no pose from that robot yet";
+      result.reason = "pas encore de position de ce robot";
       return result;
     }
     if (!request.force && lead < avoidance::KEEP_AWAY) {
-      result.reason = "lead must be at least " + fixed(avoidance::KEEP_AWAY, 1) +
-        " m, or the obstacle lands on the robot; force skips this";
+      result.reason = "l'avance doit être d'au moins " + fixed(avoidance::KEEP_AWAY, 1) +
+        " m, sinon l'obstacle tombe sur le robot ; force passe outre";
       return result;
     }
     const avoidance::Sample & here = robot.back();
@@ -97,13 +103,14 @@ Placement place(
     std::tie(x, y) = avoidance::drop_point(here.x, here.y, yaw, lead, request.offset, size);
   }
 
-  const Shape candidate = shape == "cylinder" ?
+  // A model is kept clear as the disc it turns in.
+  const Shape candidate = modelled || shape == "cylinder" ?
     Shape::cylinder(name, x, y, size / 2) :
     Shape::box(name, x, y, size, size, yaw);
   for (const Point & position : robots) {
     if (candidate.hits(position.first, position.second, ON_A_ROBOT)) {
-      result.reason = "refused at (" + fixed(x, 2) + ", " + fixed(y, 2) +
-        "): it would land on a robot, which force does not allow";
+      result.reason = "refusé en (" + fixed(x, 2) + ", " + fixed(y, 2) +
+        ") : il tomberait sur un robot, ce que force n'autorise pas";
       return result;
     }
   }
@@ -111,14 +118,15 @@ Placement place(
     const std::string blocker =
       avoidance::drop_blocker(candidate, world, robots, dropped, avoidance::KEEP_AWAY);
     if (!blocker.empty()) {
-      result.reason = "refused at (" + fixed(x, 2) + ", " + fixed(y, 2) + "): " + blocker +
-        "; force skips the placement rules";
+      result.reason = "refusé en (" + fixed(x, 2) + ", " + fixed(y, 2) + ") : " + blocker +
+        " ; force passe outre les règles de placement";
       return result;
     }
   }
   result.shape = candidate;
   result.height = height;
-  result.color = *color;
+  result.color = color.value_or(avoidance::DEFAULT_COLOR);
+  result.model = request.model;
   return result;
 }
 
@@ -129,16 +137,16 @@ std::pair<std::optional<std::string>, std::string> choose_robot(
     if (std::find(known.begin(), known.end(), robot_id) != known.end()) {
       return {robot_id, ""};
     }
-    return {std::nullopt, "no robot " + robot_id + " running" +
-      (known.empty() ? std::string() : "; running: " + listed(known))};
+    return {std::nullopt, "aucun robot " + robot_id + " en marche" +
+      (known.empty() ? std::string() : " ; en marche : " + listed(known))};
   }
   if (known.size() == 1) {
     return {known.front(), ""};
   }
   if (known.empty()) {
-    return {std::nullopt, "no robot running: no odom/ground_truth topic yet"};
+    return {std::nullopt, "aucun robot en marche : pas encore de topic odom/ground_truth"};
   }
-  return {std::nullopt, "several robots running (" + listed(known) + "): give robot_id"};
+  return {std::nullopt, "plusieurs robots en marche (" + listed(known) + ") : précisez robot_id"};
 }
 
 std::string Registry::candidate(int skip) const
@@ -186,7 +194,7 @@ std::pair<std::vector<std::string>, std::string> Registry::to_remove(
     }
   }
   if (!name.empty() && names.empty()) {
-    return {{}, "no obstacle named " + name + " was spawned here or dropped in Gazebo"};
+    return {{}, "aucun obstacle nommé " + name + " n'a été ajouté ici ni posé dans Gazebo"};
   }
   return {names, ""};
 }

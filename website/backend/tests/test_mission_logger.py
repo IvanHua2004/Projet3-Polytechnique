@@ -11,6 +11,12 @@ MAP = {"image": "data:image/png;base64,iVBORw0KGgo=", "width": 2, "height": 1, "
        "origin": {"x": -6.1, "y": -5.1}}
 OLDER_MAP = {**MAP, "width": 1}
 NEWER_MAP = {**MAP, "width": 3}
+HAZARD = {"id": "go2_1:hazard:1", "category": "hazard", "x": 1.0, "y": 2.0, "confidence": 0.9,
+          "detectedBy": "go2_1"}
+CRATE = {"id": "go2_1:crate:2", "category": "crate", "x": -3.0, "y": 0.5, "confidence": 0.7,
+         "detectedBy": "go2_1, go2_2"}
+PILLAR_OF_GO2_2 = {"id": "go2_2:pillar:1", "category": "pillar", "x": 4.0, "y": -1.0, "confidence": 0.8,
+                   "detectedBy": "go2_2"}
 
 
 @pytest.fixture
@@ -199,8 +205,10 @@ def test_the_map_is_neither_in_the_log_nor_in_the_list(logger):
     logger.update_map(MAP)
     logger.log("go2_1", RobotState.IDLE)
 
-    assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots", "status"}
-    assert set(logger.missions()[0]) == {"id", "startedAt", "eventCount", "distance", "duration", "robots", "status"}
+    assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots", "status",
+                                      "semanticObjects"}
+    assert set(logger.missions()[0]) == {
+        "id", "startedAt", "kind", "eventCount", "distance", "duration", "robots", "status"}
 
 
 def test_a_saved_map_survives_a_backend_restart(logger, db_path):
@@ -209,6 +217,74 @@ def test_a_saved_map_survives_a_backend_restart(logger, db_path):
     logger.log("go2_1", RobotState.IDLE)
 
     assert MissionLogger(db_path).mission_map(1) == MAP
+
+
+def _telemetry(logger, mission_id=1):
+    return [(sample["robot"], sample["battery"], sample["distance"])
+            for sample in logger.documents()[mission_id - 1]["telemetry"]]
+
+
+def test_a_robot_is_sampled_when_first_tracked_and_when_it_ends_with_the_distance_it_covered(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (3.0, 4.0))
+    logger.track("go2_1", 98.0, (3.0, 5.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger) == [("go2_1", 100.0, 0.0), ("go2_1", 98.0, 6.0)]
+
+
+def test_a_robot_is_sampled_again_once_the_period_has_passed(logger, monkeypatch):
+    monkeypatch.setattr("mission_logger.TELEMETRY_PERIOD_SEC", 0.0)
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (1.0, 0.0))
+
+    assert _telemetry(logger) == [("go2_1", 100.0, 0.0), ("go2_1", 99.0, 1.0)]
+
+
+def test_the_jitter_of_a_robot_standing_still_is_not_counted_as_distance(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    for _ in range(10):
+        logger.track("go2_1", 100.0, (0.01, 0.0))
+        logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger)[-1] == ("go2_1", 100.0, 0.0)
+
+
+def test_a_robot_without_a_pose_keeps_its_distance(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, None)
+    logger.track("go2_1", 98.0, (2.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger)[-1] == ("go2_1", 98.0, 2.0)
+
+
+def test_tracking_outside_a_mission_or_of_another_robot_stores_nothing(logger):
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.start(["go2_1"])
+    logger.track("go2_2", 100.0, (0.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+    logger.track("go2_1", 90.0, (5.0, 0.0))
+
+    assert _telemetry(logger) == []
+
+
+def test_a_new_mission_counts_its_distance_from_zero(logger):
+    logger.start(["go2_1"])
+    logger.track("go2_1", 100.0, (0.0, 0.0))
+    logger.track("go2_1", 99.0, (5.0, 0.0))
+    logger.log("go2_1", RobotState.IDLE)
+    logger.start(["go2_1"])
+    logger.track("go2_1", 99.0, (5.0, 0.0))
+    logger.track("go2_1", 98.0, (5.0, 1.0))
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert _telemetry(logger, 2) == [("go2_1", 99.0, 0.0), ("go2_1", 98.0, 1.0)]
 
 
 def test_a_mission_saves_the_distance_each_robot_reports_when_it_ends(logger):
@@ -387,3 +463,86 @@ def test_log_says_whether_the_event_went_into_a_mission(logger):
     assert logger.log("go2_1", RobotState.IDLE) is True
     assert logger.log("go2_1", RobotState.EXPLORING) is False
 
+
+def test_missions_started_on_different_robots_run_side_by_side(logger):
+    logger.start(["go2_1"])
+    logger.start(["go2_2"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.log("go2_2", RobotState.EXPLORING)
+    logger.log("go2_1", RobotState.IDLE)
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert [event["event"] for event in logger.mission(1)["events"]] == ["EXPLORING", "IDLE"]
+    assert [event["event"] for event in logger.mission(2)["events"]] == ["EXPLORING", "IDLE"]
+
+
+def test_trajectories_recorded_before_are_not_missions(logger):
+    logger._missions.insert({"started_at": "2026-11-24T10:00:00+00:00", "kind": "TRAJECTORY",
+                             "robots": ["go2_1"], "events": []})
+    logger.start(["go2_1"])
+
+    assert [mission["id"] for mission in logger.missions()] == [2]
+    assert logger.count() == 1
+    assert logger.mission(1) is None
+
+
+def test_a_mission_started_alongside_another_only_takes_its_own_robots_states(logger, monkeypatch):
+    monkeypatch.setattr(mission_logger_module.time, "monotonic", lambda: 10.0)
+    logger.log("go2_1", RobotState.NAVIGATING)
+    logger.log("go2_2", RobotState.NAVIGATING)
+    logger.start(["go2_1"], since=5.0)
+    logger.start(["go2_2"], since=5.0)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_1", "NAVIGATING")]
+    assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [("go2_2", "NAVIGATING")]
+
+
+def test_a_robot_started_again_leaves_its_previous_mission(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.IDLE)
+    logger.log("go2_2", RobotState.IDLE)
+
+    assert [(event["robot"], event["event"]) for event in logger.mission(1)["events"]] == [("go2_2", "IDLE")]
+    assert [(event["robot"], event["event"]) for event in logger.mission(2)["events"]] == [("go2_1", "IDLE")]
+
+
+def test_a_mission_saves_the_last_semantic_objects_it_got_before_it_ended(logger):
+    logger.start(["go2_1"])
+    logger.update_semantic_objects([HAZARD])
+    logger.update_semantic_objects([HAZARD, CRATE])
+    logger.log("go2_1", RobotState.IDLE)
+    logger.update_semantic_objects([])
+
+    assert logger.mission(1)["semanticObjects"] == [HAZARD, CRATE]
+
+
+def test_a_mission_saves_only_what_its_own_robots_found(logger):
+    logger.start(["go2_1"])
+    logger.update_semantic_objects([HAZARD, PILLAR_OF_GO2_2])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission(1)["semanticObjects"] == [HAZARD]
+
+
+def test_a_mission_still_running_has_no_semantic_objects_yet(logger):
+    logger.start(["go2_1"])
+    logger.update_semantic_objects([HAZARD])
+
+    assert logger.mission(1)["semanticObjects"] == []
+
+
+def test_a_mission_does_not_save_semantic_objects_from_before_it_started(logger):
+    logger.update_semantic_objects([HAZARD])
+    logger.start(["go2_1"])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.mission(1)["semanticObjects"] == []
+
+
+def test_saved_semantic_objects_survive_a_backend_restart(logger, db_path):
+    logger.start(["go2_1"])
+    logger.update_semantic_objects([CRATE])
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert MissionLogger(db_path).mission(1)["semanticObjects"] == [CRATE]
