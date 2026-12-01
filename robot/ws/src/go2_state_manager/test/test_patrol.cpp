@@ -27,11 +27,11 @@ const std::vector<geometry_msgs::msg::Point> TWO_CHECKPOINTS = {
 // What start_patrol does once Nav2 has accepted, without a Nav2 to accept.
 void start_patrol_without_nav2(go2_state_manager::StateManager & manager)
 {
-  manager.trajectory_ = TWO_CHECKPOINTS;
-  manager.trajectory_index_ = 0;
-  manager.patrol_ = true;
-  manager.patrol_lap_ = 1;
-  manager.trajectory_status_ = TrajectoryStatus::RUNNING;
+  manager.trajectory_->waypoints_ = TWO_CHECKPOINTS;
+  manager.trajectory_->index_ = 0;
+  manager.trajectory_->observer_ = manager.patrol_.get();
+  manager.patrol_->lap_ = 1;
+  manager.trajectory_->status_ = TrajectoryStatus::RUNNING;
   manager.state_machine_.transition_to(RobotState::NAVIGATING);
 }
 
@@ -104,14 +104,14 @@ TEST_F(PatrolTest, StartPatrolCallbackRejectsInvalidRequests)
   EXPECT_FALSE(response->success);
   EXPECT_EQ(response->message, "Nav2 n'est pas disponible");
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_FALSE(manager->patrol_);
+  EXPECT_FALSE(manager->patrol_->active());
 }
 
 TEST_F(PatrolTest, PatrolInterfacesAreUnderTheRobotId)
 {
   ASSERT_NE(manager->start_patrol_service_, nullptr);
   EXPECT_STREQ(manager->start_patrol_service_->get_service_name(), "/go2/start_patrol");
-  EXPECT_STREQ(manager->patrol_snapshot_publisher_->get_topic_name(), "/go2/patrol_snapshot");
+  EXPECT_STREQ(manager->patrol_->snapshot_publisher_->get_topic_name(), "/go2/patrol_snapshot");
 }
 
 TEST_F(PatrolTest, DwellIsNeverShorterThanTwoSeconds)
@@ -121,29 +121,30 @@ TEST_F(PatrolTest, DwellIsNeverShorterThanTwoSeconds)
   options.append_parameter_override("patrol_dwell_seconds", 0.5);
   const auto hurried = std::make_shared<go2_state_manager::StateManager>(options);
 
-  EXPECT_DOUBLE_EQ(hurried->patrol_dwell_, go2_state_manager::MIN_PATROL_DWELL_SECONDS);
+  EXPECT_DOUBLE_EQ(
+    hurried->patrol_->config_.dwell_seconds, go2_state_manager::MIN_PATROL_DWELL_SECONDS);
 }
 
 TEST_F(PatrolTest, RobotPausesAtACheckpointAndListensToTheCamera)
 {
   start_patrol_without_nav2(*manager);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_index_, 0u);
-  EXPECT_NE(manager->dwell_timer_, nullptr);
-  EXPECT_NE(manager->camera_subscription_, nullptr);
-  EXPECT_EQ(manager->trajectory_message_, "Pause au point de contrôle 1 du tour 1");
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
+  EXPECT_NE(manager->patrol_->dwell_timer_, nullptr);
+  EXPECT_NE(manager->patrol_->camera_subscription_, nullptr);
+  EXPECT_EQ(manager->trajectory_->message_, "Pause au point de contrôle 1 du tour 1");
 }
 
 TEST_F(PatrolTest, SnapshotCarriesTheLastFrameAndItsCheckpoint)
 {
   start_patrol_without_nav2(*manager);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
-  manager->camera_callback(frame());
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->patrol_->camera_callback(frame());
 
-  manager->finish_dwell();
+  manager->patrol_->finish_dwell();
   spin_with_listener();
 
   ASSERT_EQ(snapshots.size(), 1u);
@@ -154,78 +155,78 @@ TEST_F(PatrolTest, SnapshotCarriesTheLastFrameAndItsCheckpoint)
   EXPECT_DOUBLE_EQ(snapshots[0].position.x, 1.0);
   EXPECT_TRUE(snapshots[0].has_image);
   EXPECT_EQ(snapshots[0].image.data.size(), 6u);
-  EXPECT_EQ(manager->dwell_timer_, nullptr);
-  EXPECT_EQ(manager->camera_subscription_, nullptr);
-  EXPECT_EQ(manager->trajectory_index_, 1u);
-  EXPECT_EQ(manager->trajectory_message_, "En route vers le point de contrôle 2 du tour 1");
+  EXPECT_EQ(manager->patrol_->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->patrol_->camera_subscription_, nullptr);
+  EXPECT_EQ(manager->trajectory_->index_, 1u);
+  EXPECT_EQ(manager->trajectory_->message_, "En route vers le point de contrôle 2 du tour 1");
 }
 
 TEST_F(PatrolTest, PatrolStartsOverAfterTheLastCheckpoint)
 {
   start_patrol_without_nav2(*manager);
   for (int stop = 0; stop < 2; ++stop) {
-    manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
-    manager->finish_dwell();
+    manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
+    manager->patrol_->finish_dwell();
   }
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
-  EXPECT_EQ(manager->trajectory_index_, 0u);
-  EXPECT_EQ(manager->patrol_lap_, 2u);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
+  EXPECT_EQ(manager->patrol_->lap_, 2u);
 }
 
 TEST_F(PatrolTest, DwellTimerMovesOnWithoutACamera)
 {
   start_patrol_without_nav2(*manager);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   // Replaces the timer the arrival started with a short one, so the test
   // does not wait the whole pause.
-  manager->dwell_timer_ = rclcpp::create_timer(
+  manager->patrol_->dwell_timer_ = rclcpp::create_timer(
     manager.get(), manager->get_clock(), rclcpp::Duration::from_seconds(0.05),
-    [this]() {manager->finish_dwell();});
+    [this]() {manager->patrol_->finish_dwell();});
 
   spin_with_listener();
 
   ASSERT_EQ(snapshots.size(), 1u);
   EXPECT_FALSE(snapshots[0].has_image);
-  EXPECT_EQ(manager->trajectory_index_, 1u);
+  EXPECT_EQ(manager->trajectory_->index_, 1u);
 }
 
 TEST_F(PatrolTest, UnreachableCheckpointIsSkipped)
 {
-  manager->trajectory_abort_limit_ = 0;
+  manager->trajectory_->config_.abort_limit = 0;
   start_patrol_without_nav2(*manager);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
-  EXPECT_EQ(manager->trajectory_index_, 1u);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->index_, 1u);
 }
 
 TEST_F(PatrolTest, AStepTowardACheckpointOffTheMapIsNotItsArrival)
 {
   start_patrol_without_nav2(*manager);
-  manager->trajectory_step_ = true;
+  manager->trajectory_->is_step_ = true;
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_index_, 0u);
-  EXPECT_EQ(manager->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
+  EXPECT_EQ(manager->patrol_->dwell_timer_, nullptr);
 }
 
 TEST_F(PatrolTest, ACheckpointNoStepGetsCloserToIsSkipped)
 {
-  manager->abort_limit_ = 0;
+  manager->trajectory_->config_.step_limit = 0;
   start_patrol_without_nav2(*manager);
-  manager->trajectory_step_ = true;
+  manager->trajectory_->is_step_ = true;
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
-  EXPECT_EQ(manager->trajectory_index_, 1u);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->index_, 1u);
 }
 
 TEST_F(PatrolTest, ACheckpointJustPastTheMapsEdgeIsPhotographedBesideIt)
@@ -238,63 +239,63 @@ TEST_F(PatrolTest, ACheckpointJustPastTheMapsEdgeIsPhotographedBesideIt)
   pose.transform.rotation.w = 1.0;
   manager->base_->tf_buffer_->setTransform(pose, "test", false);
   start_patrol_without_nav2(*manager);
-  manager->trajectory_step_ = true;
+  manager->trajectory_->is_step_ = true;
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
-  EXPECT_NE(manager->dwell_timer_, nullptr);
-  EXPECT_EQ(manager->trajectory_index_, 0u);
+  EXPECT_NE(manager->patrol_->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
 }
 
 TEST_F(PatrolTest, PatrolIsBlockedWhenNoCheckpointCanBeReached)
 {
-  manager->trajectory_abort_limit_ = 0;
+  manager->trajectory_->config_.abort_limit = 0;
   start_patrol_without_nav2(*manager);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::BLOCKED);
   EXPECT_EQ(
-    manager->trajectory_message_, "Aucun point de contrôle de la patrouille n'est accessible");
+    manager->trajectory_->message_, "Aucun point de contrôle de la patrouille n'est accessible");
 }
 
 TEST_F(PatrolTest, ReachingACheckpointForgetsTheSkippedOnes)
 {
-  manager->trajectory_abort_limit_ = 0;
+  manager->trajectory_->config_.abort_limit = 0;
   start_patrol_without_nav2(*manager);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
-  manager->finish_dwell();
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->patrol_->finish_dwell();
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->patrol_lap_, 2u);
+  EXPECT_EQ(manager->patrol_->lap_, 2u);
 }
 
 TEST_F(PatrolTest, StopMissionDuringThePauseEndsThePatrol)
 {
   start_patrol_without_nav2(*manager);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
   EXPECT_TRUE(manager->stop_mission());
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::CANCELED);
-  EXPECT_EQ(manager->trajectory_message_, "Patrouille arrêtée");
-  EXPECT_EQ(manager->dwell_timer_, nullptr);
-  EXPECT_EQ(manager->camera_subscription_, nullptr);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::CANCELED);
+  EXPECT_EQ(manager->trajectory_->message_, "Patrouille arrêtée");
+  EXPECT_EQ(manager->patrol_->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->patrol_->camera_subscription_, nullptr);
 }
 
 TEST_F(PatrolTest, FallingDuringThePauseEndsThePatrol)
 {
   start_patrol_without_nav2(*manager);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
 
   manager->state_machine_.transition_to(RobotState::ERROR, "fell");
 
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::CANCELED);
-  EXPECT_EQ(manager->dwell_timer_, nullptr);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::CANCELED);
+  EXPECT_EQ(manager->patrol_->dwell_timer_, nullptr);
 }

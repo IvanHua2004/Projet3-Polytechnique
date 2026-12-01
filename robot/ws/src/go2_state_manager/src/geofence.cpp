@@ -63,15 +63,15 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
 
   if (state_machine_.is(RobotState::NAVIGATING)) {
     // A patrol walks its whole loop again, the checkpoints behind it too.
-    const std::size_t from = patrol_ ? 0 : trajectory_index_;
+    const std::size_t from = patrol_->active() ? 0 : trajectory_->index();
     if (geofence_policy_.entering()) {
       // Sent again towards the new zone at the next tick.
-      end_trajectory(
+      trajectory_->end(
         TrajectoryStatus::CANCELED,
         geofence_policy_.zone() ?
         "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
-    } else if (const auto outside = first_waypoint_outside(trajectory_, from)) {
-      end_trajectory(
+    } else if (const auto outside = first_waypoint_outside(trajectory_->waypoints(), from)) {
+      trajectory_->end(
         TrajectoryStatus::BLOCKED,
         "Le point " + std::to_string(*outside + 1) +
         " est hors de la nouvelle zone de sécurité");
@@ -132,7 +132,7 @@ void StateManager::enter_geofence_if_outside()
   geometry_msgs::msg::Point target;
   target.x = entry->x;
   target.y = entry->y;
-  start_trajectory(
+  trajectory_->start(
     {target}, "Outside the safety zone at " + format_point(*position) + ": entering it at " +
     format_point(*entry), true);
 }
@@ -143,7 +143,7 @@ void StateManager::reaim_geofence_entry()
   // earlier aimed from where it stood then: the two may aim at one point. Aimed again as they walk,
   // they agree.
   if (!state_machine_.is(RobotState::NAVIGATING) || !geofence_policy_.entering() ||
-    !geofence_policy_.zone() || trajectory_.size() != 1)
+    !geofence_policy_.zone() || trajectory_->waypoints().size() != 1)
   {
     return;
   }
@@ -152,7 +152,7 @@ void StateManager::reaim_geofence_entry()
     return;
   }
   const std::optional<go2_nav::ZonePoint> entry = shared_entry_point(*position);
-  geometry_msgs::msg::Point & aimed = trajectory_.front();
+  geometry_msgs::msg::Point aimed = trajectory_->waypoints().front();
   if (!entry || std::hypot(entry->x - aimed.x, entry->y - aimed.y) <= ENTRY_REAIM_DISTANCE) {
     return;
   }
@@ -161,11 +161,7 @@ void StateManager::reaim_geofence_entry()
     format_point(*entry).c_str(), format_point({aimed.x, aimed.y}).c_str());
   aimed.x = entry->x;
   aimed.y = entry->y;
-  // A new point: neither its aborts nor the edges reached on the way to the old one count.
-  trajectory_abort_count_ = 0;
-  trajectory_step_progress_ = Progress{};
-  send_trajectory_goal();
-  publish_trajectory_status();
+  trajectory_->retarget(aimed);
 }
 
 std::optional<go2_nav::ZonePoint> StateManager::shared_entry_point(

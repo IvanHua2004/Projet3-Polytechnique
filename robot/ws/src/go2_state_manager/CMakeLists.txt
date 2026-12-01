@@ -58,7 +58,7 @@ set(STATE_MANAGER_SOURCES
   src/state_machine.cpp
   src/state_manager.cpp
   src/state_manager_services.cpp
-  src/trajectory.cpp
+  src/trajectory_follower.cpp
 )
 
 add_library(state_manager_math STATIC

@@ -63,6 +63,39 @@ void StateManager::return_home_callback(
   response->message = response->success ? "Retour à la base lancé" : "Retour à la base refusé";
 }
 
+void StateManager::follow_trajectory_callback(
+  const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
+  std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  response->message = trajectory_refusal(request->waypoints);
+  response->success = response->message.empty() && follow_trajectory(request->waypoints);
+  if (response->success) {
+    response->message = "Suit " + std::to_string(request->waypoints.size()) + " point(s)";
+  }
+}
+
+void StateManager::start_patrol_callback(
+  const std::shared_ptr<go2_msgs::srv::StartPatrol::Request> request,
+  std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  response->message = patrol_refusal(request->checkpoints);
+  response->success = response->message.empty() && start_patrol(request->checkpoints);
+  if (response->success) {
+    response->message =
+      "Patrouille de " + std::to_string(request->checkpoints.size()) + " point(s) de contrôle";
+  }
+}
+
 void StateManager::self_identify_callback(
   const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
   std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response)

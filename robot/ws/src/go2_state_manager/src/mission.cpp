@@ -1,8 +1,9 @@
 // Copyright 2026 INF3995-102
+#include <cmath>
 #include <functional>
-#include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "go2_state_manager/state_manager.hpp"
 
@@ -75,6 +76,67 @@ bool StateManager::return_home()
   return true;
 }
 
+std::string StateManager::trajectory_refusal(
+  const std::vector<geometry_msgs::msg::Point> & waypoints) const
+{
+  if (waypoints.empty()) {
+    return "La trajectoire n'a aucun point";
+  }
+  for (const auto & waypoint : waypoints) {
+    if (!std::isfinite(waypoint.x) || !std::isfinite(waypoint.y)) {
+      return "Les points doivent avoir des coordonnées finies";
+    }
+  }
+  if (const auto outside = first_waypoint_outside(waypoints)) {
+    return "Le point " + std::to_string(*outside + 1) + " est hors de la zone de sécurité";
+  }
+  if (state_machine_.is(RobotState::ERROR)) {
+    return "Le robot est en erreur";
+  }
+  if (!readiness_->ready()) {
+    return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
+  }
+  if (!state_machine_.is(RobotState::IDLE) || missions_->pending()) {
+    return "Le robot est occupé";
+  }
+  if (is_battery_low()) {
+    return "Batterie trop faible pour suivre une trajectoire";
+  }
+  if (!readiness_->nav2_server_ready()) {
+    return "Nav2 n'est pas disponible";
+  }
+  return "";
+}
+
+bool StateManager::follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints)
+{
+  if (!trajectory_refusal(waypoints).empty()) {
+    return false;
+  }
+  trajectory_->start(
+    waypoints, "Manual trajectory of " + std::to_string(waypoints.size()) + " waypoint(s)");
+  return true;
+}
+
+std::string StateManager::patrol_refusal(
+  const std::vector<geometry_msgs::msg::Point> & checkpoints) const
+{
+  if (checkpoints.size() < MIN_PATROL_CHECKPOINTS) {
+    return "Une patrouille demande au moins " + std::to_string(MIN_PATROL_CHECKPOINTS) +
+           " points de contrôle";
+  }
+  return trajectory_refusal(checkpoints);
+}
+
+bool StateManager::start_patrol(const std::vector<geometry_msgs::msg::Point> & checkpoints)
+{
+  if (!patrol_refusal(checkpoints).empty()) {
+    return false;
+  }
+  patrol_->start(checkpoints);
+  return true;
+}
+
 bool StateManager::stop_mission()
 {
   if (missions_->pending()) {
@@ -90,13 +152,13 @@ bool StateManager::stop_mission()
     if (!geofence_policy_.entering()) {
       return_home_->record_current_pose("mission stop");
     }
-    end_trajectory(
-      TrajectoryStatus::CANCELED, patrol_ ? "Patrouille arrêtée" : "Trajectoire annulée");
+    trajectory_->end(
+      TrajectoryStatus::CANCELED, patrol_->active() ? "Patrouille arrêtée" : "Trajectoire annulée");
     return true;
   }
 
-  if (state_machine_.is(RobotState::IDLE) && trajectory_status_ == TrajectoryStatus::BLOCKED) {
-    clear_trajectory();
+  if (state_machine_.is(RobotState::IDLE) && trajectory_->status() == TrajectoryStatus::BLOCKED) {
+    trajectory_->clear();
     return true;
   }
 

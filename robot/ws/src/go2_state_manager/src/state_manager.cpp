@@ -56,8 +56,9 @@ void StateManager::declare_parameters()
   moving_speed_threshold_ =
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
   declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
-  abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
-  return_home_config_.abort_limit = abort_limit_;
+  return_home_config_.abort_limit =
+    declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
+  trajectory_config_.step_limit = return_home_config_.abort_limit;
   identify_gesture_.duration =
     declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
   identify_gesture_.amplitude =
@@ -76,9 +77,9 @@ void StateManager::declare_parameters()
     declare_parameter<double>("low_battery_threshold", defaults::LOW_BATTERY_THRESHOLD);
   return_home_config_.max_retries = declare_parameter<int>("max_rth_retries",
       defaults::MAX_RTH_RETRIES);
-  trajectory_abort_limit_ =
+  trajectory_config_.abort_limit =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
-  patrol_dwell_ = std::max(
+  patrol_config_.dwell_seconds = std::max(
     MIN_PATROL_DWELL_SECONDS,
     declare_parameter<double>("patrol_dwell_seconds", defaults::PATROL_DWELL_SECONDS));
   constexpr double radians_per_degree = M_PI / 180.0;
@@ -126,6 +127,12 @@ void StateManager::create_interfaces()
   return_home_ = std::make_unique<ReturnHome>(
     *this, state_machine_, *base_, home_tracker_, nav_client_, return_home_config_);
   missions_ = std::make_unique<MissionRunner>(*this, robot_id_);
+  trajectory_config_.robot_id = robot_id_;
+  trajectory_ = std::make_unique<TrajectoryFollower>(
+    *this, state_machine_, *base_, geofence_policy_, nav_client_,
+    [this](const go2_nav::ZonePoint & goal) {return nav_step(goal);}, trajectory_config_);
+  patrol_config_.robot_id = robot_id_;
+  patrol_ = std::make_unique<Patrol>(*this, state_machine_, *trajectory_, patrol_config_);
   identify_ = std::make_unique<IdentifyGesturePlayer>(
     *this, state_machine_, *base_, identify_gesture_);
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
@@ -139,9 +146,6 @@ void StateManager::create_interfaces()
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
   safety_alert_publisher_ =
     create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
-  cliff_stop_subscription_ = create_subscription<go2_msgs::msg::SafetyAlert>(
-    topics::CLIFF_STOP, QUEUE_DEPTH,
-    [this](const go2_msgs::msg::SafetyAlert & stop) {cliff_stop_callback(stop);});
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
     topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
   readiness_ = std::make_unique<ReadinessMonitor>(*this, nav_client_, readiness_config_);
@@ -168,8 +172,6 @@ void StateManager::create_interfaces()
   follow_trajectory_service_ = create_service<go2_msgs::srv::FollowTrajectory>(
     robot_prefix + services::FOLLOW_TRAJECTORY,
     std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
-  trajectory_status_publisher_ = create_publisher<TrajectoryStatus>(
-    robot_prefix + topics::TRAJECTORY_STATUS, QUEUE_DEPTH);
   geofence_publisher_ = create_publisher<geometry_msgs::msg::PolygonStamped>(
     topics::GEOFENCE, rclcpp::QoS(1).reliable().transient_local());
   // None yet: a restarted state manager also clears what its subscribers kept.
@@ -180,9 +182,7 @@ void StateManager::create_interfaces()
   start_patrol_service_ = create_service<go2_msgs::srv::StartPatrol>(
     robot_prefix + services::START_PATROL,
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
-  patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
-    robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
-  mapping_ = std::make_unique<MappingPauser>(*this, [this]() {return patrolling();});
+  mapping_ = std::make_unique<MappingPauser>(*this, [this]() {return patrol_->running();});
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(
@@ -212,8 +212,8 @@ std::string StateManager::wrong_robot_message(const std::string & requested_robo
 
 void StateManager::on_leaving_state(uint8_t state, const std::string & reason)
 {
-  if (state == RobotState::NAVIGATING && trajectory_status_ == TrajectoryStatus::RUNNING) {
-    abandon_trajectory(TrajectoryStatus::CANCELED, reason);
+  if (state == RobotState::NAVIGATING && trajectory_->running()) {
+    trajectory_->abandon(TrajectoryStatus::CANCELED, reason);
   }
 }
 
@@ -264,7 +264,7 @@ void StateManager::publish_state(bool from_timer)
   message.slope = static_cast<uint8_t>(slope_detector_.slope());
   publisher_->publish(message);
   if (from_timer) {
-    publish_trajectory_status();
+    trajectory_->publish_status();
   }
 }
 

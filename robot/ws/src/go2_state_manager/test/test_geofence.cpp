@@ -247,15 +247,15 @@ TEST_F(GeofenceTest, RefusesWaypointsTheBodyWouldNotFitAt)
 
 TEST_F(GeofenceTest, ANewZoneBlocksATrajectoryLeavingIt)
 {
-  manager->trajectory_ = {point(1.0, 0.0), point(5.0, 0.0)};
-  manager->trajectory_index_ = 0;
-  manager->trajectory_status_ = TrajectoryStatus::RUNNING;
+  manager->trajectory_->waypoints_ = {point(1.0, 0.0), point(5.0, 0.0)};
+  manager->trajectory_->index_ = 0;
+  manager->trajectory_->status_ = TrajectoryStatus::RUNNING;
   manager->state_machine_.transition_to(RobotState::NAVIGATING);
 
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
-  EXPECT_EQ(manager->trajectory_message_, "Le point 2 est hors de la nouvelle zone de sécurité");
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_->message_, "Le point 2 est hors de la nouvelle zone de sécurité");
 }
 
 TEST_F(GeofenceTest, AnIdleRobotOutsideWalksIn)
@@ -268,14 +268,14 @@ TEST_F(GeofenceTest, AnIdleRobotOutsideWalksIn)
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
   EXPECT_TRUE(manager->geofence_policy_.entering());
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
-  EXPECT_EQ(manager->trajectory_message_, "Entrée dans la zone de sécurité");
-  ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
-  EXPECT_NEAR(manager->trajectory_[0].y, 0.0, EPSILON);
+  EXPECT_EQ(manager->trajectory_->message_, "Entrée dans la zone de sécurité");
+  ASSERT_EQ(manager->trajectory_->waypoints_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].y, 0.0, EPSILON);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "Dans la zone de sécurité");
+  EXPECT_EQ(manager->trajectory_->message_, "Dans la zone de sécurité");
   EXPECT_FALSE(manager->geofence_policy_.entering());
 }
 
@@ -321,12 +321,12 @@ TEST_F(GeofenceTest, ANewZoneWhileEnteringSendsTheRobotAgain)
 
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 4.0, 1.0))->success);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité a changé");
+  EXPECT_EQ(manager->trajectory_->message_, "La zone de sécurité a changé");
   EXPECT_TRUE(manager->geofence_policy_.reentry_pending());
   manager->enter_geofence_if_outside();
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 4.0 - ENTRY_DEPTH, EPSILON);
+  ASSERT_EQ(manager->trajectory_->waypoints_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].x, 4.0 - ENTRY_DEPTH, EPSILON);
 }
 
 TEST_F(GeofenceTest, AStartedMissionLeavesTheWayInToTheExplorer)
@@ -383,7 +383,7 @@ TEST_F(GeofenceTest, ALowBatteryTurnsTheWalkInIntoAReturnHome)
   EXPECT_FALSE(manager->geofence_policy_.zone().has_value());
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
   EXPECT_TRUE(manager->battery_monitor_.return_sent());
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::CANCELED);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::CANCELED);
   EXPECT_EQ(manager->return_home_->send_sequence_, 2U);
   EXPECT_EQ(
     std::find(states.begin(), states.end(), RobotState::IDLE), states.end());
@@ -409,7 +409,7 @@ TEST_F(GeofenceTest, RemovingTheZoneEndsTheWalkIn)
 
   ASSERT_TRUE(set({})->success);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité a été retirée");
+  EXPECT_EQ(manager->trajectory_->message_, "La zone de sécurité a été retirée");
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
 }
 
@@ -423,8 +423,8 @@ TEST_F(GeofenceTest, TwoRobotsWalkInToPointsApart)
 
   manager->enter_geofence_if_outside();
   ASSERT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  ASSERT_EQ(manager->trajectory_.size(), 1U);
-  const auto & target = manager->trajectory_[0];
+  ASSERT_EQ(manager->trajectory_->waypoints_.size(), 1U);
+  const auto & target = manager->trajectory_->waypoints_[0];
   EXPECT_GE(std::hypot(target.x - (3.0 - ENTRY_DEPTH), target.y), 1.2 - 1e-6);
 }
 
@@ -434,8 +434,8 @@ TEST_F(GeofenceTest, AWalkInMovesAsideForARobotThatSetsOffLater)
   place_robot(5.0, 0.1);
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   manager->enter_geofence_if_outside();
-  ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
+  ASSERT_EQ(manager->trajectory_->waypoints_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
   last_goal();
   const std::size_t sent = goals.size();
 
@@ -444,7 +444,7 @@ TEST_F(GeofenceTest, AWalkInMovesAsideForARobotThatSetsOffLater)
   place_robot(5.0, 0.1);
   manager->reaim_geofence_entry();
 
-  const auto & target = manager->trajectory_[0];
+  const auto & target = manager->trajectory_->waypoints_[0];
   EXPECT_GE(std::hypot(target.x - (3.0 - ENTRY_DEPTH), target.y), 1.2 - 1e-6);
   EXPECT_NEAR(last_goal().x, target.x, EPSILON);
   EXPECT_NEAR(last_goal().y, target.y, EPSILON);
@@ -471,7 +471,7 @@ TEST_F(GeofenceTest, AManualTrajectoryIsNotAimedAgain)
 
   manager->reaim_geofence_entry();
 
-  EXPECT_NEAR(manager->trajectory_[0].x, 2.0, EPSILON);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].x, 2.0, EPSILON);
 }
 
 TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
@@ -486,17 +486,17 @@ TEST_F(GeofenceTest, AZoneOffTheRobotsMapIsWalkedToByItsEdge)
   // Nav2 plans on this map only: the entry, 17 m past its edge, would fail at once.
   const auto step = last_goal();
   EXPECT_NEAR(step.x, 9.95, EPSILON);
-  EXPECT_TRUE(manager->trajectory_step_);
+  EXPECT_TRUE(manager->trajectory_->is_step_);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
 
   // Walking, the robot has mapped the way in.
   own_map(40.0);
-  manager->send_trajectory_goal();
+  manager->trajectory_->send_goal();
   const auto entry = last_goal();
   EXPECT_NEAR(entry.x, 27.0 + ENTRY_DEPTH, EPSILON);
-  EXPECT_FALSE(manager->trajectory_step_);
+  EXPECT_FALSE(manager->trajectory_->is_step_);
 }
 
 TEST_F(GeofenceTest, AnEdgeReachedAgainWithoutGettingCloserBlocksTheWalk)
@@ -508,14 +508,14 @@ TEST_F(GeofenceTest, AnEdgeReachedAgainWithoutGettingCloserBlocksTheWalk)
   manager->enter_geofence_if_outside();
   last_goal();
 
-  for (int reached = 0; reached <= manager->abort_limit_; ++reached) {
-    manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  for (int reached = 0; reached <= manager->trajectory_->config_.step_limit; ++reached) {
+    manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
     ASSERT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
   }
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::BLOCKED);
-  EXPECT_EQ(manager->trajectory_message_, "La zone de sécurité est inaccessible");
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_->message_, "La zone de sécurité est inaccessible");
 }
 
 TEST_F(GeofenceTest, AWaypointJustPastTheMapsEdgeIsReachedBesideIt)
@@ -525,11 +525,11 @@ TEST_F(GeofenceTest, AWaypointJustPastTheMapsEdgeIsReachedBesideIt)
   place_robot(9.0, 0.0);
   ASSERT_TRUE(manager->follow_trajectory({point(9.8, 0.0)}));
   last_goal();
-  ASSERT_TRUE(manager->trajectory_step_);
+  ASSERT_TRUE(manager->trajectory_->is_step_);
   place_robot(9.6, 0.0);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::SUCCEEDED);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::SUCCEEDED);
 }
 
 TEST_F(GeofenceTest, AGoneRobotIsNotKeptClearOf)
@@ -545,8 +545,8 @@ TEST_F(GeofenceTest, AGoneRobotIsNotKeptClearOf)
   place_robot(5.0, 0.0);
   ASSERT_TRUE(set(rectangle(-1.0, -1.0, 3.0, 1.0))->success);
   manager->enter_geofence_if_outside();
-  ASSERT_EQ(manager->trajectory_.size(), 1U);
-  EXPECT_NEAR(manager->trajectory_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
+  ASSERT_EQ(manager->trajectory_->waypoints_.size(), 1U);
+  EXPECT_NEAR(manager->trajectory_->waypoints_[0].x, 3.0 - ENTRY_DEPTH, EPSILON);
 }
 
 TEST_F(GeofenceTest, AWalkInNav2RefusesBeforeItIsActiveIsTriedAgain)
@@ -566,6 +566,6 @@ TEST_F(GeofenceTest, AWalkInNav2RefusesBeforeItIsActiveIsTriedAgain)
   manager->enter_geofence_if_outside();
   spin_nodes();
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
-  EXPECT_GE(manager->trajectory_rejections_, 1);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::RUNNING);
+  EXPECT_GE(manager->trajectory_->rejections_, 1);
 }

@@ -38,18 +38,18 @@
 #include "go2_state_manager/internals.hpp"
 #include "go2_state_manager/mapping_pauser.hpp"
 #include "go2_state_manager/mission_runner.hpp"
+#include "go2_state_manager/patrol.hpp"
 #include "go2_state_manager/pose_math.hpp"
-#include "go2_state_manager/progress.hpp"
 #include "go2_state_manager/readiness_monitor.hpp"
 #include "go2_state_manager/return_home.hpp"
 #include "go2_state_manager/robot_base.hpp"
 #include "go2_state_manager/ros_types.hpp"
 #include "go2_state_manager/slope_detector.hpp"
 #include "go2_state_manager/state_machine.hpp"
+#include "go2_state_manager/trajectory_follower.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 
 namespace go2_state_manager
@@ -95,24 +95,6 @@ STATE_MANAGER_INTERNALS:
 
   std::string trajectory_refusal(const std::vector<geometry_msgs::msg::Point> & waypoints) const;
   bool follow_trajectory(const std::vector<geometry_msgs::msg::Point> & waypoints);
-  // A manual trajectory, a patrol and the walk back into the safety zone are the
-  // same walk from waypoint to waypoint: a patrol pauses at each one and starts
-  // over after the last.
-  void start_trajectory(
-    const std::vector<geometry_msgs::msg::Point> & waypoints, const std::string & reason,
-    bool entering_geofence = false, bool patrol = false);
-  void send_trajectory_goal();
-  void trajectory_result(rclcpp_action::ResultCode code);
-  void step_trajectory();
-  void resend_trajectory_goal_after(std::chrono::milliseconds delay);
-  void advance_trajectory();
-  void waypoint_reached();
-  void waypoint_unreachable(const std::string & message);
-  void abandon_trajectory(uint8_t status, const std::string & message);
-  void end_trajectory(uint8_t status, const std::string & message);
-  void clear_trajectory();
-  void publish_trajectory_status();
-  void cliff_stop_callback(const go2_msgs::msg::SafetyAlert & stop);
   void follow_trajectory_callback(
     const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
     std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
@@ -140,18 +122,10 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
   std::string patrol_refusal(const std::vector<geometry_msgs::msg::Point> & checkpoints) const;
   bool start_patrol(const std::vector<geometry_msgs::msg::Point> & checkpoints);
-  void arrive_at_checkpoint();
-  void camera_callback(const sensor_msgs::msg::Image::SharedPtr message);
-  void finish_dwell();
-  void publish_snapshot();
-  void next_checkpoint();
-  void stop_dwell();
-  std::string checkpoint_label() const;
   void start_patrol_callback(
     const std::shared_ptr<go2_msgs::srv::StartPatrol::Request> request,
     std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response);
 
-  bool patrolling() const;
 
   void self_identify_callback(
     const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
@@ -173,54 +147,28 @@ STATE_MANAGER_INTERNALS:
   std::unique_ptr<ReadinessMonitor> readiness_;
   std::unique_ptr<ReturnHome> return_home_;
   std::unique_ptr<MissionRunner> missions_;
+  std::unique_ptr<TrajectoryFollower> trajectory_;
+  std::unique_ptr<Patrol> patrol_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
   std::unique_ptr<MappingPauser> mapping_;
 
   ReadinessMonitor::Config readiness_config_;
   ReturnHome::Config return_home_config_;
+  TrajectoryFollower::Config trajectory_config_;
+  Patrol::Config patrol_config_;
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
-  int abort_limit_{defaults::NAV_ABORT_LIMIT};
   SlopeDetector slope_detector_{SlopeThresholds{}};
   int consecutive_aborts_{0};
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
-  std::vector<geometry_msgs::msg::Point> trajectory_;
-  std::size_t trajectory_index_{0};
-  uint8_t trajectory_status_{TrajectoryStatus::IDLE};
-  std::string trajectory_message_;
-  int trajectory_abort_limit_{defaults::TRAJECTORY_ABORT_LIMIT};
-  int trajectory_abort_count_{0};
-  uint64_t trajectory_goal_sequence_{0};
-  // The goal sent stops short of the waypoint, off this robot's map: reaching it, aim again.
-  bool trajectory_step_{false};
-  // Edges reached, up to nav_abort_limit in a row without getting closer.
-  Progress trajectory_step_progress_;
-  // Goals of the walk into the zone Nav2 refused in a row, before it was active.
-  int trajectory_rejections_{0};
-  rclcpp::TimerBase::SharedPtr trajectory_step_timer_;
-  GoalHandleNavigateToPose::SharedPtr trajectory_goal_handle_;
-  bool patrol_{false};
-  uint32_t patrol_lap_{0};
-  // Checkpoints given up on in a row: once it is all of them, nothing is reachable.
-  std::size_t patrol_skipped_{0};
-  double patrol_dwell_{defaults::PATROL_DWELL_SECONDS};
-  // The last camera frame received during the pause at a checkpoint.
-  sensor_msgs::msg::Image::SharedPtr last_frame_;
-  std::optional<rclcpp::Time> trajectory_goal_sent_at_;
   FallDetector fall_detector_;
   IdentifyGesture identify_gesture_;
 
   rclcpp::Publisher<RobotState>::SharedPtr publisher_;
-  rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;
-  rclcpp::Publisher<PatrolSnapshot>::SharedPtr patrol_snapshot_publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
-  rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stop_subscription_;
   rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
-  // Only while the robot pauses at a checkpoint: a raw frame ten times a
-  // second is too much to take in for nothing the rest of the time.
-  rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr camera_subscription_;
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
@@ -240,7 +188,6 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
-  rclcpp::TimerBase::SharedPtr dwell_timer_;
 };
 
 }  // namespace go2_state_manager

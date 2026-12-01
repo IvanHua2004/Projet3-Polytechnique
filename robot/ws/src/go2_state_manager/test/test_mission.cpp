@@ -194,9 +194,9 @@ TEST_F(StateManagerTest, StopManualTrajectoryMakesStoppedPositionNewHome)
   geometry_msgs::msg::Point target;
   target.x = 10.0;
   target.y = 0.0;
-  manager->trajectory_ = {target};
-  manager->trajectory_index_ = 0;
-  manager->trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
+  manager->trajectory_->waypoints_ = {target};
+  manager->trajectory_->index_ = 0;
+  manager->trajectory_->status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
   manager->geofence_policy_.set_entering(false);
   manager->state_machine_.transition_to(go2_msgs::msg::RobotState::NAVIGATING);
 

@@ -19,10 +19,10 @@ void walk(go2_state_manager::StateManager & manager, bool patrol)
   geometry_msgs::msg::Point first;
   geometry_msgs::msg::Point second;
   second.x = 1.0;
-  manager.trajectory_ = {first, second};
-  manager.trajectory_index_ = 0;
-  manager.patrol_ = patrol;
-  manager.trajectory_status_ = TrajectoryStatus::RUNNING;
+  manager.trajectory_->waypoints_ = {first, second};
+  manager.trajectory_->index_ = 0;
+  manager.trajectory_->observer_ = patrol ? manager.patrol_.get() : nullptr;
+  manager.trajectory_->status_ = TrajectoryStatus::RUNNING;
   manager.state_machine_.transition_to(RobotState::NAVIGATING);
 }
 
@@ -95,7 +95,7 @@ protected:
 
   bool settle()
   {
-    return spin_until([this]() {return manager->mapping_->paused_ == manager->patrolling();});
+    return spin_until([this]() {return manager->mapping_->paused_ == manager->patrol_->running();});
   }
 
   bool slam_forgotten()
@@ -126,10 +126,10 @@ TEST_F(PatrolMappingTest, PatrolPausesMappingOnceUntilItIsStopped)
 TEST_F(PatrolMappingTest, ThePauseAtACheckpointKeepsMappingPaused)
 {
   walk(*manager, true);
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   ASSERT_TRUE(settle());
 
-  EXPECT_NE(manager->dwell_timer_, nullptr);
+  EXPECT_NE(manager->patrol_->dwell_timer_, nullptr);
   EXPECT_TRUE(mapping_paused());
 }
 
@@ -222,5 +222,5 @@ TEST_F(PatrolMappingTest, APatrolRunsWithoutSlam)
   spin_for(1100ms);
 
   EXPECT_EQ(manager->state_machine_.state_, RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->status_, TrajectoryStatus::RUNNING);
 }

@@ -23,9 +23,9 @@ void start_trajectory_without_nav2(
   go2_state_manager::StateManager & manager,
   const std::vector<geometry_msgs::msg::Point> & waypoints)
 {
-  manager.trajectory_ = waypoints;
-  manager.trajectory_index_ = 0;
-  manager.trajectory_status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
+  manager.trajectory_->waypoints_ = waypoints;
+  manager.trajectory_->index_ = 0;
+  manager.trajectory_->status_ = go2_msgs::msg::TrajectoryStatus::RUNNING;
   manager.state_machine_.transition_to(go2_msgs::msg::RobotState::NAVIGATING);
 }
 
@@ -73,40 +73,40 @@ TEST_F(StateManagerTest, TrajectoryAdvancesThroughWaypointsAndCompletes)
 {
   start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0), waypoint(2.0, 0.0)});
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::NAVIGATING);
-  EXPECT_EQ(manager->trajectory_index_, 1u);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->index_, 1u);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
 
-  manager->trajectory_result(rclcpp_action::ResultCode::SUCCEEDED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::SUCCEEDED);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::SUCCEEDED);
 }
 
 TEST_F(StateManagerTest, AbortedWaypointBlocksTrajectoryOnceRetriesAreSpent)
 {
-  manager->trajectory_abort_limit_ = 0;
+  manager->trajectory_->config_.abort_limit = 0;
   start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0), waypoint(2.0, 0.0)});
 
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
-  EXPECT_EQ(manager->trajectory_index_, 0u);
-  EXPECT_EQ(manager->trajectory_message_, "Le point 1 est inaccessible");
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
+  EXPECT_EQ(manager->trajectory_->message_, "Le point 1 est inaccessible");
 }
 
 TEST_F(StateManagerTest, StopMissionClearsBlockedTrajectory)
 {
-  manager->trajectory_abort_limit_ = 0;
+  manager->trajectory_->config_.abort_limit = 0;
   start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0)});
-  manager->trajectory_result(rclcpp_action::ResultCode::ABORTED);
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
 
   EXPECT_TRUE(manager->stop_mission());
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::IDLE);
-  EXPECT_TRUE(manager->trajectory_.empty());
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::IDLE);
+  EXPECT_TRUE(manager->trajectory_->waypoints_.empty());
 }
 
 TEST_F(StateManagerTest, StopMissionCancelsTrajectory)
@@ -116,7 +116,7 @@ TEST_F(StateManagerTest, StopMissionCancelsTrajectory)
   EXPECT_TRUE(manager->stop_mission());
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::CANCELED);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::CANCELED);
 }
 
 TEST_F(StateManagerTest, FallingWhileNavigatingCancelsTrajectory)
@@ -125,36 +125,36 @@ TEST_F(StateManagerTest, FallingWhileNavigatingCancelsTrajectory)
 
   manager->state_machine_.transition_to(go2_msgs::msg::RobotState::ERROR, "fell");
 
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::CANCELED);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::CANCELED);
 }
 
 TEST_F(StateManagerTest, ADropOnTheWayBlocksTheTrajectory)
 {
   start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0), waypoint(2.0, 0.0)});
-  manager->trajectory_index_ = 1;
+  manager->trajectory_->index_ = 1;
   go2_msgs::msg::SafetyAlert stop;
   stop.cause = go2_msgs::msg::SafetyAlert::CLIFF;
   stop.distance = 0.9f;
 
-  manager->cliff_stop_callback(stop);
+  manager->trajectory_->cliff_stop_callback(stop);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
   EXPECT_EQ(
-    manager->trajectory_message_,
+    manager->trajectory_->message_,
     "Vide détecté à 0,90 m devant le robot, en route vers le point 2");
 }
 
 TEST_F(StateManagerTest, ADropJustAfterAWaypointWasSentIsLeftToTheTurn)
 {
   start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0)});
-  manager->trajectory_goal_sent_at_ = manager->get_clock()->now();
+  manager->trajectory_->goal_sent_at_ = manager->get_clock()->now();
   go2_msgs::msg::SafetyAlert stop;
   stop.cause = go2_msgs::msg::SafetyAlert::CLIFF;
 
-  manager->cliff_stop_callback(stop);
+  manager->trajectory_->cliff_stop_callback(stop);
 
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
 }
 
 TEST_F(StateManagerTest, ADropDoesNotEndWhatIsNotATrajectory)
@@ -164,8 +164,8 @@ TEST_F(StateManagerTest, ADropDoesNotEndWhatIsNotATrajectory)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   const auto state = manager->state_machine_.state_;
 
-  manager->cliff_stop_callback(stop);
+  manager->trajectory_->cliff_stop_callback(stop);
 
   EXPECT_EQ(manager->state_machine_.state_, state);
-  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::IDLE);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::IDLE);
 }
