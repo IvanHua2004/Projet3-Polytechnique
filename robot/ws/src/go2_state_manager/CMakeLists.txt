@@ -61,6 +61,7 @@ set(STATE_MANAGER_SOURCES
 add_library(state_manager_math STATIC
   src/battery_model.cpp
   src/battery_monitor.cpp
+  src/fall_detector.cpp
   src/geofence_policy.cpp
   src/home_pose_tracker.cpp
   src/identify_gesture.cpp
@@ -132,6 +133,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_state_manager_math
     test/test_battery_model.cpp
     test/test_battery_monitor.cpp
+    test/test_fall_detector.cpp
     test/test_geofence_policy.cpp
     test/test_home_pose_tracker.cpp
     test/test_identify_gesture.cpp

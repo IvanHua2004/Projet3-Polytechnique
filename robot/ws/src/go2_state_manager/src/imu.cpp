@@ -7,7 +7,10 @@ namespace go2_state_manager
 void StateManager::imu_callback(const sensor_msgs::msg::Imu::SharedPtr message)
 {
   update_slope(*message);
-  detect_fall(*message);
+  const rclcpp::Time stamp(message->header.stamp, RCL_ROS_TIME);
+  if (const auto tilt = fall_detector_.update(message->orientation, stamp.nanoseconds())) {
+    report_fall(*tilt);
+  }
 }
 
 }  // namespace go2_state_manager

@@ -33,6 +33,7 @@
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
+#include "go2_state_manager/fall_detector.hpp"
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
@@ -189,7 +190,6 @@ STATE_MANAGER_INTERNALS:
 
   void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message);
   void update_slope(const sensor_msgs::msg::Imu & message);
-  void detect_fall(const sensor_msgs::msg::Imu & message);
   void report_fall(const Tilt & tilt);
 
   struct BehaviorClients
@@ -272,8 +272,7 @@ STATE_MANAGER_INTERNALS:
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};
-  std::optional<rclcpp::Time> tilted_since_;
-  bool fall_reported_{false};
+  FallDetector fall_detector_;
   IdentifyGesture identify_gesture_;
   std::chrono::steady_clock::time_point identify_started_;
   std::map<std::string, BehaviorClients> behavior_clients_;

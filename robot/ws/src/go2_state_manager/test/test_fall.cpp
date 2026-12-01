@@ -39,7 +39,7 @@ TEST_F(StateManagerTest, FallingOverEntersLatchedErrorWithItsReason)
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_NE(manager->state_machine_.error_reason_.find("tombé"),
     std::string::npos) << manager->state_machine_.error_reason_;
-  EXPECT_TRUE(manager->fall_reported_);
+  EXPECT_TRUE(manager->fall_detector_.reported());
 }
 
 // odom comes from a 2D filter: its orientation says nothing about a fall.
