@@ -50,6 +50,7 @@ set(STATE_MANAGER_SOURCES
   src/mission.cpp
   src/odometry.cpp
   src/patrol.cpp
+  src/readiness_monitor.cpp
   src/return_home.cpp
   src/robot_base.cpp
   src/slope.cpp

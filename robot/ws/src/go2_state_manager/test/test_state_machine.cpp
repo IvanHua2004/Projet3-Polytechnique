@@ -36,15 +36,15 @@ bool poll_nav2(
 {
   for (int attempt = 0; attempt < POLL_ATTEMPTS; ++attempt) {
     const int before = checks;
-    waiting.check_nav2_active();
+    waiting.readiness_->check_nav2_active();
     const auto answered = [&waiting, &checks, before]() {
-        return checks > before && !waiting.nav2_check_pending_;
+        return checks > before && !waiting.readiness_->nav2_check_pending_;
       };
     if (spin_until(executor, answered, POLL_TIMEOUT)) {
       return true;
     }
-    waiting.nav2_active_client_->prune_pending_requests();
-    waiting.nav2_check_pending_ = false;
+    waiting.readiness_->nav2_active_client_->prune_pending_requests();
+    waiting.readiness_->nav2_check_pending_ = false;
   }
   return false;
 }
@@ -67,7 +67,7 @@ TEST_F(StateManagerTest, StartsIdleAndPublishesAtLeastOneState)
 
 TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)
 {
-  manager->wait_for_nav2_ = true;
+  manager->readiness_->config_.wait_for_nav2 = true;
   go2_msgs::msg::RobotState published;
   auto listener = exploration_node->create_subscription<go2_msgs::msg::RobotState>(
     "state", 10, [&published](const go2_msgs::msg::RobotState & message) {published = message;});
@@ -88,7 +88,7 @@ TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
-  manager->nav2_active_ = true;
+  manager->readiness_->nav2_active_ = true;
   manager->publish_state();
   spin();
   EXPECT_EQ(published.state, go2_msgs::msg::RobotState::IDLE);
@@ -98,15 +98,15 @@ TEST_F(StateManagerTest, WaitingForNav2PublishesNotReadyAndRefusesMissions)
 // Nav2 is up long before the legs: a mission started then cannot walk.
 TEST_F(StateManagerTest, WaitingForTheLegControllerPublishesNotReadyAndRefusesMissions)
 {
-  manager->wait_for_controller_ = "joint_group_effort_controller";
+  manager->readiness_->config_.wait_for_controller = "joint_group_effort_controller";
   manager->publish_state();
   spin_nodes();
-  EXPECT_FALSE(manager->ready());
+  EXPECT_FALSE(manager->readiness_->ready());
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
-  manager->controller_active_ = true;
-  EXPECT_TRUE(manager->ready());
+  manager->readiness_->controller_active_ = true;
+  EXPECT_TRUE(manager->readiness_->ready());
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
 }
 
@@ -119,8 +119,8 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   options.append_parameter_override("robot_id", "go2");
   options.append_parameter_override("wait_for_nav2", true);
   auto waiting = std::make_shared<go2_state_manager::StateManager>(options);
-  ASSERT_NE(waiting->nav2_timer_, nullptr);
-  waiting->nav2_timer_->cancel();
+  ASSERT_NE(waiting->readiness_->nav2_timer_, nullptr);
+  waiting->readiness_->nav2_timer_->cancel();
   rclcpp::NodeOptions nav2_options;
   nav2_options.arguments({"--ros-args", "-r", "__ns:=/test_nav2_ready"});
   auto nav2 = std::make_shared<rclcpp::Node>("fake_nav2", nav2_options);
@@ -139,9 +139,9 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
   executor.add_node(nav2);
   ASSERT_TRUE(
     spin_until(executor, [&waiting]() {return waiting->nav_client_->action_server_is_ready();}));
-  waiting->check_nav2_active();
+  waiting->readiness_->check_nav2_active();
   executor.spin_some();
-  EXPECT_FALSE(waiting->ready());
+  EXPECT_FALSE(waiting->readiness_->ready());
 
   bool active = false;
   int checks = 0;
@@ -152,14 +152,16 @@ TEST_F(StateManagerTest, Nav2IsReadyWhenItsLifecycleManagerSaysSoNotWhenItsActio
       ++checks;
       reply->success = active;
     });
-  ASSERT_TRUE(
-    spin_until(executor, [&waiting]() {return waiting->nav2_active_client_->service_is_ready();}));
+  const auto service_up = [&waiting]() {
+      return waiting->readiness_->nav2_active_client_->service_is_ready();
+    };
+  ASSERT_TRUE(spin_until(executor, service_up));
   ASSERT_TRUE(poll_nav2(executor, *waiting, checks));
-  EXPECT_FALSE(waiting->ready());
+  EXPECT_FALSE(waiting->readiness_->ready());
 
   active = true;
   ASSERT_TRUE(poll_nav2(executor, *waiting, checks));
-  EXPECT_TRUE(waiting->ready());
+  EXPECT_TRUE(waiting->readiness_->ready());
 }
 
 TEST_F(StateManagerTest, WithoutALifecycleManagerTheActionServerDoesOnceTheGraceIsOver)
@@ -184,11 +186,11 @@ TEST_F(StateManagerTest, WithoutALifecycleManagerTheActionServerDoesOnceTheGrace
     },
     [](std::shared_ptr<rclcpp_action::ServerGoalHandle<NavigateToPose>>) {});
   ASSERT_TRUE(waiting->nav_client_->wait_for_action_server(5s));
-  EXPECT_FALSE(waiting->ready());
+  EXPECT_FALSE(waiting->readiness_->ready());
 
-  waiting->check_nav2_active();
+  waiting->readiness_->check_nav2_active();
 
-  EXPECT_TRUE(waiting->ready());
+  EXPECT_TRUE(waiting->readiness_->ready());
 }
 
 TEST_F(StateManagerTest, ServiceCallbacksValidateRobotIdAndSetResponses)

@@ -95,7 +95,7 @@ bool StateManager::rth_arrived() const
 bool StateManager::return_home()
 {
   if (state_machine_.is(RobotState::ERROR) || state_machine_.is(RobotState::RETURNING) ||
-    !home_tracker_.has_home_pose() || !ready())
+    !home_tracker_.has_home_pose() || !readiness_->ready())
   {
     return false;
   }

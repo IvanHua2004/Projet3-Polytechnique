@@ -107,7 +107,7 @@ bool StateManager::can_reenter_geofence() const
   const bool idle = state_machine_.is(RobotState::IDLE) &&
     !mission_start_pending_ && !mission_stop_pending_;
   const bool battery_unavailable = battery_monitor_.is_depleted() || is_battery_low();
-  const bool nav_ready = ready() && nav_client_ && nav_client_->action_server_is_ready();
+  const bool nav_ready = readiness_->ready() && readiness_->nav2_server_ready();
   return geofence_policy_.can_reenter(idle, battery_unavailable, nav_ready);
 }
 

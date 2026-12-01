@@ -20,7 +20,7 @@ bool StateManager::start_mission(const std::string & algorithm_id)
       battery_monitor_.percent(), battery_monitor_.low_threshold());
     return false;
   }
-  if (!ready()) {
+  if (!readiness_->ready()) {
     RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 or the legs are not active yet");
     return false;
   }
@@ -185,7 +185,7 @@ void StateManager::start_mission_callback(
     response->message = "Batterie trop faible pour lancer une mission";
     return;
   }
-  if (!ready()) {
+  if (!readiness_->ready()) {
     response->success = false;
     response->message = "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
     return;

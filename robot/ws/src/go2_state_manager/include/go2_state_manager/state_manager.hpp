@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "action_msgs/msg/goal_status_array.hpp"
-#include "controller_manager_msgs/srv/list_controllers.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
@@ -41,18 +40,17 @@
 #include "go2_state_manager/internals.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
+#include "go2_state_manager/readiness_monitor.hpp"
 #include "go2_state_manager/robot_base.hpp"
 #include "go2_state_manager/ros_types.hpp"
 #include "go2_state_manager/slope_detector.hpp"
 #include "go2_state_manager/state_machine.hpp"
-#include "nav2_msgs/srv/manage_lifecycle_nodes.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "slam_toolbox/srv/pause.hpp"
-#include "std_srvs/srv/trigger.hpp"
 
 namespace go2_state_manager
 {
@@ -66,10 +64,6 @@ STATE_MANAGER_INTERNALS:
   void declare_parameters();
   void create_interfaces();
 
-  bool ready() const;
-  void check_nav2_active();
-  void restart_nav2_if_still_inactive();
-  void check_controller_active();
   bool valid_robot(const std::string & requested_robot_id) const;
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
   void on_leaving_state(uint8_t state, const std::string & reason);
@@ -203,8 +197,10 @@ STATE_MANAGER_INTERNALS:
 
   StateMachine state_machine_;
   std::unique_ptr<RobotBase> base_;
+  std::unique_ptr<ReadinessMonitor> readiness_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
 
+  ReadinessMonitor::Config readiness_config_;
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   SlopeDetector slope_detector_{SlopeThresholds{}};
@@ -214,23 +210,6 @@ STATE_MANAGER_INTERNALS:
   int consecutive_aborts_{0};
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
-  bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};
-  bool nav2_active_{false};
-  bool nav2_check_pending_{false};
-  std::chrono::steady_clock::time_point nav2_check_sent_;
-  std::chrono::steady_clock::time_point nav2_wait_started_;
-  double nav2_service_grace_{defaults::NAV2_SERVICE_GRACE_SEC};
-  double nav2_restart_delay_{defaults::NAV2_RESTART_DELAY_SEC};
-  int nav2_restart_limit_{defaults::NAV2_RESTART_LIMIT};
-  int nav2_restarts_{0};
-  bool nav2_restart_pending_{false};
-  bool nav2_gave_up_{false};
-  std::chrono::steady_clock::time_point nav2_restart_sent_;
-  std::optional<std::chrono::steady_clock::time_point> nav2_inactive_since_;
-  std::string wait_for_controller_{defaults::WAIT_FOR_CONTROLLER};
-  bool controller_active_{false};
-  bool controller_check_pending_{false};
-  std::chrono::steady_clock::time_point controller_check_sent_;
   std::string rth_goal_id_;
   GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
   int max_rth_retries_{defaults::MAX_RTH_RETRIES};
@@ -302,15 +281,10 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
-  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
   rclcpp::Client<slam_toolbox::srv::Pause>::SharedPtr pause_mapping_client_;
   rclcpp::AsyncParametersClient::SharedPtr slam_parameters_;
-  rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedPtr nav2_manage_client_;
-  rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedPtr list_controllers_client_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
-  rclcpp::TimerBase::SharedPtr nav2_timer_;
-  rclcpp::TimerBase::SharedPtr controller_timer_;
   rclcpp::TimerBase::SharedPtr dwell_timer_;
 };
 

@@ -27,7 +27,7 @@ std::string StateManager::trajectory_refusal(
   if (state_machine_.is(RobotState::ERROR)) {
     return "Le robot est en erreur";
   }
-  if (!ready()) {
+  if (!readiness_->ready()) {
     return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
   if (!state_machine_.is(RobotState::IDLE) || mission_start_pending_ || mission_stop_pending_) {
@@ -36,7 +36,7 @@ std::string StateManager::trajectory_refusal(
   if (is_battery_low()) {
     return "Batterie trop faible pour suivre une trajectoire";
   }
-  if (!nav_client_ || !nav_client_->action_server_is_ready()) {
+  if (!readiness_->nav2_server_ready()) {
     return "Nav2 n'est pas disponible";
   }
   return "";
