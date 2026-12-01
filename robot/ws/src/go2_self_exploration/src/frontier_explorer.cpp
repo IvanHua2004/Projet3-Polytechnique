@@ -418,19 +418,24 @@ robot_utils::Point2D FrontierExplorer::fallbackGoalCell(
   if (valid_cell.has_value()) {
     return *valid_cell;
   }
-  // Fall back to the cluster cell closest to the centroid
-  robot_utils::Point2D goal_cell = cluster.cells.front();
-  double best_cell_distance_squared = std::numeric_limits<double>::max();
+  return nearestCellToCentroid(cluster);
+}
+
+robot_utils::Point2D FrontierExplorer::nearestCellToCentroid(
+  const robot_utils::FrontierCluster & cluster) const
+{
+  robot_utils::Point2D nearest = cluster.cells.front();
+  double best_distance_squared = std::numeric_limits<double>::max();
   for (const auto & cell : cluster.cells) {
     const double dx = cell.x - cluster.centroid.x;
     const double dy = cell.y - cluster.centroid.y;
     const double distance_squared = dx * dx + dy * dy;
-    if (distance_squared < best_cell_distance_squared) {
-      best_cell_distance_squared = distance_squared;
-      goal_cell = cell;
+    if (distance_squared < best_distance_squared) {
+      best_distance_squared = distance_squared;
+      nearest = cell;
     }
   }
-  return goal_cell;
+  return nearest;
 }
 
 void FrontierExplorer::keepInsideZone(
@@ -525,32 +530,39 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
       inside.centroid = calculateCentroid(inside.cells);
     }
     const robot_utils::FrontierCluster & target = zone ? inside : cluster;
-    const robot_utils::Point2D & centroid = target.centroid;
+    // Aimed at, and measured from, a point on the frontier rather than its
+    // centroid: after the first scan in the open, the frontier wraps round
+    // the robot and is speckled with the lidar's gaps, so its centroid, and
+    // its cells nearest it, are where the robot already stands.
+    robot_utils::FrontierCluster far_enough{{}, target.centroid};
+    std::copy_if(
+      target.cells.begin(), target.cells.end(), std::back_inserter(far_enough.cells),
+      [&](const robot_utils::Point2D & cell) {
+        const auto position = cellToWorld(map, cell);
+        const double distance =
+        std::hypot(position.x - robot_position.x, position.y - robot_position.y);
+        return distance >= MIN_FRONTIER_DISTANCE;
+      });
+    if (far_enough.cells.empty()) {
+      continue;
+    }
+    const robot_utils::Point2D frontier_point = nearestCellToCentroid(far_enough);
 
     std::optional<robot_utils::Point2D> goal_cell;
     if (reachable.empty()) {
       goal_cell = fallbackGoalCell(map, target);
     } else if (std::any_of(target.cells.begin(), target.cells.end(), is_open)) {
-      goal_cell = findReachableGoalCell(map, reachable, centroid);
+      goal_cell = findReachableGoalCell(map, reachable, frontier_point);
       if (!goal_cell) {
-        // Centroid of a curved/elongated frontier can be > GOAL_REACH_RADIUS
-        // from reachable cells even when its open cells are right next to them.
-        std::optional<robot_utils::Point2D> anchor;
-        double best_dist_sq = std::numeric_limits<double>::max();
-        for (const auto & cell : target.cells) {
-          if (!is_open(cell)) {
-            continue;
-          }
-          const double dx = cell.x - centroid.x;
-          const double dy = cell.y - centroid.y;
-          const double dist_sq = dx * dx + dy * dy;
-          if (dist_sq < best_dist_sq) {
-            best_dist_sq = dist_sq;
-            anchor = cell;
-          }
-        }
-        if (anchor) {
-          goal_cell = findReachableGoalCell(map, reachable, *anchor);
+        // The point nearest the centroid of a curved/elongated frontier can be
+        // > GOAL_REACH_RADIUS from reachable cells even when its open cells
+        // are right next to them.
+        robot_utils::FrontierCluster open_cells{{}, target.centroid};
+        std::copy_if(
+          far_enough.cells.begin(), far_enough.cells.end(),
+          std::back_inserter(open_cells.cells), is_open);
+        if (!open_cells.cells.empty()) {
+          goal_cell = findReachableGoalCell(map, reachable, nearestCellToCentroid(open_cells));
         }
       }
     }
@@ -562,8 +574,8 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     }
 
     // The node bans the goal it sent, which can lie up to GOAL_REACH_RADIUS
-    // from the frontier's centre; either one matching sets the frontier aside.
-    const auto cluster_world_position = cellToWorld(map, centroid);
+    // from the frontier; either one matching sets the frontier aside.
+    const auto cluster_world_position = cellToWorld(map, frontier_point);
     if (is_banned(cluster_world_position) || is_banned(cellToWorld(map, *goal_cell))) {
       continue;
     }
@@ -584,11 +596,6 @@ std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
     const double dx = cluster_world_position.x - robot_position.x;
     const double dy = cluster_world_position.y - robot_position.y;
     const double distance = std::sqrt(dx * dx + dy * dy);
-
-    if (distance < MIN_FRONTIER_DISTANCE) {
-      continue;
-    }
-
     const double utility = computeUtility(distance, target.cells.size());
     if (utility > best_utility) {
       best_utility = utility;

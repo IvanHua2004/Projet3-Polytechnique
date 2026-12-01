@@ -56,6 +56,8 @@ inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_thresh
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
+inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 }  // namespace services
 
 namespace actions
@@ -84,6 +86,8 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+// No controller to wait for: the real robot has no ros2_control.
+inline constexpr const char * WAIT_FOR_CONTROLLER = "";
 inline constexpr double SLOPE_ENTER_DEG = 4.0;
 inline constexpr double SLOPE_EXIT_DEG = 2.0;
 inline constexpr double SLOPE_TIME_CONSTANT_SECONDS = 0.5;
@@ -92,6 +96,9 @@ inline constexpr double ROBOT_RADIUS = 0.35;
 // How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
 // alone makes the robot ready.
 inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
+// A Nav2 that aborted its bringup is started again after this long (s), this many times.
+inline constexpr double NAV2_RESTART_DELAY_SEC = 5.0;
+inline constexpr int NAV2_RESTART_LIMIT = 5;
 }  // namespace defaults
 
 namespace timing
@@ -102,6 +109,9 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
+inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
+inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};

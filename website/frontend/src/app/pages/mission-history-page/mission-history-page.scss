@@ -1,9 +1,4 @@
 :host {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
-
   --row-cols: minmax(8.5rem, 1.2fr) minmax(8rem, 1fr) minmax(9rem, 1.4fr) minmax(6rem, 0.8fr) minmax(6rem, 0.8fr)
     minmax(7rem, 0.9fr) 1.25rem;
   --row-gap: 1rem;
@@ -72,9 +67,8 @@
 
 .mission-table {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
-  min-height: 0;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface);
@@ -162,14 +156,23 @@
 }
 
 .missions {
-  flex: 1;
-  min-height: 0;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
   transition: opacity 0.2s ease;
+}
+
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .mission-table {
+    flex: 1 0 0;
+    min-height: 24rem;
+  }
+
+  .missions {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 .missions.refreshing {
@@ -456,16 +459,16 @@
   }
 
   .mission-row {
-    grid-template-columns: 1fr auto 1.25rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1.25rem;
     grid-template-areas:
       'date status chevron'
-      'robots robots robots'
-      'duration distance events';
+      'robots events events'
+      'duration distance distance';
     row-gap: 0.7rem;
   }
 
   .cell-date { grid-area: date; }
-  .cell-status { grid-area: status; }
+  .cell-status { grid-area: status; justify-self: end; }
   .cell-robots { grid-area: robots; }
   .cell-duration { grid-area: duration; }
   .cell-distance { grid-area: distance; }
@@ -484,7 +487,57 @@
   }
 
   .segmented {
+    flex-wrap: wrap;
     margin-left: 0;
+    border-radius: 1.5rem;
+  }
+}
+
+@media (max-width: 34rem) {
+  .head-sort-label {
+    display: none;
+  }
+
+  .sort-btn {
+    flex: 1 1 40%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 24rem) {
+  .mission-row {
+    grid-template-areas:
+      'date date chevron'
+      'status status status'
+      'robots robots robots'
+      'duration distance distance'
+      'events events events';
+  }
+
+  .cell-status,
+  .cell-events {
+    justify-self: start;
+  }
+
+  .segmented-label {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .sort-btn,
+  .limit-btn {
+    border-radius: 0.9rem;
+  }
+
+  .mission-select {
+    width: 24px;
+    height: 24px;
+  }
+
+  .list-head,
+  .mission-row {
+    padding-left: 3.25rem;
   }
 }
 

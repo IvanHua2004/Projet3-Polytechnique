@@ -60,6 +60,10 @@ public:
     robot_utils::Point2D cell) const;
   robot_utils::Point2D calculateCentroid(
     const std::vector<robot_utils::Point2D> & points) const;
+  // The cluster's cell nearest its centroid, a point on the frontier itself.
+  // A frontier that wraps round the robot, as the first scan's does in the
+  // open, has its centroid under the robot, nowhere near any unknown cell.
+  robot_utils::Point2D nearestCellToCentroid(const robot_utils::FrontierCluster & cluster) const;
   std::optional<robot_utils::Point2D> findValidGoalCell(
     const nav_msgs::msg::OccupancyGrid & map,
     const robot_utils::Point2D & centroid) const;

@@ -21,7 +21,7 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     return false;
   }
   if (!ready()) {
-    RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 is not active yet");
+    RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 or the legs are not active yet");
     return false;
   }
 

@@ -176,3 +176,9 @@
 .placed-model {
   color: var(--text-muted);
 }
+
+@media (pointer: coarse) {
+  .check {
+    min-height: 44px;
+  }
+}

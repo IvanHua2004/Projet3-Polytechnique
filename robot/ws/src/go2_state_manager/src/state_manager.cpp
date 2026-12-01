@@ -81,9 +81,18 @@ void StateManager::declare_parameters()
   // own bringup and leave its servers up but inactive. robot.launch.py turns
   // this on when Nav2 runs.
   wait_for_nav2_ = declare_parameter<bool>("wait_for_nav2", defaults::WAIT_FOR_NAV2);
+  // Also NOT_READY until this controller is active: Nav2 comes up before the
+  // legs do, and a mission started then has a robot that cannot walk.
+  // robot.launch.py names the simulation's leg controller.
+  wait_for_controller_ =
+    declare_parameter<std::string>("wait_for_controller", defaults::WAIT_FOR_CONTROLLER);
   robot_radius_ = declare_parameter<double>("robot_radius", defaults::ROBOT_RADIUS);
   nav2_service_grace_ =
     declare_parameter<double>("nav2_service_grace", defaults::NAV2_SERVICE_GRACE_SEC);
+  nav2_restart_delay_ =
+    declare_parameter<double>("nav2_restart_delay", defaults::NAV2_RESTART_DELAY_SEC);
+  nav2_restart_limit_ =
+    declare_parameter<int>("nav2_restart_limit", defaults::NAV2_RESTART_LIMIT);
   // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
   const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
   if (!area.empty()) {
@@ -183,15 +192,53 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::exploration_status_callback, this, _1));
   if (wait_for_nav2_) {
     nav2_active_client_ = create_client<std_srvs::srv::Trigger>(services::NAV2_IS_ACTIVE);
+    nav2_manage_client_ =
+      create_client<nav2_msgs::srv::ManageLifecycleNodes>(services::NAV2_MANAGE_NODES);
     nav2_wait_started_ = std::chrono::steady_clock::now();
     nav2_timer_ = create_wall_timer(
       timing::NAV2_CHECK_PERIOD, std::bind(&StateManager::check_nav2_active, this));
+  }
+  if (!wait_for_controller_.empty()) {
+    list_controllers_client_ = create_client<controller_manager_msgs::srv::ListControllers>(
+      services::LIST_CONTROLLERS);
+    controller_timer_ = create_wall_timer(
+      timing::CONTROLLER_CHECK_PERIOD, std::bind(&StateManager::check_controller_active, this));
   }
 }
 
 bool StateManager::ready() const
 {
-  return !wait_for_nav2_ || nav2_active_;
+  return (!wait_for_nav2_ || nav2_active_) && (wait_for_controller_.empty() || controller_active_);
+}
+
+void StateManager::check_controller_active()
+{
+  if (controller_check_pending_ &&
+    std::chrono::steady_clock::now() - controller_check_sent_ > timing::CONTROLLER_CHECK_TIMEOUT)
+  {
+    list_controllers_client_->prune_pending_requests();
+    controller_check_pending_ = false;
+  }
+  if (controller_active_ || controller_check_pending_ ||
+    !list_controllers_client_->service_is_ready())
+  {
+    return;
+  }
+  controller_check_pending_ = true;
+  controller_check_sent_ = std::chrono::steady_clock::now();
+  list_controllers_client_->async_send_request(
+    std::make_shared<controller_manager_msgs::srv::ListControllers::Request>(),
+    [this](rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedFuture future) {
+      controller_check_pending_ = false;
+      for (const auto & controller : future.get()->controller) {
+        if (controller.name == wait_for_controller_ && controller.state == "active") {
+          controller_active_ = true;
+          controller_timer_->cancel();
+          RCLCPP_INFO(get_logger(), "%s is active", wait_for_controller_.c_str());
+          return;
+        }
+      }
+    });
 }
 
 void StateManager::check_nav2_active()
@@ -213,6 +260,13 @@ void StateManager::check_nav2_active()
     }
     return;
   }
+  if (nav2_restart_pending_) {
+    if (std::chrono::steady_clock::now() - nav2_restart_sent_ < timing::NAV2_RESTART_TIMEOUT) {
+      return;
+    }
+    nav2_manage_client_->prune_pending_requests();
+    nav2_restart_pending_ = false;
+  }
   if (nav2_check_pending_ &&
     std::chrono::steady_clock::now() - nav2_check_sent_ > timing::NAV2_CHECK_TIMEOUT)
   {
@@ -232,7 +286,44 @@ void StateManager::check_nav2_active()
         nav2_active_ = true;
         nav2_timer_->cancel();
         RCLCPP_INFO(get_logger(), "Nav2 is active, the robot is ready");
+      } else {
+        restart_nav2_if_still_inactive();
       }
+    });
+}
+
+void StateManager::restart_nav2_if_still_inactive()
+{
+  const auto now = std::chrono::steady_clock::now();
+  if (!nav2_inactive_since_) {
+    nav2_inactive_since_ = now;
+    return;
+  }
+  if (now - *nav2_inactive_since_ < std::chrono::duration<double>(nav2_restart_delay_) ||
+    nav2_gave_up_ || !nav2_manage_client_->service_is_ready())
+  {
+    return;
+  }
+  if (nav2_restarts_ >= nav2_restart_limit_) {
+    nav2_gave_up_ = true;
+    RCLCPP_ERROR(
+      get_logger(), "Nav2 is still inactive after %d restarts, the robot stays not ready",
+      nav2_restarts_);
+    return;
+  }
+  ++nav2_restarts_;
+  nav2_restart_pending_ = true;
+  nav2_restart_sent_ = now;
+  nav2_inactive_since_.reset();
+  RCLCPP_WARN(
+    get_logger(), "Nav2 aborted its bringup, starting it again (%d/%d)", nav2_restarts_,
+    nav2_restart_limit_);
+  // Not RESET first: it gives up on a node that the aborted bringup had not configured yet.
+  auto request = std::make_shared<nav2_msgs::srv::ManageLifecycleNodes::Request>();
+  request->command = nav2_msgs::srv::ManageLifecycleNodes::Request::STARTUP;
+  nav2_manage_client_->async_send_request(
+    request, [this](rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedFuture) {
+      nav2_restart_pending_ = false;
     });
 }
 
@@ -295,7 +386,9 @@ void StateManager::publish_state(bool from_timer)
       home_pose_.position.x, home_pose_.position.y);
   }
 
-  if (!ready_logged_ && has_odom_ && nav_client_ && nav_client_->action_server_is_ready()) {
+  if (!ready_logged_ && has_odom_ && ready() && nav_client_ &&
+    nav_client_->action_server_is_ready())
+  {
     ready_logged_ = true;
     RCLCPP_INFO(get_logger(), "[%s] All set, ready to explore!", robot_id_.c_str());
   }

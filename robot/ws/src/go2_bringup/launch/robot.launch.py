@@ -212,6 +212,7 @@ def launch_setup(context, *args, **kwargs):
                      "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
                      "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
                      "wait_for_nav2": nav2_runs,
+                     "wait_for_controller": "joint_group_effort_controller",
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
                      "home_y": LaunchConfiguration("home_y"), }],

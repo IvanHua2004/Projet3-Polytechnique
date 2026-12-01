@@ -2,6 +2,21 @@
   display: contents;
 }
 
+.chrome {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-shrink: 0;
+  background: var(--bg);
+}
+
+.alerts {
+  max-height: min(40dvh, 18rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--red) transparent;
+}
+
 .topbar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -37,6 +52,8 @@
 
 .status {
   justify-self: end;
+  display: inline-flex;
+  gap: 0.5em;
   white-space: nowrap;
 }
 
@@ -225,6 +242,69 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0.5em 0.4em;
+    padding: 0.5em 0.2em;
+    font-size: clamp(0.76rem, 3.3vw, 0.95rem);
+  }
+
+  .alerts {
+    max-height: min(28dvh, 18rem);
+  }
+
+  .safety-alert {
+    justify-content: flex-start;
+    gap: 0.35rem 0.75rem;
+    font-size: 0.9rem;
+  }
+
+  .safety-alert-dismiss {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 24rem) {
+  .status-label {
+    display: none;
+  }
+}
+
+@media (max-height: 30rem) {
+  .topbar {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+
+  .team-logo {
+    height: 2em;
+  }
+
+  /* Only the alerts stay pinned: the tabs would take a third of the screen. */
+  .chrome {
+    display: contents;
+  }
+
+  .alerts {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex-shrink: 0;
+    max-height: 28dvh;
+    background: var(--bg);
+  }
+
+  .safety-alert {
+    padding-top: 0.35rem;
+    padding-bottom: 0.35rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .team-name,
+  .tab-btn {
+    min-height: 44px;
+  }
+
+  .tab-btn {
+    display: flex;
+    align-items: center;
   }
 }

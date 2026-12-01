@@ -1,14 +1,6 @@
-:host {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
-}
-
 .map-layout {
   display: flex;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   gap: 1rem;
 }
 
@@ -17,19 +9,31 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
   gap: 0.75rem;
 }
 
 .combined-map {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  padding: 3.25rem 0.75rem 0.75rem;
+  flex: 1 0 auto;
+  gap: 0.65rem;
+  padding: 0.65rem 0.75rem 0.75rem;
   border: 1px solid var(--cyan-dim);
   border-radius: 12px;
   background: var(--surface);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.map-stage {
+  flex: 1 0 auto;
+  min-height: clamp(15rem, 45dvh, 40rem);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -37,22 +41,18 @@
 }
 
 .map-tools {
-  position: absolute;
-  top: 0.65rem;
-  left: 0.65rem;
-  z-index: 2;
   display: flex;
   gap: 0.25rem;
   padding: 0.2rem;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: rgba(5, 11, 20, 0.85);
-  backdrop-filter: blur(6px);
+  background: var(--bg);
 }
 
 .tool-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.45rem;
   padding: 0.4rem 0.9rem;
   border: none;
@@ -69,6 +69,7 @@
 }
 
 .tool-btn svg {
+  flex-shrink: 0;
   width: 1.1em;
   height: 1.1em;
   fill: none;
@@ -100,19 +101,11 @@
 }
 
 .map-hint {
-  position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
-  z-index: 2;
-  max-width: min(26rem, 50%);
+  flex: 0 1 auto;
+  max-width: 26rem;
   margin: 0;
-  padding: 0.35rem 0.8rem;
-  border: 1px solid var(--cyan-dim);
-  border-radius: 999px;
-  background: rgba(5, 11, 20, 0.85);
   color: var(--text);
   font-size: 0.78rem;
-  text-align: right;
 }
 
 .map-frame {
@@ -393,8 +386,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  z-index: 1;
   width: 1.1rem;
   height: 1.1rem;
+  min-height: 0;
   padding: 0;
   border: 2px solid #ffffff;
   border-radius: 50%;
@@ -496,9 +491,11 @@
 .side {
   flex-shrink: 0;
   width: 17rem;
-  min-height: 0;
+  /* Scrolls within the map's height instead of stretching the page. */
+  contain: size;
   overflow-y: auto;
-  padding: 0.25rem 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 .legend {
@@ -547,7 +544,6 @@
   align-items: center;
   gap: 0.45rem;
   color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .legend-dot {
@@ -562,17 +558,27 @@
     flex-direction: column;
   }
 
-  .combined-map {
-    flex: none;
-    height: 60dvh;
+  .map-column {
+    display: contents;
   }
 
   .side {
+    order: 1;
     width: auto;
+    contain: none;
+    overflow: visible;
+  }
+
+  .legend {
+    order: 2;
+  }
+
+  .map-stage {
+    min-height: clamp(15rem, min(94vw, 62dvh), 44rem);
   }
 
   .map-hint {
-    display: none;
+    max-width: none;
   }
 
   .marker-name {
@@ -584,12 +590,58 @@
   }
 }
 
+@media (max-width: 30rem) {
+  .combined-map {
+    padding: 0.5rem;
+  }
+
+  .map-tools {
+    width: 100%;
+    border-radius: 1rem;
+  }
+
+  .tool-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.4rem 0.2rem;
+    border-radius: 0.8rem;
+    font-size: clamp(0.68rem, 3vw, 0.82rem);
+  }
+
+  .legend {
+    padding: 0 0.8rem;
+  }
+
+  .legend-section {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+
+  .legend-title {
+    border-right: none;
+  }
+}
+
+@media (max-height: 36rem) and (orientation: landscape) {
+  .map-stage {
+    min-height: max(13rem, 72dvh);
+  }
+}
+
 /* Touch screens: give the robot markers a finger-sized hit area. */
 @media (pointer: coarse) {
   .robot-marker {
     --marker-pad-x: 0.6rem;
     min-height: 2.75rem;
     padding: 0.35rem var(--marker-pad-x);
+  }
+
+  .candidate-label::after {
+    content: '';
+    position: absolute;
+    inset: -0.4rem;
   }
 }
 
