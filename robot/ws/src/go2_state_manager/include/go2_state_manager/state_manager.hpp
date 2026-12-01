@@ -37,6 +37,7 @@
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
+#include "go2_state_manager/identify_gesture_player.hpp"
 #include "go2_state_manager/internals.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
@@ -178,9 +179,6 @@ STATE_MANAGER_INTERNALS:
   uint64_t begin_mapping_request();
   void toggle_mapping();
 
-  bool self_identify();
-  void play_identify();
-  void stop_identify(uint8_t next_state = RobotState::IDLE);
   void self_identify_callback(
     const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
     std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response);
@@ -205,6 +203,7 @@ STATE_MANAGER_INTERNALS:
 
   StateMachine state_machine_;
   std::unique_ptr<RobotBase> base_;
+  std::unique_ptr<IdentifyGesturePlayer> identify_;
 
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
@@ -268,13 +267,11 @@ STATE_MANAGER_INTERNALS:
   // Only the latest request's answer counts.
   uint64_t mapping_request_sequence_{0};
   std::optional<rclcpp::Time> trajectory_goal_sent_at_;
-  uint8_t previous_state_{RobotState::IDLE};
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
   bool rth_stop_pending_{false};
   FallDetector fall_detector_;
   IdentifyGesture identify_gesture_;
-  std::chrono::steady_clock::time_point identify_started_;
   std::map<std::string, BehaviorClients> behavior_clients_;
 
   rclcpp::Publisher<RobotState>::SharedPtr publisher_;
@@ -314,7 +311,6 @@ STATE_MANAGER_INTERNALS:
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr nav2_timer_;
   rclcpp::TimerBase::SharedPtr controller_timer_;
-  rclcpp::TimerBase::SharedPtr identify_timer_;
   rclcpp::TimerBase::SharedPtr dwell_timer_;
 };
 

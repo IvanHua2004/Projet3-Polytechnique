@@ -119,6 +119,8 @@ void StateManager::create_interfaces()
   const std::string robot_prefix = "/" + robot_id_ + "/";
   publisher_ = create_publisher<RobotState>(topics::STATE, QUEUE_DEPTH);
   base_ = std::make_unique<RobotBase>(*this, moving_speed_threshold_);
+  identify_ = std::make_unique<IdentifyGesturePlayer>(
+    *this, state_machine_, *base_, identify_gesture_);
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
     topics::ODOM, QUEUE_DEPTH, std::bind(&StateManager::odom_callback, this, _1));
   // Falls are detected from the IMU: odom comes from a 2D filter whose roll

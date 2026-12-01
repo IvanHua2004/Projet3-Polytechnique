@@ -88,7 +88,7 @@ bool StateManager::stop_mission()
   }
 
   if (state_machine_.is(RobotState::IDENTIFYING)) {
-    stop_identify(RobotState::IDLE);
+    identify_->stop();
     return true;
   }
 

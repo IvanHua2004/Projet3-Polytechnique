@@ -35,7 +35,7 @@ TEST_F(StateManagerTest, MissionCommandsAreRejectedInInvalidStates)
   manager->state_machine_.transition_to(go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->start_mission("frontier_exploration"));
   EXPECT_FALSE(manager->return_home());
-  EXPECT_FALSE(manager->self_identify());
+  EXPECT_FALSE(manager->identify_->start());
 }
 
 TEST_F(StateManagerTest, RejectsUnregisteredBehavior)

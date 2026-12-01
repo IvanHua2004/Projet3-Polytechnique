@@ -44,7 +44,7 @@ set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
   src/geofence.cpp
-  src/identify.cpp
+  src/identify_gesture_player.cpp
   src/imu.cpp
   src/mapping.cpp
   src/mission.cpp
@@ -55,6 +55,7 @@ set(STATE_MANAGER_SOURCES
   src/slope.cpp
   src/state_machine.cpp
   src/state_manager.cpp
+  src/state_manager_services.cpp
   src/trajectory.cpp
 )
 
