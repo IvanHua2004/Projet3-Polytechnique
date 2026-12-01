@@ -2,65 +2,30 @@
 
 <app-page-shell title="État de la flotte">
   <div class="summary">
-    <span class="summary-item">Total: <strong>{{ robots().length }}</strong></span>
-    <span class="summary-item status-not-ready">Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span>
-    <span class="summary-item status-online">En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span>
-    <span class="summary-item status-mission">En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span>
-    <span class="summary-item status-returning">Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span>
-    <span class="summary-item status-maintenance">Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span>
-    <span class="summary-item status-offline">Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span>
-  </div>
-
-  <div class="battery-threshold-bar">
-    <label class="threshold-label" for="battery-threshold-input">
-      Seuil de retour automatique (batterie)
-    </label>
-    <div class="threshold-controls">
-      <input
-        id="battery-threshold-slider"
-        class="threshold-slider"
-        type="range"
-        min="0"
-        max="100"
-        step="1"
-        aria-label="Seuil de batterie en pourcentage"
-        [value]="thresholdInput()"
-        (input)="onThresholdInput($any($event.target).value)"
-      />
-      <div class="threshold-number-wrap">
-        <input
-          id="battery-threshold-input"
-          class="threshold-input"
-          type="number"
-          min="0"
-          max="100"
-          step="1"
-          [value]="thresholdInput()"
-          (input)="onThresholdInput($any($event.target).value)"
-          (keydown.enter)="saveBatteryThreshold()"
-        />
-        <span class="threshold-unit">%</span>
-      </div>
-      <button
-        type="button"
-        class="threshold-apply-btn"
-        [disabled]="thresholdSaving() || thresholdInput() === batteryThreshold()"
-        (click)="saveBatteryThreshold()"
-      >
-        {{ thresholdSaving() ? 'Envoi…' : 'Appliquer' }}
-      </button>
-    </div>
-    @if (thresholdStatus() === 'saved') {
-      <span class="threshold-feedback threshold-ok" role="status">
-        Seuil actif : {{ batteryThreshold() }}%
-      </span>
-    } @else if (thresholdStatus() === 'error') {
-      <span class="threshold-feedback threshold-error" role="alert">
-        {{ thresholdError() }}
-      </span>
-    } @else {
-      <span class="threshold-feedback">Seuil actif : {{ batteryThreshold() }}%</span>
-    }
+    <span class="summary-item"
+      >Total: <strong>{{ robots().length }}</strong></span
+    >
+    <span class="summary-item status-not-ready"
+      >Pas prêts: <strong>{{ count(robotStatus.NotReady) }}</strong></span
+    >
+    <span class="summary-item status-online"
+      >En ligne: <strong>{{ count(robotStatus.Online) }}</strong></span
+    >
+    <span class="summary-item status-mission"
+      >En mission: <strong>{{ count(robotStatus.Mission) }}</strong></span
+    >
+    <span class="summary-item status-moving"
+      >En déplacement: <strong>{{ count(robotStatus.Moving) }}</strong></span
+    >
+    <span class="summary-item status-returning"
+      >Retour à la base: <strong>{{ count(robotStatus.Returning) }}</strong></span
+    >
+    <span class="summary-item status-maintenance"
+      >Maintenance: <strong>{{ count(robotStatus.Maintenance) }}</strong></span
+    >
+    <span class="summary-item status-offline"
+      >Hors ligne: <strong>{{ count(robotStatus.Offline) }}</strong></span
+    >
   </div>
 
   <div class="robots">
@@ -73,7 +38,11 @@
         [attr.aria-checked]="isSelected(robot.id)"
         [attr.aria-disabled]="!isSelectable(robot)"
         [attr.tabindex]="isSelectable(robot) ? 0 : -1"
-        [title]="isSelectable(robot) ? 'Sélectionner pour une mission commune' : 'Indisponible pour une mission'"
+        [title]="
+          isSelectable(robot)
+            ? 'Sélectionner pour une mission commune'
+            : 'Indisponible pour une mission'
+        "
         (click)="toggleSelect(robot)"
         (keydown.enter)="toggleSelect(robot)"
         (keydown.space)="$event.preventDefault(); toggleSelect(robot)"
@@ -83,9 +52,17 @@
             <span class="dot"></span>
             {{ robot.name }}
           </div>
-          <span [class]="'robot-status status-' + robot.status">{{ statusLabel[robot.status] }}</span>
+          <span [class]="'robot-status status-' + robot.status">{{
+            statusLabel[robot.status]
+          }}</span>
           <span class="select-indicator" aria-hidden="true"></span>
         </div>
+
+        @if (slopeLabel[robot.slope]; as slope) {
+          <p [class]="'slope-indicator slope-' + robot.slope.toLowerCase()" role="status">
+            {{ slope }}
+          </p>
+        }
 
         <div class="battery">
           <div class="battery-head">
@@ -97,7 +74,7 @@
             <div
               class="battery-threshold-marker"
               [style.left.%]="batteryThreshold()"
-              [title]="'Seuil RTH : ' + batteryThreshold() + '%'"
+              [title]="'Seuil de retour automatique : ' + batteryThreshold() + '%'"
             ></div>
           </div>
         </div>
@@ -107,7 +84,8 @@
             <dt>Position</dt>
             <dd>
               @if (robot.position; as position) {
-                x {{ position.x | number: positionFormat }} · y {{ position.y | number: positionFormat }} m
+                x {{ position.x | number: positionFormat }} · y
+                {{ position.y | number: positionFormat }} m
               } @else {
                 <span class="unknown">—</span>
               }
@@ -148,15 +126,6 @@
           >
             Identifier
           </button>
-          <button
-            class="rth-button"
-            [disabled]="!canReturnHome(robot)"
-            (click)="returnRobotToHome($event, robot)"
-            (keydown.enter)="$event.stopPropagation()"
-            (keydown.space)="$event.stopPropagation()"
-          >
-            RTH
-          </button>
         </div>
         @if (identifyError(robot.id); as message) {
           <p class="identify-error" role="alert">Identification impossible : {{ message }}</p>
@@ -165,6 +134,120 @@
     }
   </div>
 
+  <section class="battery-threshold-card" aria-labelledby="battery-threshold-title">
+    <div class="threshold-main">
+      <div class="threshold-heading">
+        <label
+          id="battery-threshold-title"
+          class="threshold-label"
+          for="battery-threshold-input"
+          title="Sous ce niveau, chaque robot en mission ou hors base rentre automatiquement."
+        >
+          Seuil RTH batterie
+        </label>
+        <span class="threshold-active-pill" title="Seuil actuellement appliqué aux robots">
+          Actif : <strong>{{ batteryThreshold() }}%</strong>
+        </span>
+        @if (thresholdDirty()) {
+          <span class="threshold-draft-pill" role="status">Non enregistré</span>
+        } @else if (thresholdStatus() === 'saved') {
+          <span class="threshold-saved-pill" role="status">Enregistré</span>
+        }
+      </div>
+
+      <div class="threshold-controls">
+        <div class="threshold-presets" role="group" aria-label="Valeurs rapides de seuil">
+          @for (preset of thresholdPresets; track preset) {
+            <button
+              type="button"
+              class="threshold-preset-btn"
+              [class.active]="thresholdInput() === preset"
+              [title]="
+                preset === baseThreshold
+                  ? 'Valeur par défaut (' + preset + '%)'
+                  : 'Régler à ' + preset + '%'
+              "
+              (click)="setThresholdPreset(preset)"
+            >
+              {{ preset }}%
+            </button>
+          }
+        </div>
+
+        <input
+          #thresholdSlider
+          id="battery-threshold-slider"
+          class="threshold-slider"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          aria-label="Seuil de batterie en pourcentage"
+          [value]="thresholdInput()"
+          (input)="onThresholdInput(thresholdSlider.value)"
+          (keydown.escape)="cancelThresholdEdit()"
+        />
+
+        <div class="threshold-number-wrap">
+          <input
+            #thresholdNumber
+            id="battery-threshold-input"
+            class="threshold-input"
+            type="number"
+            min="0"
+            max="100"
+            step="1"
+            [value]="thresholdInput()"
+            (input)="onThresholdInput(thresholdNumber.value)"
+            (keydown.enter)="saveBatteryThreshold()"
+            (keydown.escape)="cancelThresholdEdit()"
+          />
+          <span class="threshold-unit">%</span>
+        </div>
+
+        <div class="threshold-actions">
+          @if (thresholdDirty()) {
+            <button
+              type="button"
+              class="threshold-secondary-btn"
+              [disabled]="thresholdSaving()"
+              (click)="cancelThresholdEdit()"
+            >
+              Annuler
+            </button>
+          } @else if (batteryThreshold() !== baseThreshold) {
+            <button
+              type="button"
+              class="threshold-secondary-btn"
+              [disabled]="thresholdSaving()"
+              (click)="resetDefaultThreshold()"
+            >
+              Défaut ({{ baseThreshold }}%)
+            </button>
+          }
+          <button
+            type="button"
+            class="threshold-apply-btn"
+            [disabled]="thresholdSaving() || !thresholdDirty()"
+            (click)="saveBatteryThreshold()"
+          >
+            {{ thresholdSaving() ? 'Envoi…' : 'Appliquer' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    @if (thresholdStatus() === 'error') {
+      <p class="threshold-feedback threshold-error" role="alert">
+        Impossible d’appliquer le seuil : {{ thresholdError() }}
+      </p>
+    } @else if (thresholdWarning(); as warning) {
+      <p class="threshold-feedback threshold-warning" role="status">
+        {{ warning }}
+      </p>
+    }
+  </section>
+
   <div class="mission-action">
     <span class="mission-action-hint">
       @if (missionRunning()) {
@@ -172,31 +255,47 @@
       } @else if (selectedCount() < 1) {
         Sélectionnez au moins 1 robot pour lancer une mission.
       } @else {
-        {{ selectedCount() }} robots sélectionnés &nbsp;: {{ selectedNames().join(', ') }}
+        {{ selectedCount() }} robot{{ selectedCount() > 1 ? 's' : '' }} sélectionné{{
+          selectedCount() > 1 ? 's' : ''
+        }}&nbsp;: {{ selectedNames().join(', ') }}
       }
       @switch (actionStatus()) {
-        @case (missionActionStatus.Starting) { <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span> }
-        @case (missionActionStatus.Moving) { <span class="stop-status stop-ok">— la mission est en cours</span> }
-        @case (missionActionStatus.Returning) { <span class="stop-status stop-ok">— retour à la base en cours…</span> }
-        @case (missionActionStatus.Stopping) { <span class="stop-status">— arrêt en cours…</span> }
-        @case (missionActionStatus.Stopped) { <span class="stop-status stop-ok">— tous les robots sont arrêtés</span> }
-        @case (missionActionStatus.Error) { <span class="stop-status stop-error">— {{ actionError() }}</span> }
+        @case (missionActionStatus.Starting) {
+          <span class="stop-status">— démarrage, en attente que les robots soient prêts…</span>
+        }
+        @case (missionActionStatus.Moving) {
+          <span class="stop-status stop-ok">— la mission est en cours</span>
+        }
+        @case (missionActionStatus.Returning) {
+          <span class="stop-status stop-ok">— retour à la base en cours…</span>
+        }
+        @case (missionActionStatus.Stopping) {
+          <span class="stop-status">— arrêt en cours…</span>
+        }
+        @case (missionActionStatus.Stopped) {
+          <span class="stop-status stop-ok">— tous les robots sont arrêtés</span>
+        }
+        @case (missionActionStatus.Error) {
+          <span class="stop-status stop-error">— {{ actionError() }}</span>
+        }
       }
     </span>
     <div class="mission-action-buttons">
+      <button
+        class="rth-mission-btn"
+        [disabled]="returningHome() || !canReturnFleetHome()"
+        (click)="returnToHome()"
+      >
+        Retour à la base
+      </button>
       @if (missionRunning()) {
-        <button
-          class="rth-mission-btn"
-          [disabled]="returnHomeRequested() || !canReturnMissionHome()"
-          (click)="returnToHome()"
-        >
-          Retour à la base
-        </button>
-        <button class="stop-mission-btn" (click)="stopMission()">
-          Terminer la mission
-        </button>
+        <button class="stop-mission-btn" (click)="stopMission()">Terminer la mission</button>
       } @else {
-        <button class="start-mission-btn" [disabled]="selectedCount() === 0" (click)="startMission()">
+        <button
+          class="start-mission-btn"
+          [disabled]="selectedCount() === 0"
+          (click)="startMission()"
+        >
           Lancer la mission
         </button>
       }

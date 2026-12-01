@@ -6,6 +6,7 @@ import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { MissionAnalysisList } from '@app/constants/interfaces/mission-analysis-list.interface';
 import { MissionList } from '@app/constants/interfaces/mission-list.interface';
 import { MissionLog } from '@app/constants/interfaces/mission-log.interface';
+import { MissionsDeletion } from '@app/constants/interfaces/missions-deletion.interface';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { environment } from '@environments/environment';
@@ -21,9 +22,9 @@ export class MissionHistoryService {
     this.changeCount.update((count) => count + 1);
   }
 
-  list(limit: number | null, sort: MissionSort, order: SortOrder, page = 1): Observable<MissionList> {
+  list(limit: number | null, sort: MissionSort, order: SortOrder): Observable<MissionList> {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
-      params: { ...(limit === null ? {} : { limit }), sort, order, ...(limit !== null && page > 1 ? { page } : {}) },
+      params: { ...(limit === null ? {} : { limit }), sort, order },
     });
   }
 
@@ -35,9 +36,37 @@ export class MissionHistoryService {
     return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/yaml`;
   }
 
+  mapPngUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/png`;
+  }
+
+  mapJpgUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/jpg`;
+  }
+
+  remove(id: number): Observable<{ id: number; message: string }> {
+    return this.http.delete<{ id: number; message: string }>(
+      `${environment.apiUrl}${ApiEndpoint.Missions}/${id}`,
+    );
+  }
+
+  // Every mission that is over; the running ones stay.
+  removeFinished(): Observable<MissionsDeletion> {
+    return this.http.delete<MissionsDeletion>(`${environment.apiUrl}${ApiEndpoint.Missions}`);
+  }
+
+  // Those of ids that are over; the running and unknown ones are skipped.
+  removeSome(ids: readonly number[]): Observable<MissionsDeletion> {
+    return this.http.delete<MissionsDeletion>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
+      params: { ids: ids.join(',') },
+    });
+  }
+
   // The completed missions only, oldest first.
   analysis(): Observable<MissionAnalysisList> {
-    return this.http.get<MissionAnalysisList>(`${environment.apiUrl}${ApiEndpoint.MissionAnalysis}`);
+    return this.http.get<MissionAnalysisList>(
+      `${environment.apiUrl}${ApiEndpoint.MissionAnalysis}`,
+    );
   }
 
   logs(id: number): Observable<MissionLog> {
@@ -46,10 +75,12 @@ export class MissionHistoryService {
 
   // null: no map saved, because the mission is still running or ended before the robots sent one.
   map(id: number): Observable<MapUpdate | null> {
-    return this.http.get<MapUpdate>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map`).pipe(
-      catchError((error: HttpErrorResponse) =>
-        error.status === HttpStatusCode.NotFound ? of(null) : throwError(() => error),
-      ),
-    );
+    return this.http
+      .get<MapUpdate>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map`)
+      .pipe(
+        catchError((error: HttpErrorResponse) =>
+          error.status === HttpStatusCode.NotFound ? of(null) : throwError(() => error),
+        ),
+      );
   }
 }

@@ -12,6 +12,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SafetyAlert.msg"
   "msg/ExplorationStatus.msg"
   "msg/TrajectoryStatus.msg"
+  "msg/SemanticObject.msg"
+  "msg/SemanticObjectArray.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"
@@ -22,6 +24,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SpawnObstacle.srv"
   "srv/RemoveObstacle.srv"
   "srv/FollowTrajectory.srv"
+  "srv/SetGeofence.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs
 )
 

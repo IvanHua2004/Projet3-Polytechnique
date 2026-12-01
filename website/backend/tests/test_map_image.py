@@ -4,7 +4,7 @@ import io
 from PIL import Image
 
 from constants.map import FREE_COLOR, OCCUPIED_COLOR, PGM_FREE, PGM_OCCUPIED, PGM_UNKNOWN, UNKNOWN_COLOR
-from map_image import grid_to_png, map_update, saved_map_to_pgm, saved_map_to_yaml
+from map_image import grid_to_png, map_update, saved_map_to_jpg, saved_map_to_pgm, saved_map_to_png, saved_map_to_yaml
 
 UNKNOWN = -1
 FREE = 0
@@ -74,3 +74,28 @@ def test_saved_map_to_yaml_formats_nav2_map_metadata():
     assert "mode: trinary\n" in yaml_text
     assert "resolution: 0.05\n" in yaml_text
     assert "origin: [-6.1, -5.1, 0]\n" in yaml_text
+
+
+def test_saved_map_to_png_decodes_the_stored_png_image():
+    saved = map_update({
+        "info": {"width": 3, "height": 1, "resolution": 0.05, "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [UNKNOWN, FREE, OCCUPIED],
+    })
+
+    png = saved_map_to_png(saved)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert pixels(png) == [[UNKNOWN_COLOR, FREE_COLOR, OCCUPIED_COLOR]]
+
+
+def test_saved_map_to_jpg_encodes_a_valid_rgb_jpeg():
+    saved = map_update({
+        "info": {"width": 3, "height": 1, "resolution": 0.05, "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [UNKNOWN, FREE, OCCUPIED],
+    })
+
+    jpg = saved_map_to_jpg(saved)
+    assert jpg.startswith(b"\xff\xd8\xff")
+    image = Image.open(io.BytesIO(jpg))
+    assert image.format == "JPEG"
+    assert image.mode == "RGB"
+    assert image.size == (3, 1)

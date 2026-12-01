@@ -21,7 +21,7 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     return false;
   }
   if (!ready()) {
-    RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 is not active yet");
+    RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 or the legs are not active yet");
     return false;
   }
 
@@ -64,6 +64,8 @@ bool StateManager::start_mission(const std::string & algorithm_id)
         return;
       }
       consecutive_aborts_ = 0;
+      // The explorer takes a robot outside the safety zone in first.
+      reentry_pending_ = false;
       transition_to(RobotState::EXPLORING, "Exploration started");
     });
   return true;
@@ -81,7 +83,7 @@ bool StateManager::stop_mission()
   }
 
   if (state_ == RobotState::NAVIGATING) {
-    end_trajectory(TrajectoryStatus::CANCELED, "Trajectory cancelled");
+    end_trajectory(TrajectoryStatus::CANCELED, "Trajectoire annulée");
     return true;
   }
 
@@ -164,26 +166,31 @@ void StateManager::start_mission_callback(
   }
   if (battery_percent_ <= low_battery_threshold_) {
     response->success = false;
-    response->message = "Battery too low to start mission";
+    response->message = "Batterie trop faible pour lancer une mission";
     return;
   }
   if (!ready()) {
     response->success = false;
-    response->message = "The robot is not ready: its Nav2 is not active yet";
+    response->message = "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
     return;
   }
   const std::string algorithm_id =
     request->algorithm_id.empty() ? DEFAULT_BEHAVIOR : request->algorithm_id;
   response->success = start_mission(algorithm_id);
-  response->message = response->success ? "Mission started" : "Mission rejected";
+  response->message = response->success ? "Mission lancée" : "Mission refusée";
 }
 
 void StateManager::stop_mission_callback(
   const std::shared_ptr<go2_msgs::srv::StopMission::Request> request,
   std::shared_ptr<go2_msgs::srv::StopMission::Response> response)
 {
-  response->success = valid_robot(request->robot_id) && stop_mission();
-  response->message = response->success ? "Mission stopped" : "Stop rejected";
+  const bool mine = valid_robot(request->robot_id);
+  if (mine) {
+    // Stopped by the operator, a robot outside the safety zone stays put.
+    reentry_pending_ = false;
+  }
+  response->success = mine && stop_mission();
+  response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";
 }
 
 void StateManager::exploration_status_callback(

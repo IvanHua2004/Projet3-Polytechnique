@@ -2,6 +2,25 @@
 # Entrypoint for `docker compose run` and for the container's own command.
 set -e
 
+# The workspace outlives the image, and make compares dates: the headers of a
+# newer package keep their older packaging date, so nothing gets recompiled, and
+# a plugin built against the old ones breaks at run time (the leg controller:
+# `map::at`). Before the setup below, which would source the deleted overlay.
+drop_stale_build() {
+  local stamp=/home/ws/.ros_packages current
+  current="$(dpkg-query -W "ros-${ROS_DISTRO}-*" | sort)"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ]; then
+    return 0
+  fi
+  if [ -d /home/ws/build ] || [ -d /home/ws/install ]; then
+    echo "entrypoint: the image's ROS packages changed, deleting build/ and install/" >&2
+    rm -rf /home/ws/build /home/ws/install || return 1
+  fi
+  printf '%s\n' "$current" > "$stamp"
+}
+drop_stale_build \
+  || echo "entrypoint: could not delete a stale build, run rm -rf build install" >&2
+
 # shellcheck source=ros_setup.sh
 source /etc/ros_setup.sh
 

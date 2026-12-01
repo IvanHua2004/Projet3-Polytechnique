@@ -34,9 +34,13 @@ inline constexpr const char * CMD_VEL = "cmd_vel";
 inline constexpr const char * ODOM = "odom";
 inline constexpr const char * IMU = "imu/data";
 inline constexpr const char * SAFETY_ALERT = "safety_alert";
+inline constexpr const char * CLIFF_STOP = "cliff_stop";
 inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
+inline constexpr const char * GEOFENCE = "geofence";
+// This robot's own SLAM map, the only one its Nav2 plans on.
+inline constexpr const char * OWN_MAP = "map";
 }  // namespace topics
 
 namespace services
@@ -50,7 +54,10 @@ inline constexpr const char * IDENTIFY = "identify";
 inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
 inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_threshold";
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
+inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
+inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 }  // namespace services
 
 namespace actions
@@ -79,6 +86,19 @@ inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
 inline constexpr bool WAIT_FOR_NAV2 = false;
+// No controller to wait for: the real robot has no ros2_control.
+inline constexpr const char * WAIT_FOR_CONTROLLER = "";
+inline constexpr double SLOPE_ENTER_DEG = 4.0;
+inline constexpr double SLOPE_EXIT_DEG = 2.0;
+inline constexpr double SLOPE_TIME_CONSTANT_SECONDS = 0.5;
+inline constexpr double SLOPE_MOVING_SPEED = 0.05;
+inline constexpr double ROBOT_RADIUS = 0.35;
+// How long a Nav2 without a lifecycle manager to ask is waited for (s) before its action server
+// alone makes the robot ready.
+inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
+// A Nav2 that aborted its bringup is started again after this long (s), this many times.
+inline constexpr double NAV2_RESTART_DELAY_SEC = 5.0;
+inline constexpr int NAV2_RESTART_LIMIT = 5;
 }  // namespace defaults
 
 namespace timing
@@ -89,13 +109,20 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
+inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
+inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
 inline constexpr milliseconds RTH_AFTER_STOP_DELAY{600};
 inline constexpr milliseconds RTH_RETRY_DELAY{500};
 // Resent at once after an abort, the goal was refused by the same planner
 // state and the robot went to ERROR within a second.
 inline constexpr seconds RTH_ABORT_RETRY_DELAY{3};
+// A walk into the zone Nav2 refuses (not active yet) is sent again this often, this many times.
+inline constexpr milliseconds ENTRY_REJECTION_RETRY_DELAY{1000};
+inline constexpr int ENTRY_REJECTION_LIMIT = 30;
 inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
+inline constexpr double CLIFF_GRACE_SECONDS = 2.0;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
 }  // namespace timing
@@ -104,8 +131,14 @@ inline constexpr int QUEUE_DEPTH = 10;
 inline constexpr double MIN_BATTERY_PERCENT = 0.0;
 inline constexpr double MAX_BATTERY_PERCENT = 100.0;
 inline constexpr double MAX_TILT_RAD = 1.05;
-// Progress beyond this since the last return-home abort means the robot is not stuck.
-inline constexpr double RTH_PROGRESS_RESET_DISTANCE = 1.0;
+// Closer than this to its goal (m) than at best, a robot that tries again is not stuck.
+inline constexpr double PROGRESS_DISTANCE = 1.0;
+// Moved this far (m), a robot's point of the way into the zone replaces the one it walks to.
+inline constexpr double ENTRY_REAIM_DISTANCE = 0.5;
 inline constexpr std::size_t GOAL_ID_SIZE = 16;
+inline constexpr double MIN_GEOFENCE_AREA = 4.0;
+inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
+// min_x, min_y, max_x, max_y
+inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
 
 }  // namespace go2_state_manager

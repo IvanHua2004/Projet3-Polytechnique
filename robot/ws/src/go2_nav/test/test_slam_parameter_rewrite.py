@@ -108,3 +108,11 @@ def test_every_frame_nav2_uses_is_the_robots_own(tmp_path):
     assert frames
     for path, frame in frames:
         assert frame.startswith("go2_1/"), ".".join(path)
+
+
+def test_the_safety_zone_is_the_robots_own(tmp_path):
+    """The state manager publishes its zone in its namespace; see GeofenceLayer."""
+    rewritten = _rewritten(tmp_path, NAV2_PARAMS)
+    for costmap in ("local_costmap", "global_costmap"):
+        layer = rewritten[costmap][costmap]["ros__parameters"]["geofence_layer"]
+        assert layer["topic"] == "/go2_1/geofence"

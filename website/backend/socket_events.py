@@ -4,12 +4,14 @@ import logging
 
 from flask_socketio import emit
 
+from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.slope import Slope
 from constants.socket_event import SocketEvent
-from constants.trajectory import TrajectoryStatus
-from extensions import alert_logger, mission_logger, obstacles, socketio, robot_client
+from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, socketio, robot_client
+from robot_client import RobotUnavailable
 
 from map_image import map_update
 
@@ -18,7 +20,7 @@ logger = logging.getLogger(__name__)
 latest_map = None
 
 
-def emit_state_update(robot_id, state):
+def emit_state_update(robot_id: str, state: RobotState) -> None:
     logger.debug("State update from %s: %s", robot_id, state)
     reason = robot_client.reason(robot_id) if state == RobotState.ERROR else ""
     details = {"reason": reason} if reason else {}
@@ -45,6 +47,7 @@ def emit_safety_alert(robot_id, cause, distance, position=None):
 
 def emit_map_update(grid):
     global latest_map
+    path_planner.update_map(grid)
     latest_map = map_update(grid)
     mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
@@ -59,18 +62,63 @@ def send_current_state():
     if latest_map is not None:
         emit(SocketEvent.MAP_UPDATE, latest_map)
     emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+    emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, robot_client.semantic_objects())
     for trajectory in robot_client.trajectories():
         emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
+    emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+    for robot_id, slope in robot_client.slopes().items():
+        emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
+
+
+def emit_geofence_update():
+    socketio.emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
+
+
+# Only a robot's newest resend keeps going.
+_resends = {}
+
+
+def resend_geofence(robot_id):
+    """Out of the rosbridge callback, which would wait on its own answer."""
+    _resends[robot_id] = _resends.get(robot_id, 0) + 1
+    socketio.start_background_task(send_geofence, robot_id, _resends[robot_id])
+
+
+def send_geofence(robot_id, resend=None):
+    message = ""
+    for attempt in range(RESEND_ATTEMPTS):
+        if attempt:
+            socketio.sleep(RESEND_PERIOD_SEC)
+        if resend is not None and _resends.get(robot_id) != resend:
+            return
+        with geofence.lock:
+            zone = geofence.zone
+            try:
+                accepted, message = robot_client.set_geofence(robot_id, zone)
+            except RobotUnavailable as error:
+                accepted, message = False, str(error)
+        if accepted:
+            logger.info("Safety zone %s sent again to %s: %s", zone, robot_id, message)
+            return
+    logger.warning("%s did not take the fleet's safety zone: %s", robot_id, message)
 
 
 def emit_obstacles_update():
     socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
 
 
+def emit_semantic_objects_update(objects):
+    mission_logger.update_semantic_objects(objects)
+    socketio.emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, objects)
+
+
 def emit_trajectory_update(trajectory):
-    if trajectory["status"] == TrajectoryStatus.BLOCKED and mission_logger.log_blocked_trajectory(trajectory["id"]):
-        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
+
+
+def emit_slope_update(robot_id: str, slope: Slope) -> None:
+    logger.info("Slope of %s: %s", robot_id, slope)
+    socketio.emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
 def emit_battery_update(robot_id, battery):

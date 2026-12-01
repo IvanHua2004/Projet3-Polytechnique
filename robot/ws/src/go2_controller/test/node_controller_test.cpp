@@ -45,14 +45,14 @@ protected:
       [](const std::shared_ptr<go2_msgs::srv::StartMission::Request>,
       std::shared_ptr<go2_msgs::srv::StartMission::Response> response) {
         response->success = true;
-        response->message = "Mission started";
+        response->message = "Mission lancée";
       });
     stop_service = manager->create_service<go2_msgs::srv::StopMission>(
       "mission_manager/stop",
       [](const std::shared_ptr<go2_msgs::srv::StopMission::Request>,
       std::shared_ptr<go2_msgs::srv::StopMission::Response> response) {
         response->success = true;
-        response->message = "Mission stopped";
+        response->message = "Mission arrêtée";
       });
     spin_nodes();
     ASSERT_TRUE(controller->manager_start_client_->wait_for_service(std::chrono::seconds(5)));
@@ -116,7 +116,7 @@ TEST_F(NodeControllerTest, RejectsStartWhileNotReady)
   controller->handle_start_mission(request, response);
 
   EXPECT_FALSE(response->success);
-  EXPECT_NE(response->message.find("not ready"), std::string::npos) << response->message;
+  EXPECT_NE(response->message.find("pas prêt"), std::string::npos) << response->message;
   EXPECT_FALSE(controller->manager_start_pending_);
 }
 

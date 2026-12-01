@@ -3,6 +3,7 @@ export enum RobotStatus {
   Online = 'online',
   Starting = 'starting',
   Mission = 'mission',
+  Moving = 'moving',
   Returning = 'returning',
   Maintenance = 'maintenance',
   Identifying = 'identifying',

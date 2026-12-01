@@ -411,6 +411,158 @@ not seen until the robot has looked at it from further back. And
 `disable_d455:=true` removes the guard with the camera: CHAMP then takes
 `/cmd_vel` directly.
 
+## Staying inside the safety zone (R.F.19)
+
+The operator draws a rectangle on the dashboard's map, of at least 4 m² and
+more than 1.4 m between opposite sides. It holds for the whole fleet: the
+backend sends it to every robot, which navigates only inside it from then on.
+
+```
+dashboard --PUT /api/geofence--> backend --/{id}/set_geofence--> state_manager
+                                                                   |  geofence (latched,
+                                     +-----------------------------+  PolygonStamped, "map")
+                                     v                             v
+                      both costmaps' geofence_layer       frontier_explorer_node
+```
+
+`state_manager` (`go2_state_manager`, `src/geofence.cpp`) owns the zone. It
+refuses a zone that is not a convex polygon, covers less than 4 m², leaves no
+point 0.7 m from every side, or crosses `operating_area` (below). The zone may
+be anywhere else, away from the robots and their bases. `validate_only` checks a zone
+without applying it: the backend asks every robot first, and if one refuses,
+none takes it, so no robot is left without a zone because another one could
+not take it. An accepted zone is published on `geofence`, latched, in the
+shared `map` frame. It also:
+
+- refuses a trajectory waypoint where the robot's body would not fit inside
+  the zone, and ends a running trajectory `BLOCKED` if the new zone leaves one
+  of its remaining waypoints outside;
+- sends a robot that is IDLE and not wholly inside the zone to its nearest
+  point 0.7 m inside, as a one-waypoint trajectory: the robot shows `NAVIGATING`, "Entrée
+  dans la zone de sécurité". Two robots walking in get points at least 1.2 m
+  apart (`go2_nav::shared_entry_point`): each works the sharing out alike, from
+  the robots' positions in TF, in the order of their names, which a reading a
+  moment late cannot swap; a robot already inside is kept clear of, and one
+  whose pose is over 5 s old is taken as gone. Positions change as robots
+  walk, and a robot that set off earlier aimed from where it stood then, so
+  each walking robot works its point out again every tick and walks to the new
+  one once it has moved over 0.5 m: robots setting off 20 s apart once aimed
+  0.2 m apart before that. It does so once per new zone: a robot stopped by the
+  operator on the way stays where it is, and a mission started outside the
+  zone leaves the way in to the explorer. The same zone sent again (the backend
+  does so to a robot back online) changes nothing, and a low battery does not
+  turn the walk in into a return home.
+
+A return home overrides the zone: the robot drops it and goes straight to its
+base, and while `RETURNING` it refuses a new zone but takes its removal. The
+backend removes the zone for the whole fleet on a return to base.
+
+Nav2 plans on the robot's own SLAM map, while the dashboard and the explorer
+show the merged one. A zone or a waypoint that only the other robot has
+mapped is off that map, and Nav2 fails such a goal at once ("outside
+bounds"). The state manager and the explorer then send the robot first to the
+free cell of its own map nearest the goal, at least `robot_radius` plus
+0.15 m (0.5 m) from any wall (`go2_nav::step_on_own_map`, in
+`go2_nav/robot_frames.hpp` with the other helpers both share), and aim again
+once it is reached and SLAM has drawn
+what the robot now sees. A step that gets the robot closer is no failure. In
+the state manager, `nav_abort_limit` steps in a row that do not get it 1 m
+closer block the trajectory; in the explorer,
+10 entry goals in a row that do not get it 0.5 m closer fail the exploration.
+
+`go2_nav::GeofenceLayer`, in both costmaps before the inflation layer, places
+the zone in the costmap's own frame through TF (`go2_N/map`, `go2_N/odom`).
+While the robot's whole body is inside, a band along the edge is lethal and the
+rest of the outside inscribed: no path leaves the zone. While its centre is
+outside, the outside costs 200 instead, so the robot is not boxed in lethal
+cells and the planner takes the shortest way in. In between (centre in, body
+across the line), the layer keeps what it had, and the escape recovery drives a
+robot caught on the line inwards. The reasons for each setting are in
+[nav2-settings.md](nav2-settings.md#local_costmaplocal_costmapgeofence_layer).
+
+`frontier_explorer_node` reads the same topic. It keeps only the frontiers
+with cells inside the zone, reached without leaving it, aims at the part
+inside, and places each goal where the robot's body fits 0.1 m clear of the
+line. A robot outside the zone is sent in first, to the same point as the state
+manager would choose; that goal is not announced to the other robots, and after
+10 tries that leave the robot outside, the exploration fails. Any goal whose
+path has not shortened by 0.5 m in 90 s is given up as a failure: Nav2 once
+kept a robot 17 minutes on a goal it could not reach. A new
+zone that leaves the current goal outside cancels it, without banning it or
+counting it as a failure. With no frontier left inside the zone, the
+exploration ends as it does on a fully explored map.
+
+0.7 m is `go2_nav::entry_depth(robot_radius)`: the robot radius (0.35), plus
+`ENTRY_DEPTH_PAST_RADIUS`, the 0.25 m short of its goal at which Nav2 may
+stop plus 0.1 m, so that the robot ends inside whole. A side of 1.4 m or less leaves no such point, which is why
+the dashboard asks for 1.5 m.
+
+On the physical robot the zone must also lie within the lab's delimited floor
+(R.O.2). That floor is the state manager's `operating_area` parameter,
+`[min_x, min_y, max_x, max_y]` in the shared map frame, measured from where the
+robot starts its map, written as floats (`0.0`, not `0`). It is empty, and so unlimited, in simulation. No launch
+for the physical robot sets it yet.
+
+To try it without the dashboard, with one robot whose base is at the origin:
+
+```bash
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence \
+  "{vertices: [{x: -1.0, y: -1.5}, {x: 3.0, y: -1.5}, {x: 3.0, y: 1.5}, {x: -1.0, y: 1.5}]}"
+ros2 topic echo /go2_1/geofence --once       # or /geofence for a robot without a namespace
+ros2 service call /go2_1/set_geofence go2_msgs/srv/SetGeofence "{vertices: []}"   # removes it
+```
+
+In RViz, the global costmap shows everything outside the rectangle as lethal
+once the robot is inside.
+
+## Slopes (R.F.28)
+
+`state_manager` tells which way the robot crosses a slope and sends it in
+`RobotState.slope`: `SLOPE_FLAT`, `SLOPE_UP` or `SLOPE_DOWN`
+(`SlopeDetector`, `src/slope_detector.cpp`). The display must be refreshed at
+1 Hz at least:
+
+- the robot publishes `RobotState`, slope included, at 2 Hz;
+- the backend forwards each change at once (`slope_update`), and the slope with
+  every position, once a second (`robot_positions`);
+- the dashboard shows « Pente montante » or « Pente descendante » on the
+  robot's card in Robot stats and under its marker on the map.
+
+A change reaches the screen within the 0.5 s between two `RobotState`s. The IMU gives the up direction in
+the robot's frame, the odometry its velocity; both are smoothed over 0.5 s.
+
+- Tilted less than 2 degrees, the robot is on flat ground.
+- Walking (above 0.05 m/s) with the ground rising more than 4 degrees along its
+  motion, it climbs; falling more than 4 degrees, it descends. Backing up the
+  slope is climbing.
+- Otherwise it keeps what it had: stopped on the slope, or turning across it
+  at a waypoint. Standing up tilted after a spawn is not a slope.
+
+To see it, from the repository root, one robot at the foot of the ramp:
+
+```bash
+docker compose down
+LAUNCH_ARGS="num_robots:=1 world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=44.0 world_init_y:=0.0" ROBOT_IDS=go2_1 docker compose up -d
+docker compose logs -f robot   # until "[go2_1] All set, ready to explore!"
+```
+
+Open <http://localhost:8080>, Robot stats or Carte, then send it up, and once
+it stands on the gallery, down. The gallery is not explored yet, so the
+dashboard would refuse those waypoints: send them from the robot container.
+
+```bash
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 service call /go2_1/follow_trajectory go2_msgs/srv/FollowTrajectory "{robot_id: go2_1, waypoints: [{x: 47.0, y: 0.0}, {x: 52.0, y: 0.0}, {x: 57.0, y: 0.0}, {x: 62.0, y: 0.0}]}"'
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 service call /go2_1/follow_trajectory go2_msgs/srv/FollowTrajectory "{robot_id: go2_1, waypoints: [{x: 57.0, y: 0.0}, {x: 52.0, y: 0.0}, {x: 47.0, y: 0.0}, {x: 44.0, y: 0.0}]}"'
+```
+
+« ▲ Pente montante » shows from x = 46.4 to the top, « ▼ Pente descendante »
+on the way down. The raw value (0 flat, 1 up, 2 down) and its rate:
+
+```bash
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 topic echo /go2_1/state --field slope'
+docker compose exec robot bash -lc 'source /home/ws/install/setup.bash && ros2 topic hz /go2_1/state'
+```
+
 ## Obstacles that appear during a mission
 
 R.F.18 adds obstacles mid-mission, from the dashboard or by hand in the lab. In

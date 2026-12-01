@@ -71,7 +71,11 @@ which is the quickest way to tell a robot problem from a backend one:
 ros2 service call /go2_1/start_mission go2_msgs/srv/StartMission "{algorithm_id: frontier_exploration}"
 ros2 service call /go2_1/stop_mission  go2_msgs/srv/StopMission  "{}"
 ros2 service call /go2_1/identify      go2_msgs/srv/SelfIdentify "{}"
+ros2 service call /go2_1/set_geofence  go2_msgs/srv/SetGeofence "{vertices: []}"
 ```
+
+`set_geofence` is the state manager's, not `node_controller`'s: the safety
+zone (R.F.19), described in [navigation.md](navigation.md#staying-inside-the-safety-zone-rf19).
 
 They always live under `/{robot_id}/`, and so does `robot_state`, which is what
 lets one rosbridge and one backend serve several robots. `robot_id` is the
@@ -104,12 +108,18 @@ comma separated).
 | identify, mission starting or running | `success: false` |
 | identify, already identifying | `success: false` |
 
-When the launch runs Nav2 (`slam`, `nav` and `exploration`), `robot_state` says
-`NOT_READY` instead of `IDLE` until that robot's Nav2 reports itself active
-(`lifecycle_manager_navigation/is_active`). The dashboard shows it as
-"Pas prêt" and keeps it unselectable, and `start_mission` and `return_home`
-refuse it. A robot stuck there had its Nav2 abort its own bringup, which
-leaves the servers up but inactive: relaunch, as in
+`robot_state` says `NOT_READY` instead of `IDLE` until the robot can walk:
+until its leg controller (`joint_group_effort_controller`) is active and, when
+the launch runs Nav2 (`slam`, `nav` and `exploration`), until its Nav2 reports
+itself active (`lifecycle_manager_navigation/is_active`). Nav2 is up some ten
+seconds before the legs, and a mission started in between had a robot that
+could not move. Nav2's action server alone is not enough either, as it is up a
+few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
+not come up within `nav2_service_grace` (60 s, a state manager parameter) is
+taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
+unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
+there had its Nav2 abort its own bringup, which leaves the servers up but
+inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
 
 ## Identify (R.F.1)
@@ -232,13 +242,16 @@ allocation, can deadlock on a lock one of those threads held.
 ## What rosbridge lets through
 
 Only what the backend uses: calls to `/*/start_mission`, `/*/stop_mission`,
-`/*/identify`, `/*/return_home` and `/*/follow_trajectory`, and subscriptions to `/*/robot_state` and `/*/trajectory_status`. Publishing on any topic, calling any
+`/*/identify`, `/*/return_home`, `/*/follow_trajectory`, `/*/set_geofence`, `/spawn_obstacle` and
+`/remove_obstacle`, and subscriptions to `/*/robot_state`, `/*/trajectory_status`, `/*/safety_alert` and
+`/map`. Publishing on any topic, calling any
 other service and touching parameters are refused. This container listens on the
 host's network interfaces, so without the filter anyone who can reach port 9090
 could publish `/cmd_vel` and drive the robot.
 
 The lists are the `services_glob`, `topics_sub_glob`, `topics_pub_glob` and
-`params_glob` arguments of the rosbridge include in `sim.launch.py`. When a
+`params_glob` arguments of the rosbridge include in `sim.launch.py` and
+`exploration.launch.py`. When a
 backend feature needs a new topic or service, add it there, or rosbridge
 refuses it and the backend reports the robot as not answering. An empty list
 `""` means "allow everything", not nothing; `"[]"` is what refuses all.

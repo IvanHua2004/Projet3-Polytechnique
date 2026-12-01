@@ -212,6 +212,7 @@ def launch_setup(context, *args, **kwargs):
                      "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
                      "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
                      "wait_for_nav2": nav2_runs,
+                     "wait_for_controller": "joint_group_effort_controller",
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
                      "home_y": LaunchConfiguration("home_y"), }],
@@ -352,6 +353,20 @@ def launch_setup(context, *args, **kwargs):
             "joint_group_effort_controller", controller_manager, namespace),
     )
 
+    semantic_detector_node = Node(
+        package="go2_semantic_mapping",
+        executable="semantic_detector_node",
+        name="semantic_detector",
+        output="screen",
+        parameters=[{
+            "robot_id": namespace or "go2_1",
+            "map_frame": "map",
+            "camera_frame": prefix + "camera_link",
+        }],
+        remappings=[] if namespace else [("semantic_objects", "/go2_1/semantic_objects")],
+        condition=UnlessCondition(LaunchConfiguration("disable_camera")),
+    )
+
     inner = [
         SetParameter(name="use_sim_time", value=True),
         robot_state_publisher_node,
@@ -363,6 +378,7 @@ def launch_setup(context, *args, **kwargs):
         state_estimator_node,
         state_manager_node,
         exploration_node,
+        semantic_detector_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
         *([lidar_odometry_node] if lidar_odometry else []),

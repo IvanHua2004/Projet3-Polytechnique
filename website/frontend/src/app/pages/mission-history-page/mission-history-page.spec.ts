@@ -8,6 +8,7 @@ import { DashboardHeader } from '@app/components/dashboard-header/dashboard-head
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import { BACKEND_UNREACHABLE_MESSAGE, EVENT_TIME_FORMAT } from '@app/constants/const/mission.const';
+import { ROBOT_STATUS_LABEL, STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { SAFETY_CAUSE_LABEL } from '@app/constants/const/safety-alert.const';
 import { ContractState } from '@app/constants/types/contract-state.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
@@ -25,7 +26,7 @@ const MISSIONS = [
   {
     id: 2,
     startedAt: '2026-10-30T18:02:11+00:00',
-    kind: MissionKind.Trajectory,
+    kind: MissionKind.Exploration,
     eventCount: 2,
     distance: 19.85,
     duration: 125,
@@ -44,6 +45,12 @@ const MISSIONS = [
   },
 ];
 const DEFAULT_LIMIT = '10';
+
+// How the log shows a robot state: its dashboard label, in capitals.
+function stateLabel(state: ContractState): string {
+  const status = STATUS_FOR_STATE.get(state);
+  return status === undefined ? state : ROBOT_STATUS_LABEL[status].toUpperCase();
+}
 
 function listUrl(limit = DEFAULT_LIMIT, sort = MissionSort.Date, order = SortOrder.Descending): string {
   return `${MISSIONS_URL}?${limit === '' ? '' : `limit=${limit}&`}sort=${sort}&order=${order}`;
@@ -142,9 +149,12 @@ describe('MissionHistoryPage', () => {
     events: object[],
     map: object | null = null,
     distances: Record<string, number> = {},
+    semanticObjects: object[] = [],
   ): Promise<void> {
     const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === id)[0];
-    http.expectOne(`${MISSIONS_URL}/${id}/logs`).flush({ id, startedAt, events, distances, duration, robots, status });
+    http
+      .expectOne(`${MISSIONS_URL}/${id}/logs`)
+      .flush({ id, startedAt, events, distances, duration, robots, status, semanticObjects });
     flushMap(id, map);
     await fixture.whenStable();
   }
@@ -152,6 +162,10 @@ describe('MissionHistoryPage', () => {
   async function click(button: HTMLButtonElement): Promise<void> {
     button.click();
     TestBed.tick();
+  }
+
+  function findButton(selector: string): HTMLButtonElement {
+    return page().querySelector(selector) as HTMLButtonElement;
   }
 
   it('should list the ten most recent missions by default, without asking for their events', async () => {
@@ -162,7 +176,7 @@ describe('MissionHistoryPage', () => {
     expect(page().querySelectorAll('.mission-row').length).toBe(2);
     expect(text('.mission-count')).toBe('2 événements');
     expect([...page().querySelectorAll('.mission-kind')].map((kind) => kind.textContent)).toEqual([
-      'Trajectoire manuelle',
+      'Exploration',
       'Exploration',
     ]);
     expect(page().querySelector('.mission-log')).toBeNull();
@@ -194,7 +208,7 @@ describe('MissionHistoryPage', () => {
     const columns = [...page().querySelectorAll('.event-column')];
     expect(columns.map((column) => column.querySelector('.event-robot')?.textContent?.trim())).toEqual(['go2_1', 'go2_2']);
     const states = columns.map((column) => [...column.querySelectorAll('.event-state')].map((state) => state.textContent?.trim()));
-    expect(states).toEqual([[ContractState.Exploring], [ContractState.Returning]]);
+    expect(states).toEqual([[stateLabel(ContractState.Exploring)], [stateLabel(ContractState.Returning)]]);
     const firstTime = columns[0].querySelector('.event-time')?.textContent?.trim();
     expect(firstTime).toBe(formatDate(EVENT_AT, EVENT_TIME_FORMAT, 'en-US'));
   });
@@ -224,7 +238,7 @@ describe('MissionHistoryPage', () => {
     await click(missionRow(0));
     await answerMission(2, [{ robot: 'go2_1', event: ContractState.Error, at: EVENT_AT }]);
 
-    expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(ContractState.Error);
+    expect(page().querySelector(`.event-state.status-${RobotStatus.Maintenance}`)?.textContent).toBe(stateLabel(ContractState.Error));
   });
 
   it('should spell out an alert among the events, with where the hazard is', async () => {
@@ -234,17 +248,7 @@ describe('MissionHistoryPage', () => {
     await answerMission(2, [{ robot: 'go2_2', event: 'ALERT_CLIFF', at: EVENT_AT, position: { x: 68.77, y: -0.2 } }]);
 
     expect(text('.event-state.event-alert')).toBe(SAFETY_CAUSE_LABEL[SafetyCause.Cliff].toUpperCase());
-    expect(text('.event-detail')).toBe('PRÈS DE (68.8, -0.2)');
-  });
-
-  it('should show a blocked trajectory among the events', async () => {
-    await answerList();
-
-    await click(missionRow(0));
-    await answerMission(2, [{ robot: 'go2_1', event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }]);
-
-    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
-    expect(page().querySelector('.event-detail')).toBeNull();
+    expect(text('.event-detail')).toBe('PRÈS DE (68,8 ; -0,2)');
   });
 
   it('should say why a robot went into maintenance', async () => {
@@ -426,6 +430,29 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-map .message')).toBe('Aucune carte enregistrée pour cette mission.');
   });
 
+  it('should list the objects of interest found during an opened mission', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, [], null, {}, [
+      { id: 'go2_1:hazard:1', category: 'hazard', x: 1.25, y: -2, confidence: 0.9, detectedBy: 'go2_1' },
+    ]);
+
+    expect(page().querySelectorAll('.semantic-list li').length).toBe(1);
+    expect(text('.semantic-name')).toBe('Extincteur');
+    expect(text('.semantic-robots')).toBe('go2_1');
+  });
+
+  it('should say so when a mission found no object of interest', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('.semantic-list')).toBeNull();
+    expect(page().textContent).toContain("Aucun objet d'intérêt enregistré pour cette mission.");
+  });
+
   it('should say so when the map of a mission cannot be fetched, and still show its events', async () => {
     await answerList();
 
@@ -483,33 +510,141 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-events')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
 
-  it('should paginate missions when total exceeds the selected limit', async () => {
-    await answer(listUrl(), { missions: MISSIONS, total: 25 });
-
-    expect(text('.page-info')).toBe('Page 1 sur 3');
-    const [prevBtn, nextBtn] = [...page().querySelectorAll<HTMLButtonElement>('.page-btn')];
-    expect(prevBtn.disabled).toBe(true);
-    expect(nextBtn.disabled).toBe(false);
-
-    await click(nextBtn);
-    await answer(`${listUrl()}&page=2`, { missions: MISSIONS, total: 25 });
-    expect(text('.page-info')).toBe('Page 2 sur 3');
-
-    await click(sortButton('Distance'));
-    await answer(listUrl(DEFAULT_LIMIT, MissionSort.Distance, SortOrder.Descending), { missions: MISSIONS, total: 25 });
-    expect(text('.page-info')).toBe('Page 1 sur 3');
-  });
-
-  it('should expose pgm and yaml export links when a saved map is displayed', async () => {
+  it('should expose png, jpg, pgm and yaml export links when a saved map is displayed', async () => {
     await answerList();
 
     await click(missionRow(0));
     await answerMission(2, [], MAP);
 
     const links = [...page().querySelectorAll<HTMLAnchorElement>('.export-btn')];
-    expect(links.map((link) => link.textContent?.trim())).toEqual(['Exporter .pgm', 'Exporter .yaml']);
-    expect(links[0].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/pgm`);
-    expect(links[1].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/yaml`);
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Exporter .png',
+      'Exporter .jpg',
+      'Exporter .pgm',
+      'Exporter .yaml',
+    ]);
+    expect(links[0].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/png`);
+    expect(links[1].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/jpg`);
+    expect(links[2].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/pgm`);
+    expect(links[3].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/yaml`);
     expect(text('.map-meta')).toContain('2 × 1 px');
+  });
+
+  it('should delete an opened mission on a second click, and fetch the list again', async () => {
+    await answerList();
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    await click(findButton('.delete-one'));
+    expect(text('.mission-actions .confirm-text')).toBe('Supprimer cette mission et son journal ?');
+    await click(findButton('.mission-actions .danger-btn:not(.outline)'));
+    const request = http.expectOne(`${MISSIONS_URL}/2`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ id: 2, message: 'Mission 2 supprimée' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('Mission 2 supprimée');
+    expect(page().querySelector('.mission-actions')).toBeNull();
+  });
+
+  it('should not offer to delete a mission still running', async () => {
+    await answer(listUrl(), { missions: [{ ...MISSIONS[0], status: MissionStatus.InProgress }], total: 1 });
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(findButton('.delete-one').disabled).toBe(true);
+  });
+
+  it('should delete every finished mission at once', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    const request = http.expectOne(MISSIONS_URL);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ deleted: 2, message: '2 mission(s) supprimée(s)' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('2 mission(s) supprimée(s)');
+  });
+
+  it('should say why a deletion was refused', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    http.expectOne(MISSIONS_URL).flush({ message: 'mission en cours' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+
+    expect(text('.delete-result')).toBe('Refusé : mission en cours');
+  });
+
+  it('should delete nothing when the deletion is cancelled', async () => {
+    await answerList();
+
+    await click(findButton('.delete-all'));
+    await click(findButton('.delete-tools .secondary-btn'));
+
+    expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
+  });
+
+  function checkbox(index: number): HTMLInputElement {
+    return page().querySelectorAll<HTMLInputElement>('.mission .mission-select')[index];
+  }
+
+  async function check(box: HTMLInputElement): Promise<void> {
+    box.click();
+    TestBed.tick();
+  }
+
+  it('should delete only the missions checked, on a second click', async () => {
+    await answerList();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+
+    await check(checkbox(1));
+    expect(findButton('.delete-selection').textContent).toContain('Supprimer la sélection (1)');
+    await click(findButton('.delete-selection'));
+    expect(text('.delete-tools .confirm-text')).toBe('Supprimer 1 mission et son journal ?');
+    await click(findButton('.delete-tools .danger-btn:not(.outline)'));
+    const request = http.expectOne(`${MISSIONS_URL}?ids=1`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({ deleted: 1, message: '1 mission(s) supprimée(s)' });
+    TestBed.tick();
+    await answerList();
+
+    expect(text('.delete-result')).toBe('1 mission(s) supprimée(s)');
+    expect(page().querySelector('.delete-selection')).toBeNull();
+  });
+
+  it('should check every finished mission at once, but not one still running', async () => {
+    await answer(listUrl(), {
+      missions: [{ ...MISSIONS[0], status: MissionStatus.InProgress }, MISSIONS[1]],
+      total: 2,
+    });
+
+    expect(checkbox(0).disabled).toBe(true);
+    await check(page().querySelector('.select-all') as HTMLInputElement);
+
+    expect(checkbox(1).checked).toBe(true);
+    expect(findButton('.delete-selection').textContent).toContain('(1)');
+  });
+
+  it('should forget a checked mission that starts running, and close its confirmation', async () => {
+    await answerList();
+    await check(checkbox(1));
+    await click(findButton('.delete-selection'));
+
+    TestBed.inject(MissionHistoryService).notifyChanged();
+    TestBed.tick();
+    await answer(listUrl(), {
+      missions: [MISSIONS[0], { ...MISSIONS[1], status: MissionStatus.InProgress }],
+      total: 2,
+    });
+
+    expect(page().querySelector('.delete-tools .confirm-text')).toBeNull();
+    expect(page().querySelector('.delete-selection')).toBeNull();
+    expect(checkbox(1).checked).toBe(false);
   });
 });

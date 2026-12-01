@@ -12,7 +12,7 @@ export enum RoutePath {
 
 export const NAV_TABS: NavTab[] = [
   {
-    label: 'Robot Stats',
+    label: 'Robots',
     icon: TabIcon.Robot,
     description: "Suivez l'état et les performances de vos robots en temps réel",
     route: `/${RoutePath.RobotStats}`,

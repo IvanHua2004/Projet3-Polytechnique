@@ -5,6 +5,8 @@ from PIL import Image
 
 from constants.map import (
     FREE_COLOR,
+    JPG_BACKGROUND_COLOR,
+    JPG_QUALITY,
     OCCUPIED_COLOR,
     OCCUPIED_THRESHOLD,
     PGM_FREE,
@@ -55,9 +57,24 @@ def map_update(grid):
     }
 
 
+def saved_map_to_png(saved_map):
+    """Return the saved map_update dict's raw PNG bytes."""
+    return base64.b64decode(saved_map["image"].split(",", 1)[1])
+
+
+def saved_map_to_jpg(saved_map):
+    """Convert a saved map_update dict into JPEG bytes over a solid dark background."""
+    foreground = Image.open(io.BytesIO(saved_map_to_png(saved_map))).convert("RGBA")
+    background = Image.new("RGBA", foreground.size, (*JPG_BACKGROUND_COLOR, 255))
+    composited = Image.alpha_composite(background, foreground).convert("RGB")
+    buffer = io.BytesIO()
+    composited.save(buffer, format="JPEG", quality=JPG_QUALITY)
+    return buffer.getvalue()
+
+
 def explored_area_m2(saved_map):
     """Return the area of the cells a map_update knows about, free or occupied."""
-    png = base64.b64decode(saved_map["image"].split(",", 1)[1])
+    png = saved_map_to_png(saved_map)
     # Through the alpha channel: optimising the PNG may have reordered its palette.
     alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
     known_cells = alpha.width * alpha.height - alpha.histogram()[0]
@@ -75,8 +92,7 @@ def _pgm_pixel(pixel):
 
 def saved_map_to_pgm(saved_map):
     """Convert a saved map_update dict into binary PGM (P5) bytes."""
-    png = base64.b64decode(saved_map["image"].split(",", 1)[1])
-    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    image = Image.open(io.BytesIO(saved_map_to_png(saved_map))).convert("RGBA")
     header = f"P5\n{image.width} {image.height}\n255\n".encode("ascii")
     body = bytes(_pgm_pixel(pixel) for pixel in image.getdata())
     return header + body

@@ -1,22 +1,23 @@
 :host {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
   // Chart chrome: one step off the surface, so the data stays the only loud thing.
   --grid: #16283a;
   --axis: #2b4257;
 }
 
 .analysis-panel {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   padding: clamp(0.9rem, 2vw, 1.25rem);
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+}
+
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .analysis-panel {
+    flex: 1 0 0;
+    min-height: 24rem;
+    overflow-y: auto;
+  }
 }
 
 .analysis-panel > :last-child {
@@ -34,7 +35,7 @@
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
   gap: 1rem;
   margin: 0 0 1.5rem;
 }
@@ -87,6 +88,7 @@
 
 .chart {
   position: relative;
+  container-type: inline-size;
 }
 
 .chart svg {
@@ -111,6 +113,13 @@
   fill: var(--text-muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 28rem) {
+  .tick,
+  .axis-title {
+    font-size: 20px;
+  }
 }
 
 .hit {
@@ -187,8 +196,9 @@
   border: 1px solid var(--axis);
   border-radius: 8px;
   background: var(--bg);
+  width: max-content;
+  max-width: min(16rem, 55cqw);
   font-size: 0.82rem;
-  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -223,6 +233,8 @@
 .table-scroll {
   margin-top: 1rem;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--axis) transparent;
 }
 
 table {
@@ -244,6 +256,12 @@ td {
 thead th {
   color: var(--text-muted);
   font-weight: 600;
+}
+
+tr > :first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
 }
 
 tbody tr:last-child > * {

@@ -1,88 +1,170 @@
-<section class="planner" aria-label="Trajectoire manuelle">
-  <div class="planner-title">Trajectoire manuelle</div>
+<section class="planner" aria-label="Trajectoire">
+  <div class="planner-title">Trajectoire</div>
 
-  <div class="planner-subtitle">Robot</div>
-  <div class="robot-choice" role="radiogroup" aria-label="Robot">
+  <div class="robot-tabs" role="tablist" aria-label="Robots">
     @for (robot of robots(); track robot.id) {
       <button
         type="button"
-        role="radio"
-        [attr.aria-checked]="plannedRobotId() === robot.id"
+        role="tab"
+        [attr.aria-selected]="plannedRobotId() === robot.id"
         [class.chosen]="plannedRobotId() === robot.id"
         (click)="select(robot)"
       >
         <span [class]="'robot-dot status-' + robot.status + '-bg'"></span>
-        <span class="robot-name">{{ robot.name }}</span>
-        @if (draftSize(robot.id); as size) {
-          <span class="draft-size">{{ size }} pt{{ size > 1 ? 's' : '' }}</span>
-        }
-        <span class="robot-status">{{ statusLabel[robot.status] }}</span>
+        {{ robot.name }}
       </button>
     }
   </div>
 
   @if (plannedRobot(); as robot) {
-    @if (active(); as active) {
-      @if (active.status === trajectoryStatus.Running) {
-        <div class="progress" role="status">
-          <span>Point {{ active.waypointIndex + 1 }}/{{ active.waypointCount }} en cours</span>
-          <button type="button" class="stop" (click)="stop(robot.id)">Arrêter</button>
-        </div>
-      } @else if (active.status === trajectoryStatus.Blocked) {
-        <p class="blocked" role="alert">
-          Obstacle : le point {{ active.waypointIndex + 1 }} est inaccessible. Tracez une nouvelle
-          trajectoire.
-        </p>
-      }
-    }
+    <div class="robot-panel" role="tabpanel" [attr.aria-label]="robot.name">
+      <div class="robot-status">{{ statusLabel[robot.status] }}</div>
 
-    @if (missionInProgress()) {
-      <p class="hint">
-        Une mission est en cours : attendez que tous les robots aient terminé pour envoyer une
-        nouvelle trajectoire.
-      </p>
-    } @else if (!isAvailable(robot)) {
-      <p class="hint">Le robot doit être « En ligne » pour recevoir une trajectoire.</p>
-    } @else {
-      <p class="hint">Cliquez sur la carte pour ajouter les points de passage, dans l'ordre.</p>
-    }
-
-    <div class="planner-subtitle">Points de passage ({{ draft().length }}/{{ maxWaypoints }})</div>
-    @if (draft().length) {
-      <ol class="waypoint-list">
-        @for (point of draft(); track $index) {
-          <li>
-            <span class="waypoint-index">{{ $index + 1 }}</span>
-            <span class="waypoint-coords"
-              >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
+      @if (active(); as active) {
+        @if (active.status === trajectoryStatus.Running) {
+          <div class="progress" role="status">
+            <span class="progress-mode"
+              >Trajectoire {{ modeLabel[active.mode].toLowerCase() }}</span
             >
+            @if (active.mode === trajectoryMode.Destination) {
+              <span>En route vers la destination</span>
+            } @else {
+              <span>Point {{ active.waypointIndex + 1 }}/{{ active.waypointCount }} en cours</span>
+            }
+          </div>
+          <button type="button" class="stop" (click)="stop(robot.id)">Arrêter</button>
+        } @else if (active.status === trajectoryStatus.Blocked) {
+          <p class="blocked" role="alert">
+            <strong>Trajectoire {{ modeLabel[active.mode].toLowerCase() }} bloquée :</strong>
+            @if (active.message) {
+              {{ active.message }}.
+            } @else if (active.mode === trajectoryMode.Destination) {
+              la destination ne peut plus être atteinte.
+            } @else {
+              le point {{ active.waypointIndex + 1 }} est inaccessible.
+            }
+            @if (active.mode === trajectoryMode.Destination) {
+              Choisissez une nouvelle destination.
+            } @else {
+              Tracez une nouvelle trajectoire.
+            }
+          </p>
+        }
+      }
+
+      @if (inMission(robot)) {
+        <p class="hint">{{ robot.name }} est en mission d'exploration.</p>
+      } @else if (!isAvailable(robot) && !running()) {
+        <p class="hint">Le robot doit être « En ligne » pour recevoir une trajectoire.</p>
+      }
+
+      @if (isAvailable(robot)) {
+        <div class="planner-subtitle">Type de trajectoire</div>
+        <div class="mode-choice" role="radiogroup" aria-label="Type de trajectoire">
+          @for (option of modes; track option) {
             <button
               type="button"
-              class="link"
-              [attr.aria-label]="'Retirer le point ' + ($index + 1)"
-              (click)="remove($index)"
+              role="radio"
+              [attr.aria-checked]="mode() === option"
+              [class.chosen]="mode() === option"
+              (click)="setMode(option)"
             >
-              Retirer
+              {{ modeLabel[option] }}
             </button>
-          </li>
-        }
-      </ol>
-      <div class="draft-actions">
-        <button type="button" class="secondary" (click)="removeLast()">Annuler le dernier</button>
-        <button type="button" class="secondary" (click)="clear()">Effacer</button>
-      </div>
-    } @else {
-      <p class="empty">Aucun point.</p>
-    }
+          }
+        </div>
 
-    <button type="button" class="send" [disabled]="!canSend()" (click)="send()">
-      {{ sending() ? 'Envoi…' : 'Envoyer à ' + robot.name }}
-    </button>
-    @if (sendable().length > 1) {
-      <button type="button" class="send" [disabled]="sending()" (click)="sendAll()">
-        Envoyer les {{ sendable().length }} trajectoires
-      </button>
-    }
+        @if (mode() === trajectoryMode.Waypoints) {
+          <p class="hint">Cliquez sur la carte pour ajouter les points de passage, dans l'ordre.</p>
+          <div class="planner-subtitle">
+            Points de passage ({{ draft().length }}/{{ maxWaypoints }})
+          </div>
+          @if (draft().length) {
+            <ol class="waypoint-list">
+              @for (point of draft(); track $index) {
+                <li>
+                  <span class="waypoint-index">{{ $index + 1 }}</span>
+                  <span class="waypoint-coords"
+                    >({{ decimal(point.x, 2) }} ; {{ decimal(point.y, 2) }})</span
+                  >
+                  <button
+                    type="button"
+                    class="link"
+                    [attr.aria-label]="'Retirer le point ' + ($index + 1)"
+                    (click)="remove($index)"
+                  >
+                    Retirer
+                  </button>
+                </li>
+              }
+            </ol>
+            <div class="draft-actions">
+              <button type="button" class="secondary" (click)="removeLast()">
+                Annuler le dernier
+              </button>
+              <button type="button" class="secondary" (click)="clear()">Effacer</button>
+            </div>
+          } @else {
+            <p class="empty">Aucun point.</p>
+          }
+
+          <button type="button" class="send" [disabled]="!canSend()" (click)="send()">
+            {{ sending() ? 'Envoi…' : 'Envoyer à ' + robot.name }}
+          </button>
+        } @else {
+          <p class="hint">
+            Cliquez sur la carte pour choisir la destination, puis cliquez sur la trajectoire à
+            suivre.
+          </p>
+          <div class="planner-subtitle">Destination</div>
+          @if (destination(); as point) {
+            <p class="destination-coords">
+              ({{ decimal(point.x, 2) }} ; {{ decimal(point.y, 2) }})
+            </p>
+          } @else {
+            <p class="empty">Aucune destination.</p>
+          }
+
+          @if (computing()) {
+            <p class="hint" role="status">Calcul des trajectoires…</p>
+          } @else if (candidates().length) {
+            <div class="planner-subtitle">Trajectoires proposées</div>
+            <div class="candidate-list" role="radiogroup" aria-label="Trajectoires proposées">
+              @for (path of candidates(); track path.id) {
+                <button
+                  type="button"
+                  role="radio"
+                  [class]="'candidate-' + pathNumber(path)"
+                  [class.chosen]="chosenPathId() === path.id"
+                  [attr.aria-checked]="chosenPathId() === path.id"
+                  (click)="choosePath(path)"
+                >
+                  <span class="candidate-swatch"></span>
+                  <span class="candidate-name">Trajectoire {{ pathNumber(path) }}</span>
+                  <span class="candidate-length">{{ decimal(path.length, 1) }} m</span>
+                  @if (chosenPathId() === path.id) {
+                    <span class="candidate-chosen">Retenue</span>
+                  }
+                </button>
+              }
+            </div>
+            <div class="draft-actions">
+              <button type="button" class="secondary" (click)="clearCandidates()">Effacer</button>
+            </div>
+          }
+
+          <button type="button" class="send" [disabled]="!canExecute()" (click)="send()">
+            @if (sending()) {
+              Envoi…
+            } @else if (chosenPath(); as path) {
+              Exécuter la trajectoire {{ pathNumber(path) }}
+            } @else {
+              Choisissez une trajectoire
+            }
+          </button>
+        }
+      }
+    </div>
   } @else {
     <p class="hint">Choisissez le robot à guider, ici ou sur la carte.</p>
   }

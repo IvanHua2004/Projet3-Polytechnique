@@ -23,7 +23,7 @@ GRID = {
 
 
 def test_unimplemented_route_is_registered(client):
-    assert client.get("/api/robots/go2_1/paths").status_code == NOT_IMPLEMENTED_CODE
+    assert client.post("/api/missions/save").status_code == NOT_IMPLEMENTED_CODE
 
 
 def test_list_missions_is_empty_before_the_first_mission(client):
@@ -55,27 +55,6 @@ def test_list_missions_refuses_a_limit_that_is_not_a_positive_integer(client):
         response = client.get(f"/api/missions?limit={limit}")
 
         assert response.status_code == BAD_REQUEST_CODE, limit
-
-
-def test_list_missions_paginates_results_with_page_and_limit(client):
-    for _ in range(5):
-        extensions.mission_logger.start(["go2_1"])
-
-    page1 = client.get("/api/missions?limit=2&page=1").get_json()
-    page2 = client.get("/api/missions?limit=2&page=2").get_json()
-    page3 = client.get("/api/missions?limit=2&page=3").get_json()
-
-    assert [mission["id"] for mission in page1["missions"]] == [5, 4]
-    assert [mission["id"] for mission in page2["missions"]] == [3, 2]
-    assert [mission["id"] for mission in page3["missions"]] == [1]
-    assert page2["total"] == 5
-
-
-def test_list_missions_refuses_a_page_that_is_not_a_positive_integer(client):
-    for page in ("0", "-1", "abc", ""):
-        response = client.get(f"/api/missions?limit=2&page={page}")
-
-        assert response.status_code == BAD_REQUEST_CODE, page
 
 
 def test_list_missions_sorts_by_the_attribute_and_order_asked(client):
@@ -206,7 +185,7 @@ def test_mission_start_on_an_unknown_robot_answers_409(client):
     response = client.post("/api/mission/start", json={"robots": ["alpha-01"]})
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["results"]["alpha-01"]["message"]
+    assert "Robot inconnu" in response.get_json()["results"]["alpha-01"]["message"]
 
 
 def test_mission_start_accepted_returns_the_algorithm_id(client, monkeypatch):
@@ -228,6 +207,8 @@ def test_mission_start_returns_the_id_of_the_mission_it_recorded(client, monkeyp
     monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
 
     first = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
     second = client.post("/api/mission/start", json=ROBOTS).get_json()["missionId"]
 
     assert (first, second) == (1, 2)
@@ -321,7 +302,7 @@ def test_identify_an_unknown_robot_answers_409(client):
     response = client.post("/api/robots/alpha-01/identify")
 
     assert response.status_code == MISSION_REFUSED_CODE, response.status_code
-    assert "Unknown robot" in response.get_json()["message"]
+    assert "Robot inconnu" in response.get_json()["message"]
 
 
 def test_identify_accepted(client, monkeypatch):
@@ -386,6 +367,35 @@ def test_a_refused_start_does_not_disturb_the_mission_already_running(client, mo
     assert [event["event"] for event in events] == ["EXPLORING", "IDLE"]
 
 
+def test_no_mission_starts_while_another_one_is_running(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(extensions.robot_client, "start_mission",
+                        lambda robot_id, algorithm_id: started.append(robot_id) or (True, "ok"))
+    client.post("/api/mission/start", json={"robots": ["go2_1", "go2_2"]})
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_2", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    response = client.post("/api/mission/start", json={"robots": ["go2_1"]})
+    emit_state_update("go2_2", RobotState.IDLE)
+
+    assert response.status_code == MISSION_REFUSED_CODE
+    assert "go2_2" in response.get_json()["results"]["go2_1"]["message"]
+    assert sorted(started) == ["go2_1", "go2_2"]
+    missions = client.get("/api/missions").get_json()["missions"]
+    assert [(mission["id"], mission["status"]) for mission in missions] == [(1, "finished")]
+
+
+def test_a_mission_can_start_once_the_last_one_is_over(client, monkeypatch):
+    monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
+    client.post("/api/mission/start", json=ROBOTS)
+    emit_state_update("go2_1", RobotState.EXPLORING)
+    emit_state_update("go2_1", RobotState.IDLE)
+
+    assert client.post("/api/mission/start", json=ROBOTS).status_code == 200
+    assert client.get("/api/missions").get_json()["total"] == 2
+
+
 def test_a_mission_over_before_the_answer_arrives_does_not_stay_open(client, monkeypatch):
     def start(robot_id, algorithm_id):
         emit_state_update(robot_id, RobotState.STARTING)
@@ -448,9 +458,11 @@ def test_the_map_of_a_mission_without_one_answers_404(client, monkeypatch):
     assert client.get("/api/missions/999/map").status_code == NOT_FOUND_CODE
     assert client.get("/api/missions/1/map/pgm").status_code == NOT_FOUND_CODE
     assert client.get("/api/missions/1/map/yaml").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/png").status_code == NOT_FOUND_CODE
+    assert client.get("/api/missions/1/map/jpg").status_code == NOT_FOUND_CODE
 
 
-def test_a_mission_map_can_be_exported_as_pgm_and_yaml(client, monkeypatch):
+def test_a_mission_map_can_be_exported_as_pgm_yaml_png_and_jpg(client, monkeypatch):
     monkeypatch.setattr(socket_events, "latest_map", None)
     monkeypatch.setattr(extensions.robot_client, "start_mission", lambda robot_id, algorithm_id: (True, "ok"))
 
@@ -467,6 +479,18 @@ def test_a_mission_map_can_be_exported_as_pgm_and_yaml(client, monkeypatch):
     assert yaml_response.status_code == 200
     assert "image: mission_1.pgm\n" in yaml_response.get_data(as_text=True)
     assert "mission_1.yaml" in yaml_response.headers["Content-Disposition"]
+
+    png_response = client.get("/api/missions/1/map/png")
+    assert png_response.status_code == 200
+    assert png_response.mimetype == "image/png"
+    assert png_response.data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert "mission_1.png" in png_response.headers["Content-Disposition"]
+
+    jpg_response = client.get("/api/missions/1/map/jpg")
+    assert jpg_response.status_code == 200
+    assert jpg_response.mimetype == "image/jpeg"
+    assert jpg_response.data.startswith(b"\xff\xd8\xff")
+    assert "mission_1.jpg" in jpg_response.headers["Content-Disposition"]
 def test_return_to_base_accepted(client, monkeypatch):
     returned = []
 
@@ -479,22 +503,13 @@ def test_return_to_base_accepted(client, monkeypatch):
 
     assert response.status_code == 200, response.status_code
     assert response.get_json()["status"] == "returning"
-    assert returned == ["go2_1"]
+    assert sorted(returned) == sorted(extensions.robot_client.robot_ids)
 
 
 def test_return_to_base_without_a_robot_answers_503(client):
     response = client.post("/api/missions/return-to-base", json=ROBOTS)
 
     assert response.status_code == ROBOT_UNAVAILABLE_CODE, response.status_code
-
-
-def test_robot_return_home_accepted(client, monkeypatch):
-    monkeypatch.setattr(extensions.robot_client, "return_home",
-                        lambda robot_id: (True, "Return-home started"))
-    response = client.post("/api/robots/go2_1/return_home")
-
-    assert response.status_code == 200, response.status_code
-    assert response.get_json() == {"id": "go2_1", "accepted": True, "message": "Return-home started"}
 
 
 def test_get_battery_threshold_returns_default(client, monkeypatch):
