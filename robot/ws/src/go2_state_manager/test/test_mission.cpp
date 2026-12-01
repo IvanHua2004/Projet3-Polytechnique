@@ -312,3 +312,52 @@ TEST_F(StateManagerTest, StartMissionRejectedWhenBatteryIsLow)
   EXPECT_EQ(start_response->message, "Batterie trop faible pour lancer une mission");
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
 }
+
+TEST_F(StateManagerTest, StopMissionRecoversFromNonFallErrorWhenReadyToWalk)
+{
+  manager->transition_to(
+    go2_msgs::msg::RobotState::ERROR, "Nav2 a refusé le retour à la base");
+  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+
+  auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StopMission::Response>();
+  request->robot_id = manager->robot_id_;
+  manager->stop_mission_callback(request, response);
+
+  EXPECT_TRUE(response->success);
+  EXPECT_EQ(response->message, "Robot réinitialisé");
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_TRUE(manager->error_reason_.empty());
+}
+
+TEST_F(StateManagerTest, StopMissionRefusesRecoveryWhenFallenOrNotWalkable)
+{
+  auto request = std::make_shared<go2_msgs::srv::StopMission::Request>();
+  auto response = std::make_shared<go2_msgs::srv::StopMission::Response>();
+  request->robot_id = manager->robot_id_;
+
+  // Fallen robot cannot recover
+  manager->fall_reported_ = true;
+  manager->transition_to(go2_msgs::msg::RobotState::ERROR, "Le robot est tombé");
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot est tombé");
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+
+  // Upright, but Nav2 / leg controller not ready
+  manager->fall_reported_ = false;
+  manager->wait_for_nav2_ = true;
+  manager->nav2_active_ = false;
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot ne peut pas marcher");
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+
+  // Upright and ready, but battery depleted
+  manager->wait_for_nav2_ = false;
+  manager->battery_monitor_.set_percent(0.0);
+  manager->stop_mission_callback(request, response);
+  EXPECT_FALSE(response->success);
+  EXPECT_EQ(response->message, "Récupération refusée : le robot ne peut pas marcher");
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+}

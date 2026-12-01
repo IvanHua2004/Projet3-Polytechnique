@@ -80,10 +80,31 @@ void StateManager::record_current_pose_as_home(const std::string & context)
     home_tracker_.frame_id().c_str());
 }
 
+bool StateManager::can_recover_from_error() const
+{
+  return state_ == RobotState::ERROR &&
+    !fall_reported_ &&
+    !tilted_since_.has_value() &&
+    ready() &&
+    !battery_monitor_.is_depleted();
+}
+
 bool StateManager::stop_mission()
 {
   if (mission_start_pending_ || mission_stop_pending_) {
     return false;
+  }
+
+  if (state_ == RobotState::ERROR) {
+    if (!can_recover_from_error()) {
+      return false;
+    }
+    reset_return_home();
+    navigation_active_ = false;
+    active_algorithm_.clear();
+    stop_robot();
+    transition_to(RobotState::IDLE, "Récupération après erreur");
+    return true;
   }
 
   if (state_ == RobotState::IDENTIFYING) {
@@ -202,8 +223,17 @@ void StateManager::stop_mission_callback(
     // Stopped by the operator, a robot outside the safety zone stays put.
     geofence_policy_.set_reentry_pending(false);
   }
+  const bool was_error = mine && state_ == RobotState::ERROR;
   response->success = mine && stop_mission();
-  response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";
+  if (response->success) {
+    response->message = was_error ? "Robot réinitialisé" : "Mission arrêtée";
+  } else if (was_error) {
+    response->message = fall_reported_ || tilted_since_.has_value()
+      ? "Récupération refusée : le robot est tombé"
+      : "Récupération refusée : le robot ne peut pas marcher";
+  } else {
+    response->message = "Arrêt refusé";
+  }
 }
 
 void StateManager::exploration_status_callback(

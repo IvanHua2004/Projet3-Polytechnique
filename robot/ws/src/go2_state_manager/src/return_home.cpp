@@ -116,6 +116,15 @@ bool StateManager::return_home()
   battery_monitor_.on_return_home_started();
   rth_progress_ = Progress{};
 
+  if (rth_arrived()) {
+    stop_active_behavior();
+    navigation_active_ = false;
+    stop_robot();
+    transition_to(
+      RobotState::IDLE, "Already at starting point (within 1m) and immobilized in stable posture");
+    return true;
+  }
+
   transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
 
   // Await response of StopExploration before dispatching return home goal
@@ -192,6 +201,10 @@ void StateManager::rth_goal_response_callback(GoalHandleNavigateToPose::SharedPt
   if (!goal_handle) {
     RCLCPP_WARN(get_logger(), "Nav2 rejected the return-home goal.");
     if (state_ != RobotState::RETURNING) {
+      return;
+    }
+    if (rth_arrived()) {
+      complete_return_home();
       return;
     }
     if (rth_retry_count_ < max_rth_retries_) {

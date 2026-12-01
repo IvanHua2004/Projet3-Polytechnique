@@ -95,6 +95,7 @@ STATE_MANAGER_INTERNALS:
 
   bool start_mission(const std::string & algorithm_id);
   void record_current_pose_as_home(const std::string & context);
+  bool can_recover_from_error() const;
   bool stop_mission();
   bool stop_active_behavior(
     rclcpp::Client<go2_msgs::srv::StopExploration>::CallbackType on_stopped = nullptr);
