@@ -38,6 +38,7 @@
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/identify_gesture_player.hpp"
 #include "go2_state_manager/internals.hpp"
+#include "go2_state_manager/mapping_pauser.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
 #include "go2_state_manager/readiness_monitor.hpp"
@@ -50,7 +51,6 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
-#include "slam_toolbox/srv/pause.hpp"
 
 namespace go2_state_manager
 {
@@ -167,11 +167,6 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::StartPatrol::Response> response);
 
   bool patrolling() const;
-  // A patrol goes over ground already mapped: SLAM takes no new scan while one runs. The lidar
-  // itself stays on, Nav2 and the odometry need it.
-  void sync_mapping();
-  uint64_t begin_mapping_request();
-  void toggle_mapping();
 
   void self_identify_callback(
     const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
@@ -199,6 +194,7 @@ STATE_MANAGER_INTERNALS:
   std::unique_ptr<RobotBase> base_;
   std::unique_ptr<ReadinessMonitor> readiness_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
+  std::unique_ptr<MappingPauser> mapping_;
 
   ReadinessMonitor::Config readiness_config_;
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
@@ -239,12 +235,6 @@ STATE_MANAGER_INTERNALS:
   double patrol_dwell_{defaults::PATROL_DWELL_SECONDS};
   // The last camera frame received during the pause at a checkpoint.
   sensor_msgs::msg::Image::SharedPtr last_frame_;
-  // As last read from slam_toolbox; empty while that is not known.
-  std::optional<bool> mapping_paused_;
-  bool mapping_request_pending_{false};
-  std::chrono::steady_clock::time_point mapping_request_sent_;
-  // Only the latest request's answer counts.
-  uint64_t mapping_request_sequence_{0};
   std::optional<rclcpp::Time> trajectory_goal_sent_at_;
   // Only the latest return-home goal's answers count; a stop still pending sends it itself.
   uint64_t rth_send_sequence_{0};
@@ -281,8 +271,6 @@ STATE_MANAGER_INTERNALS:
   rclcpp::Service<go2_msgs::srv::FollowTrajectory>::SharedPtr follow_trajectory_service_;
   rclcpp::Service<go2_msgs::srv::SetGeofence>::SharedPtr set_geofence_service_;
   rclcpp::Service<go2_msgs::srv::StartPatrol>::SharedPtr start_patrol_service_;
-  rclcpp::Client<slam_toolbox::srv::Pause>::SharedPtr pause_mapping_client_;
-  rclcpp::AsyncParametersClient::SharedPtr slam_parameters_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr dwell_timer_;

@@ -95,12 +95,12 @@ protected:
 
   bool settle()
   {
-    return spin_until([this]() {return manager->mapping_paused_ == manager->patrolling();});
+    return spin_until([this]() {return manager->mapping_->paused_ == manager->patrolling();});
   }
 
   bool slam_forgotten()
   {
-    return spin_until([this]() {return !manager->mapping_paused_;});
+    return spin_until([this]() {return !manager->mapping_->paused_;});
   }
 
   rclcpp::Node::SharedPtr slam;
@@ -205,8 +205,8 @@ TEST_F(PatrolMappingTest, SlamRestartedDuringThePatrolIsPausedAgain)
 
 TEST_F(PatrolMappingTest, AnUnansweredRequestIsForgotten)
 {
-  manager->mapping_request_pending_ = true;
-  manager->mapping_request_sent_ =
+  manager->mapping_->request_pending_ = true;
+  manager->mapping_->request_sent_ =
     std::chrono::steady_clock::now() - go2_state_manager::timing::MAPPING_REQUEST_TIMEOUT - 1s;
   walk(*manager, true);
   ASSERT_TRUE(settle());

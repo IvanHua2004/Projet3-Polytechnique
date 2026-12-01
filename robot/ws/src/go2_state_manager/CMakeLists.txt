@@ -46,7 +46,7 @@ set(STATE_MANAGER_SOURCES
   src/geofence.cpp
   src/identify_gesture_player.cpp
   src/imu.cpp
-  src/mapping.cpp
+  src/mapping_pauser.cpp
   src/mission.cpp
   src/odometry.cpp
   src/patrol.cpp

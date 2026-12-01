@@ -9,6 +9,12 @@
 namespace go2_state_manager
 {
 
+bool StateManager::patrolling() const
+{
+  return state_machine_.is(RobotState::NAVIGATING) && patrol_ &&
+         trajectory_status_ == TrajectoryStatus::RUNNING;
+}
+
 std::string StateManager::patrol_refusal(
   const std::vector<geometry_msgs::msg::Point> & checkpoints) const
 {

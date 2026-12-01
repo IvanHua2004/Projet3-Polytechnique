@@ -177,8 +177,7 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
   patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
     robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
-  pause_mapping_client_ = create_client<slam_toolbox::srv::Pause>(services::PAUSE_MAPPING);
-  slam_parameters_ = std::make_shared<rclcpp::AsyncParametersClient>(this, SLAM_NODE);
+  mapping_ = std::make_unique<MappingPauser>(*this, [this]() {return patrolling();});
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(
@@ -189,7 +188,7 @@ void StateManager::create_interfaces()
       return_home_on_low_battery();
       enter_geofence_if_outside();
       reaim_geofence_entry();
-      sync_mapping();
+      mapping_->sync();
     });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
     auto & clients = behavior_clients_[algorithm_id];
