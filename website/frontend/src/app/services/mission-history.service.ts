@@ -38,6 +38,14 @@ export class MissionHistoryService {
     return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/yaml`;
   }
 
+  mapPngUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/png`;
+  }
+
+  mapJpgUrl(id: number): string {
+    return `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/map/jpg`;
+  }
+
   remove(id: number): Observable<{ id: number; message: string }> {
     return this.http.delete<{ id: number; message: string }>(
       `${environment.apiUrl}${ApiEndpoint.Missions}/${id}`,

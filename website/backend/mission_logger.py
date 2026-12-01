@@ -79,6 +79,7 @@ class MissionLogger:
         self._recent = deque(maxlen=RECENT_EVENTS_KEPT)
         self._latest_map = None
         self._semantic_objects = []
+        self._obstacles = []
         # Per running robot: where it was last counted, how far it has gone, its battery, when it was last saved.
         self._odometers = {}
         # Each robot's latest patrol: once deleted, no older one takes its place.
@@ -174,6 +175,10 @@ class MissionLogger:
         with self._lock:
             self._semantic_objects = list(objects)
 
+    def update_obstacles(self, placed_obstacles: list[dict]) -> None:
+        with self._lock:
+            self._obstacles = [dict(obstacle) for obstacle in placed_obstacles]
+
     def _mission_of(self, robot_id):
         return next((mission_id for mission_id, mission in self._open_missions.items()
                      if robot_id in mission["robots"]), None)
@@ -206,6 +211,8 @@ class MissionLogger:
                  if mission["team"] & set(obj["detectedBy"].split(", "))]
         if found:
             closing["semantic_objects"] = found
+        if self._obstacles:
+            closing["obstacles"] = [dict(obstacle) for obstacle in self._obstacles]
         if mission["distances"]:
             closing["distances"] = mission["distances"]
         self._missions.update(closing, doc_ids=[mission_id])
@@ -362,3 +369,15 @@ class MissionLogger:
         with self._lock:
             document = self._document(mission_id)
         return None if document is None else document.get("map")
+
+    def mission_map_bundle(self, mission_id: int) -> tuple[dict, list[dict], list[dict]] | None:
+        """Return (map, semantic_objects, obstacles) saved for a mission, or None if it has no map."""
+        with self._lock:
+            document = self._document(mission_id)
+        if document is None or document.get("map") is None:
+            return None
+        return (
+            document["map"],
+            list(document.get("semantic_objects", [])),
+            list(document.get("obstacles", [])),
+        )

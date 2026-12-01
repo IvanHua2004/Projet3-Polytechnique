@@ -3,8 +3,16 @@ import io
 
 from PIL import Image
 
-from constants.map import FREE_COLOR, OCCUPIED_COLOR, PGM_FREE, PGM_OCCUPIED, PGM_UNKNOWN, UNKNOWN_COLOR
-from map_image import grid_to_png, map_update, saved_map_to_pgm, saved_map_to_yaml
+from constants.map import (
+    FREE_COLOR,
+    OCCUPIED_COLOR,
+    PGM_FREE,
+    PGM_OCCUPIED,
+    PGM_UNKNOWN,
+    SEMANTIC_CATEGORY_COLORS,
+    UNKNOWN_COLOR,
+)
+from map_image import grid_to_png, map_update, saved_map_to_jpg, saved_map_to_pgm, saved_map_to_png, saved_map_to_yaml
 
 UNKNOWN = -1
 FREE = 0
@@ -74,3 +82,49 @@ def test_saved_map_to_yaml_formats_nav2_map_metadata():
     assert "mode: trinary\n" in yaml_text
     assert "resolution: 0.05\n" in yaml_text
     assert "origin: [-6.1, -5.1, 0]\n" in yaml_text
+
+
+def test_saved_map_to_png_decodes_the_stored_png_image():
+    saved = map_update({
+        "info": {"width": 3, "height": 1, "resolution": 0.05, "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [UNKNOWN, FREE, OCCUPIED],
+    })
+
+    png = saved_map_to_png(saved)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert pixels(png) == [[UNKNOWN_COLOR, FREE_COLOR, OCCUPIED_COLOR]]
+
+
+def test_saved_map_to_jpg_encodes_a_valid_rgb_jpeg():
+    saved = map_update({
+        "info": {"width": 3, "height": 1, "resolution": 0.05, "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [UNKNOWN, FREE, OCCUPIED],
+    })
+
+    jpg = saved_map_to_jpg(saved)
+    assert jpg.startswith(b"\xff\xd8\xff")
+    image = Image.open(io.BytesIO(jpg))
+    assert image.format == "JPEG"
+    assert image.mode == "RGB"
+    assert image.size == (3, 1)
+
+
+def test_saved_map_to_png_draws_obstacles_and_semantic_objects():
+    width, height = 40, 40
+    saved = map_update({
+        "info": {"width": width, "height": height, "resolution": 0.1,
+                 "origin": {"position": {"x": 0.0, "y": 0.0, "z": 0.0}}},
+        "data": [FREE] * (width * height),
+    })
+    semantic_objects = [{"id": "go2_1:hazard:1", "category": "hazard", "x": 1.0, "y": 3.0, "detectedBy": "go2_1"}]
+    obstacles = [{"name": "obs_1", "shape": "box", "color": "#10b981", "size": 0.8, "x": 3.0, "y": 1.0}]
+
+    png = saved_map_to_png(saved, semantic_objects=semantic_objects, obstacles=obstacles)
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+
+    # World (1.0, 3.0) -> pixel (10, 10) for height=40, res=0.1; hazard badge fill is red.
+    assert image.getpixel((10, 10)) == SEMANTIC_CATEGORY_COLORS["hazard"]
+    # World (3.0, 1.0) -> pixel (30, 30); box obstacle fill is #10b981.
+    assert image.getpixel((30, 30)) == (0x10, 0xB9, 0x81, 255)
+    # Untouched free cell stays FREE_COLOR.
+    assert image.getpixel((0, 0)) == FREE_COLOR

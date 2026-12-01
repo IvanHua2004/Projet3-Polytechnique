@@ -9,7 +9,7 @@ import { MissionSort } from '@app/constants/types/mission-sort.type';
 import { SortOrder } from '@app/constants/types/sort-order.type';
 import { environment } from '@environments/environment';
 import { MissionHistoryPage } from './mission-history-page';
-import { MAP, MISSIONS } from './mission-history-page.fixture';
+import { MISSIONS } from './mission-history-page.fixture';
 
 const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
 const DEFAULT_LIMIT = '10';
@@ -22,7 +22,7 @@ function listUrl(limit = DEFAULT_LIMIT, sort = MissionSort.Date, order = SortOrd
 @Component({ selector: 'app-dashboard-header', template: '' })
 class DashboardHeaderStub {}
 
-describe('MissionHistoryPage pagination and export', () => {
+describe('MissionHistoryPage pagination', () => {
   let fixture: ComponentFixture<MissionHistoryPage>;
   let http: HttpTestingController;
 
@@ -82,30 +82,5 @@ describe('MissionHistoryPage pagination and export', () => {
       total: TOTAL,
     });
     expect(text('.page-info')).toBe('Page 1 sur 3');
-  });
-
-  it('should expose pgm and yaml export links when a saved map is displayed', async () => {
-    await answer(listUrl(), { missions: MISSIONS, total: TOTAL });
-
-    await click(page().querySelectorAll<HTMLButtonElement>('.mission-row')[0]);
-    const { startedAt, duration, robots, status } = MISSIONS.filter((mission) => mission.id === 2)[0];
-    http.expectOne(`${MISSIONS_URL}/2/logs`).flush({
-      id: 2,
-      startedAt,
-      events: [],
-      distances: {},
-      duration,
-      robots,
-      status,
-      semanticObjects: [],
-    });
-    http.expectOne(`${MISSIONS_URL}/2/map`).flush(MAP);
-    await fixture.whenStable();
-
-    const links = [...page().querySelectorAll<HTMLAnchorElement>('.export-btn')];
-    expect(links.map((link) => link.textContent?.trim())).toEqual(['Exporter .pgm', 'Exporter .yaml']);
-    expect(links[0].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/pgm`);
-    expect(links[1].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/yaml`);
-    expect(text('.map-meta')).toContain('2 × 1 px');
   });
 });

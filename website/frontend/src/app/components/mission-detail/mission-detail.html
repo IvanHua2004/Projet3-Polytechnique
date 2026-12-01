@@ -109,6 +109,12 @@
       @if (savedMap(); as savedMap) {
         @if (entry(); as entry) {
           <div class="map-actions">
+            <a class="export-btn" [href]="pngUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.png'">
+              Exporter .png
+            </a>
+            <a class="export-btn" [href]="jpgUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.jpg'">
+              Exporter .jpg
+            </a>
             <a class="export-btn" [href]="pgmUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.pgm'">
               Exporter .pgm
             </a>

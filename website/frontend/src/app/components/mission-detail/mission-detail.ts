@@ -127,6 +127,14 @@ export class MissionDetail {
     return this.missionHistory.mapYamlUrl(id);
   }
 
+  protected pngUrl(id: number): string {
+    return this.missionHistory.mapPngUrl(id);
+  }
+
+  protected jpgUrl(id: number): string {
+    return this.missionHistory.mapJpgUrl(id);
+  }
+
   protected distanceShare(distances: Record<string, number>, distance: number): number {
     const longest = Math.max(...Object.values(distances));
     return longest > 0 ? (distance / longest) * FULL_PERCENT : 0;
