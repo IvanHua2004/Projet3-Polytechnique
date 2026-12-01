@@ -114,8 +114,8 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 3.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 
   // Move robot, stop mission 1: stopped position becomes the new home pose
   odom->pose.pose.position.x = 8.0;
@@ -126,8 +126,8 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 8.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 7.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 
   // Move robot while IDLE, then start mission 2: home pose resets to (10.0, 11.0)
   odom->pose.pose.position.x = 10.0;
@@ -138,8 +138,8 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseToCurrentPosition)
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 10.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 11.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 }
 
 TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturnToOldOrigin)
@@ -163,8 +163,8 @@ TEST_F(StateManagerTest, StopMissionMakesStoppedPositionNewHomeAndPreventsReturn
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 6.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 4.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 
   // Low battery while still at the new home does not send the robot back to (0, 0).
   manager->battery_monitor_.set_percent(manager->battery_monitor_.low_threshold() - 1.0);
@@ -208,8 +208,8 @@ TEST_F(StateManagerTest, StopManualTrajectoryMakesStoppedPositionNewHome)
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.0);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 2.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 }
 
 TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingConfiguredHomeOffset)
@@ -231,14 +231,14 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingConfiguredHomeOffset)
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 5.5);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, 5.0);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 
   odom->pose.pose.position.x = 6.0;
   odom->pose.pose.position.y = 8.0;
   manager->odom_callback(odom);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 5.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 5.0);
 }
 
 TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingTfWhenAvailable)
@@ -257,14 +257,14 @@ TEST_F(StateManagerTest, StartMissionResetsHomePoseUsingTfWhenAvailable)
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 4.2);
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.y, -1.3);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 0.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 0.0);
 
   transform.transform.translation.x = 7.2;
   transform.transform.translation.y = 2.7;
   manager->base_->tf_buffer_->setTransform(transform, "test", true);
-  ASSERT_TRUE(manager->distance_to_home().has_value());
-  EXPECT_DOUBLE_EQ(*manager->distance_to_home(), 5.0);
+  ASSERT_TRUE(manager->return_home_->distance().has_value());
+  EXPECT_DOUBLE_EQ(*manager->return_home_->distance(), 5.0);
 }
 
 TEST_F(StateManagerTest, RejectedStartMissionPreservesPreviousHomePose)

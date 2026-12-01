@@ -57,6 +57,7 @@ void StateManager::declare_parameters()
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
   declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
   abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
+  return_home_config_.abort_limit = abort_limit_;
   identify_gesture_.duration =
     declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
   identify_gesture_.amplitude =
@@ -73,7 +74,8 @@ void StateManager::declare_parameters()
   const double configured_home_y = declare_parameter<double>("home_y", defaults::HOME_Y);
   const double low_battery_threshold =
     declare_parameter<double>("low_battery_threshold", defaults::LOW_BATTERY_THRESHOLD);
-  max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
+  return_home_config_.max_retries = declare_parameter<int>("max_rth_retries",
+      defaults::MAX_RTH_RETRIES);
   trajectory_abort_limit_ =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
   patrol_dwell_ = std::max(
@@ -119,7 +121,10 @@ void StateManager::create_interfaces()
   // robot an independent state topic and independent input subscriptions.
   const std::string robot_prefix = "/" + robot_id_ + "/";
   publisher_ = create_publisher<RobotState>(topics::STATE, QUEUE_DEPTH);
+  nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
   base_ = std::make_unique<RobotBase>(*this, moving_speed_threshold_);
+  return_home_ = std::make_unique<ReturnHome>(
+    *this, state_machine_, *base_, home_tracker_, nav_client_, return_home_config_);
   missions_ = std::make_unique<MissionRunner>(*this, robot_id_);
   identify_ = std::make_unique<IdentifyGesturePlayer>(
     *this, state_machine_, *base_, identify_gesture_);
@@ -139,7 +144,6 @@ void StateManager::create_interfaces()
     [this](const go2_msgs::msg::SafetyAlert & stop) {cliff_stop_callback(stop);});
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
     topics::NAV_STATUS, QUEUE_DEPTH, std::bind(&StateManager::nav_status_callback, this, _1));
-  nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, actions::NAVIGATE_TO_POSE);
   readiness_ = std::make_unique<ReadinessMonitor>(*this, nav_client_, readiness_config_);
   start_mission_service_ = create_service<go2_msgs::srv::StartMission>(
     services::START_MISSION, std::bind(&StateManager::start_mission_callback, this, _1, _2));
@@ -219,7 +223,7 @@ void StateManager::publish_state(bool from_timer)
 
   const bool need_home_pose =
     state_machine_.is(RobotState::RETURNING) || home_tracker_.has_home_pose();
-  const auto current = need_home_pose ? current_pose_in_home_frame() : std::nullopt;
+  const auto current = need_home_pose ? return_home_->current_pose() : std::nullopt;
   const std::optional<double> home_dist =
     home_tracker_.has_home_pose() ? home_tracker_.distance_to_home(current) : std::nullopt;
 
@@ -279,9 +283,9 @@ void StateManager::nav_status_callback(const action_msgs::msg::GoalStatusArray::
     if (status.status == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED) {
       if (state_machine_.is(RobotState::RETURNING)) {
         // A step toward a return off the robot's map is not the return; its result says what next.
-        if (!rth_goal_id_.empty() && goal_id == rth_goal_id_) {
+        if (return_home_->owns_goal(goal_id)) {
           consecutive_aborts_ = 0;
-          complete_return_home();
+          return_home_->complete();
         }
       } else {
         consecutive_aborts_ = 0;

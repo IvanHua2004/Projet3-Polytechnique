@@ -174,7 +174,7 @@ TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
   EXPECT_EQ(manager->state_machine_.state_, RobotState::RETURNING);
   EXPECT_FALSE(manager->geofence_policy_.zone().has_value());
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
-  EXPECT_TRUE(manager->rth_arrived());
+  EXPECT_TRUE(manager->return_home_->arrived());
   spin_nodes();
   ASSERT_FALSE(zones.empty());
   EXPECT_TRUE(zones.back().polygon.points.empty());
@@ -186,7 +186,7 @@ TEST_F(GeofenceTest, ClearsGeofenceOnReturnHome)
   EXPECT_FALSE(manager->geofence_policy_.zone().has_value());
   EXPECT_TRUE(set({})->success);
 
-  manager->complete_return_home();
+  manager->return_home_->complete();
   EXPECT_EQ(manager->state_machine_.state_, RobotState::IDLE);
   EXPECT_FALSE(manager->geofence_policy_.zone().has_value());
 }
@@ -384,7 +384,7 @@ TEST_F(GeofenceTest, ALowBatteryTurnsTheWalkInIntoAReturnHome)
   EXPECT_FALSE(manager->geofence_policy_.reentry_pending());
   EXPECT_TRUE(manager->battery_monitor_.return_sent());
   EXPECT_EQ(manager->trajectory_status_, TrajectoryStatus::CANCELED);
-  EXPECT_EQ(manager->rth_send_sequence_, 2U);
+  EXPECT_EQ(manager->return_home_->send_sequence_, 2U);
   EXPECT_EQ(
     std::find(states.begin(), states.end(), RobotState::IDLE), states.end());
 }

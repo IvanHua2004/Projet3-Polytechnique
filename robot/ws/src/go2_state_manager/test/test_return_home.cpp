@@ -127,7 +127,7 @@ TEST_F(StateManagerTest, ReturnHomeCompletesOnNavStatusSucceeded)
   goal_status.goal_info.goal_id.uuid[0] = 42;
   goal_status.status = action_msgs::msg::GoalStatus::STATUS_SUCCEEDED;
   status->status_list.push_back(goal_status);
-  manager->rth_goal_id_ = std::string(
+  manager->return_home_->goal_id_ = std::string(
     reinterpret_cast<const char *>(goal_status.goal_info.goal_id.uuid.data()), 16);
   manager->nav_status_callback(status);
 
@@ -150,7 +150,7 @@ TEST_F(StateManagerTest, NavStatusSucceededIgnoredWhenGoalIdDoesNotMatch)
   status->status_list.push_back(goal_status);
 
   // Leftover exploration goal with empty or non-matching RTH goal ID
-  manager->rth_goal_id_ = "";
+  manager->return_home_->goal_id_ = "";
   manager->nav_status_callback(status);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
@@ -218,11 +218,11 @@ TEST_F(StateManagerTest, ReturnHomeAbortsToErrorOnNavigationFailureWhenFarFromHo
   failed_result.code = rclcpp_action::ResultCode::ABORTED;
   failed_result.result = std::make_shared<NavigateToPose::Result>();
   // Each abort sends the goal again, up to nav_abort_limit.
-  for (int i = 0; i < manager->abort_limit_; ++i) {
-    manager->rth_result_callback(failed_result);
+  for (int i = 0; i < manager->return_home_->config_.abort_limit; ++i) {
+    manager->return_home_->result_callback(failed_result);
     EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   }
-  manager->rth_result_callback(failed_result);
+  manager->return_home_->result_callback(failed_result);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->base_->navigation_active_);
@@ -248,7 +248,7 @@ TEST_F(StateManagerTest, ReturnHomeSucceedsIfCloseToHomeEvenOnNavAbort)
   GoalHandleNavigateToPose::WrappedResult aborted_result;
   aborted_result.code = rclcpp_action::ResultCode::ABORTED;
   aborted_result.result = std::make_shared<NavigateToPose::Result>();
-  manager->rth_result_callback(aborted_result);
+  manager->return_home_->result_callback(aborted_result);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->base_->navigation_active_);
@@ -265,20 +265,20 @@ TEST_F(StateManagerTest, ReturnHomeRetriesOnNavGoalRejectionAndEntersErrorWhenEx
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
   // Max retries = 2
-  manager->max_rth_retries_ = 2;
+  manager->return_home_->config_.max_retries = 2;
 
   // Rejection 1
-  manager->rth_goal_response_callback(nullptr);
-  EXPECT_EQ(manager->rth_retry_count_, 1);
+  manager->return_home_->goal_response_callback(nullptr);
+  EXPECT_EQ(manager->return_home_->retry_count_, 1);
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
   // Rejection 2
-  manager->rth_goal_response_callback(nullptr);
-  EXPECT_EQ(manager->rth_retry_count_, 2);
+  manager->return_home_->goal_response_callback(nullptr);
+  EXPECT_EQ(manager->return_home_->retry_count_, 2);
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
   // Rejection 3 (exhausted)
-  manager->rth_goal_response_callback(nullptr);
+  manager->return_home_->goal_response_callback(nullptr);
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
 }
 
@@ -287,12 +287,12 @@ TEST_F(StateManagerTest, UnavailablePoseLeavesHomeUnchangedAndReturnsEmptyDistan
   manager->home_tracker_.set_configured_home(true, 5.0, 3.0);
   manager->home_tracker_.set_home_position(1.0, 2.0);
 
-  EXPECT_FALSE(manager->current_pose_in_home_frame().has_value());
-  EXPECT_FALSE(manager->distance_to_home().has_value());
-  EXPECT_FALSE(manager->rth_arrived());
-  EXPECT_FALSE(manager->away_from_home());
+  EXPECT_FALSE(manager->return_home_->current_pose().has_value());
+  EXPECT_FALSE(manager->return_home_->distance().has_value());
+  EXPECT_FALSE(manager->return_home_->arrived());
+  EXPECT_FALSE(manager->return_home_->away());
 
-  manager->record_current_pose_as_home("test");
+  manager->return_home_->record_current_pose("test");
 
   EXPECT_FALSE(manager->home_tracker_.has_home_pose());
   EXPECT_DOUBLE_EQ(manager->home_tracker_.home_pose().position.x, 1.0);
@@ -310,11 +310,11 @@ TEST_F(StateManagerTest, ReturnHomeDoesNotCompleteOnMissingPoseWhenGoalAborts)
   GoalHandleNavigateToPose::WrappedResult aborted_result;
   aborted_result.code = rclcpp_action::ResultCode::ABORTED;
   aborted_result.result = std::make_shared<NavigateToPose::Result>();
-  for (int i = 0; i < manager->abort_limit_; ++i) {
-    manager->rth_result_callback(aborted_result);
+  for (int i = 0; i < manager->return_home_->config_.abort_limit; ++i) {
+    manager->return_home_->result_callback(aborted_result);
     EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   }
-  manager->rth_result_callback(aborted_result);
+  manager->return_home_->result_callback(aborted_result);
 
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_NE(manager->state_machine_.error_reason_.find("distance inconnue"), std::string::npos)

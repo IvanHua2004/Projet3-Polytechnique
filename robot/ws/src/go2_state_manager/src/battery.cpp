@@ -27,8 +27,7 @@ void StateManager::stop_for_depleted_battery()
     return;
   }
   base_->set_navigation_active(false);
-  cancel_rth_retry();
-  cancel_rth_goal();
+  return_home_->cancel();
   missions_->stop_active();
   base_->stop();
   state_machine_.transition_to(
@@ -40,7 +39,7 @@ void StateManager::return_home_on_low_battery()
 {
   const bool mission_pending = missions_->pending();
   if (!battery_monitor_.should_trigger_return_home(state_machine_.state(), mission_pending,
-      away_from_home()))
+      return_home_->away()))
   {
     return;
   }
@@ -49,11 +48,6 @@ void StateManager::return_home_on_low_battery()
     "Battery level (%.1f%%) hit threshold (%.1f%%). Triggering automatic Return-to-Home.",
     battery_monitor_.percent(), battery_monitor_.low_threshold());
   return_home();
-}
-
-bool StateManager::away_from_home() const
-{
-  return home_tracker_.is_away(distance_to_home());
 }
 
 bool StateManager::is_battery_low() const

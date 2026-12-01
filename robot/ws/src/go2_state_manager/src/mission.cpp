@@ -1,6 +1,8 @@
 // Copyright 2026 INF3995-102
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "go2_state_manager/state_manager.hpp"
 
@@ -43,29 +45,34 @@ bool StateManager::start_mission(const std::string & algorithm_id)
       consecutive_aborts_ = 0;
       // The explorer takes a robot outside the safety zone in first.
       geofence_policy_.set_reentry_pending(false);
-      record_current_pose_as_home("mission start");
+      return_home_->record_current_pose("mission start");
       state_machine_.transition_to(RobotState::EXPLORING, "Exploration started");
     });
   return true;
 }
 
-void StateManager::record_current_pose_as_home(const std::string & context)
+bool StateManager::return_home()
 {
-  const auto current = current_pose_in_home_frame();
-  if (!current) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Could not record home pose at %s: no TF transform or odometry available",
-      context.c_str());
-    return;
+  if (state_machine_.is(RobotState::ERROR) || state_machine_.is(RobotState::RETURNING) ||
+    !home_tracker_.has_home_pose() || !readiness_->ready())
+  {
+    return false;
   }
-  home_tracker_.record_home(*current);
-  const auto & home = home_tracker_.home_pose();
-  RCLCPP_INFO(
-    get_logger(),
-    "Recorded home pose at %s: x=%.2f, y=%.2f, z=%.2f, frame='%s'",
-    context.c_str(), home.position.x, home.position.y, home.position.z,
-    home_tracker_.frame_id().c_str());
+
+  if (!state_machine_.is(RobotState::IDLE) && !state_machine_.is(RobotState::EXPLORING) &&
+    !state_machine_.is(RobotState::NAVIGATING))
+  {
+    return false;
+  }
+
+  clear_geofence_state();
+  // Whoever started it, a return under the threshold is the one the battery calls for.
+  battery_monitor_.on_return_home_started();
+  return_home_->start(
+    [this](std::function<void()> on_stopped) {
+      return missions_->stop_active(std::move(on_stopped));
+    });
+  return true;
 }
 
 bool StateManager::stop_mission()
@@ -81,7 +88,7 @@ bool StateManager::stop_mission()
 
   if (state_machine_.is(RobotState::NAVIGATING)) {
     if (!geofence_policy_.entering()) {
-      record_current_pose_as_home("mission stop");
+      return_home_->record_current_pose("mission stop");
     }
     end_trajectory(
       TrajectoryStatus::CANCELED, patrol_ ? "Patrouille arrêtée" : "Trajectoire annulée");
@@ -101,7 +108,7 @@ bool StateManager::stop_mission()
     return missions_->stop(
       [this](bool success, const std::string & message) {
         base_->halt();
-        record_current_pose_as_home("mission stop");
+        return_home_->record_current_pose("mission stop");
         if (success) {
           state_machine_.transition_to(RobotState::IDLE);
         } else {
@@ -110,7 +117,7 @@ bool StateManager::stop_mission()
         }
       });
   }
-  reset_return_home();
+  return_home_->reset();
   missions_->clear();
   base_->halt();
   state_machine_.transition_to(RobotState::IDLE);

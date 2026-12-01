@@ -68,7 +68,7 @@ TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleWithUnavailablePose)
   manager->home_tracker_.set_has_home_pose(true);
   manager->battery_monitor_.set_percent(25.0);
 
-  EXPECT_FALSE(manager->away_from_home());
+  EXPECT_FALSE(manager->return_home_->away());
   manager->return_home_on_low_battery();
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }

@@ -24,7 +24,7 @@ void StateManager::report_fall(const Tilt & tilt)
   // Whatever was driving the robot (exploration, return home) must stop too,
   // or it keeps sending velocity commands to a robot lying on its side.
   base_->set_navigation_active(false);
-  reset_return_home();
+  return_home_->reset();
   missions_->stop_active();
   base_->stop();
 

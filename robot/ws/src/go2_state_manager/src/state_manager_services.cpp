@@ -45,6 +45,24 @@ void StateManager::stop_mission_callback(
   response->message = response->success ? "Mission arrêtée" : "Arrêt refusé";
 }
 
+void StateManager::return_home_callback(
+  const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
+  std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (!home_tracker_.has_home_pose()) {
+    response->success = false;
+    response->message = "Aucune position de départ enregistrée : pas encore d'odométrie";
+    return;
+  }
+  response->success = return_home();
+  response->message = response->success ? "Retour à la base lancé" : "Retour à la base refusé";
+}
+
 void StateManager::self_identify_callback(
   const std::shared_ptr<go2_msgs::srv::SelfIdentify::Request> request,
   std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response)

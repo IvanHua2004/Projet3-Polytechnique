@@ -41,6 +41,7 @@
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
 #include "go2_state_manager/readiness_monitor.hpp"
+#include "go2_state_manager/return_home.hpp"
 #include "go2_state_manager/robot_base.hpp"
 #include "go2_state_manager/ros_types.hpp"
 #include "go2_state_manager/slope_detector.hpp"
@@ -72,14 +73,12 @@ STATE_MANAGER_INTERNALS:
   void update_battery(bool from_timer);
   void stop_for_depleted_battery();
   void return_home_on_low_battery();
-  bool away_from_home() const;
   bool is_battery_low() const;
   void set_battery_threshold_callback(
     const std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Request> request,
     std::shared_ptr<go2_msgs::srv::SetBatteryThreshold::Response> response);
 
   bool start_mission(const std::string & algorithm_id);
-  void record_current_pose_as_home(const std::string & context);
   bool stop_mission();
   void start_mission_callback(
     const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
@@ -89,18 +88,7 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::StopMission::Response> response);
   void exploration_status_callback(const go2_msgs::msg::ExplorationStatus::SharedPtr message);
 
-  void cancel_rth_retry();
-  void cancel_rth_goal();
-  void reset_return_home();
-  void complete_return_home();
-  void abort_return_home(const std::string & reason);
-  std::optional<double> distance_to_home() const;
-  bool rth_arrived() const;
-  std::optional<geometry_msgs::msg::Pose> current_pose_in_home_frame() const;
   bool return_home();
-  void send_return_home_goal();
-  void rth_goal_response_callback(GoalHandleNavigateToPose::SharedPtr goal_handle);
-  void rth_result_callback(const GoalHandleNavigateToPose::WrappedResult & result);
   void return_home_callback(
     const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
     std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response);
@@ -170,7 +158,6 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::SelfIdentify::Response> response);
 
   void odom_callback(const nav_msgs::msg::Odometry::SharedPtr message);
-  void record_initial_pose(const nav_msgs::msg::Odometry & message);
 
   void imu_callback(const sensor_msgs::msg::Imu::SharedPtr message);
   void update_slope(const sensor_msgs::msg::Imu & message);
@@ -184,24 +171,19 @@ STATE_MANAGER_INTERNALS:
   StateMachine state_machine_;
   std::unique_ptr<RobotBase> base_;
   std::unique_ptr<ReadinessMonitor> readiness_;
+  std::unique_ptr<ReturnHome> return_home_;
   std::unique_ptr<MissionRunner> missions_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
   std::unique_ptr<MappingPauser> mapping_;
 
   ReadinessMonitor::Config readiness_config_;
+  ReturnHome::Config return_home_config_;
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   SlopeDetector slope_detector_{SlopeThresholds{}};
   int consecutive_aborts_{0};
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
-  std::string rth_goal_id_;
-  GoalHandleNavigateToPose::SharedPtr rth_goal_handle_;
-  int max_rth_retries_{defaults::MAX_RTH_RETRIES};
-  int rth_retry_count_{0};
-  // Aborts and map edges reached, up to nav_abort_limit in a row without getting closer.
-  Progress rth_progress_;
-  rclcpp::TimerBase::SharedPtr rth_retry_timer_;
   std::vector<geometry_msgs::msg::Point> trajectory_;
   std::size_t trajectory_index_{0};
   uint8_t trajectory_status_{TrajectoryStatus::IDLE};
@@ -225,9 +207,6 @@ STATE_MANAGER_INTERNALS:
   // The last camera frame received during the pause at a checkpoint.
   sensor_msgs::msg::Image::SharedPtr last_frame_;
   std::optional<rclcpp::Time> trajectory_goal_sent_at_;
-  // Only the latest return-home goal's answers count; a stop still pending sends it itself.
-  uint64_t rth_send_sequence_{0};
-  bool rth_stop_pending_{false};
   FallDetector fall_detector_;
   IdentifyGesture identify_gesture_;
 
