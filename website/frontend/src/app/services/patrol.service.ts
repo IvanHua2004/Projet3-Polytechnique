@@ -101,6 +101,11 @@ export class PatrolService {
     this.outcome.set([]);
   }
 
+  forgetDrafts(): void {
+    this.setPlanning(false);
+    this.checkpoints.set(new Map());
+  }
+
   selectRobot(robotId: string): void {
     this.robotId.set(robotId);
     this.outcome.set([]);

@@ -64,6 +64,13 @@ def emit_map_update(grid):
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
 
 
+def forget_map() -> None:
+    global latest_map
+    latest_map = None
+    path_planner.update_map(None)
+    mission_logger.update_map(None)
+
+
 @socketio.on("connect")
 def send_current_state():
     """Updates are only sent on change, so a dashboard that (re)connects gets what is current."""

@@ -17,6 +17,13 @@ ros2 launch go2_bringup sim.launch.py randomize:=true
 ros2 launch go2_bringup sim.launch.py randomize:=true
 ```
 
+**From the dashboard.** **Réinitialiser la simulation**, next to **Lancer la
+mission** on the Robots page, relaunches
+the full system (`docker compose up`) on a new random world without restarting
+the container, whatever `seed:=` or `world:=` is in `LAUNCH_ARGS`. It needs
+rosbridge up; otherwise use `docker compose run --rm reset`, which keeps the
+launch arguments.
+
 **With mapping and Nav2.** `slam.launch.py` is random by default; `world:=`
 maps a fixed file:
 

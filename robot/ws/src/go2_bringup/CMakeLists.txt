@@ -10,7 +10,9 @@ install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(PROGRAMS scripts/exploration_readiness_node.py
+install(PROGRAMS
+  scripts/exploration_readiness_node.py
+  scripts/reset_simulation_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
