@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "go2_state_manager/state_manager.hpp"
@@ -44,7 +45,7 @@ void StateManager::arrive_at_checkpoint()
   trajectory_message_ = "Pause au " + checkpoint_label();
   publish_trajectory_status();
 
-  last_frame_.reset();
+  stop_dwell();
   camera_subscription_ = create_subscription<sensor_msgs::msg::Image>(
     topics::CAMERA, rclcpp::SensorDataQoS(),
     [this](const sensor_msgs::msg::Image::SharedPtr message) {camera_callback(message);});
@@ -87,7 +88,7 @@ void StateManager::publish_snapshot()
   snapshot.stamp = now();
   snapshot.has_image = static_cast<bool>(last_frame_);
   if (last_frame_) {
-    snapshot.image = *last_frame_;
+    snapshot.image = std::move(*last_frame_);
   } else {
     RCLCPP_WARN(
       get_logger(),
