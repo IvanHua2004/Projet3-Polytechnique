@@ -1,0 +1,9 @@
+# StartPatrol.srv (R.F.29)
+# Walk the checkpoints in order and start over after the last one, until
+# stop_mission. The robot stands still at each one and photographs it.
+string robot_id
+# At least two, in the shared map frame (m); z is ignored.
+geometry_msgs/Point[] checkpoints
+---
+bool success
+string message

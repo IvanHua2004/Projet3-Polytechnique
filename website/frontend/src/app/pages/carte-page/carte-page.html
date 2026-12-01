@@ -37,6 +37,19 @@
             <button
               type="button"
               class="tool-btn"
+              [class.active]="patrolPlanning()"
+              [attr.aria-pressed]="patrolPlanning()"
+              (click)="togglePatrol()"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9a7 7 0 0 1 12-3l2 2M19 15a7 7 0 0 1-12 3l-2-2" />
+                <path d="M19 4v4h-4M5 20v-4h4" />
+              </svg>
+              Patrouille
+            </button>
+            <button
+              type="button"
+              class="tool-btn"
               [class.active]="drawingZone()"
               [attr.aria-pressed]="drawingZone()"
               [disabled]="zoneSuspended()"
@@ -61,6 +74,10 @@
                 Choisissez un robot, puis cliquez sur la carte pour placer ses points.
               }
             </p>
+          } @else if (patrolPlanning()) {
+            <p class="map-hint">
+              Choisissez un robot, puis cliquez sur la carte pour placer ses points de contrôle.
+            </p>
           } @else if (drawingZone()) {
             <p class="map-hint">Glissez sur la carte d'un coin à l'autre de la zone de sécurité.</p>
           } @else if (zoneSuspended()) {
@@ -74,7 +91,7 @@
             <div
               #frame
               class="map-frame"
-              [class.editing]="editing() || canPlaceWaypoints() || drawingZone()"
+              [class.editing]="editing() || canPlaceWaypoints() || canPlaceCheckpoints() || drawingZone()"
               [class.drawing]="drawingZone()"
               [style.aspect-ratio]="map.width + ' / ' + map.height"
               [style.width]="'min(100cqw, 100cqh * ' + map.width + ' / ' + map.height + ')'"
@@ -222,7 +239,7 @@
                 @for (point of path.points; track $index) {
                   <span
                     class="waypoint"
-                    [class.reached]="!path.blocked && $index < path.current"
+                    [class.reached]="!path.blocked && !path.patrol && $index < path.current"
                     [class.current]="!path.blocked && $index === path.current"
                     [class.blocked]="path.blocked && $index === path.current"
                     [style.left.%]="point.left"
@@ -237,9 +254,10 @@
                   <span
                     class="waypoint draft"
                     [class.other]="!draft.chosen"
+                    [class.blocked]="point.unexplored"
                     [style.left.%]="point.left"
                     [style.top.%]="point.top"
-                    [title]="draft.id + ' : point ' + ($index + 1)"
+                    [title]="draft.id + ' : point ' + ($index + 1) + (point.unexplored ? ' (zone non explorée)' : '')"
                     >{{ $index + 1 }}</span
                   >
                 }
@@ -250,7 +268,7 @@
                   type="button"
                   class="marker robot-marker"
                   [class.selected]="isHighlighted(marker.robot)"
-                  [disabled]="!planning() && !isSelectable(marker.robot)"
+                  [disabled]="!planning() && !patrolPlanning() && !isSelectable(marker.robot)"
                   [attr.aria-pressed]="isHighlighted(marker.robot)"
                   (click)="clickRobot(marker.robot)"
                   [style.left.%]="marker.point.left"
@@ -340,13 +358,16 @@
       </div>
     </div>
 
-    @if (editing() || planning() || drawingZone()) {
+    @if (editing() || planning() || patrolPlanning() || drawingZone()) {
       <aside class="side">
         @if (editing()) {
           <app-obstacle-palette />
         }
         @if (planning()) {
           <app-trajectory-planner />
+        }
+        @if (patrolPlanning()) {
+          <app-patrol-planner />
         }
         @if (drawingZone()) {
           <app-geofence-panel />

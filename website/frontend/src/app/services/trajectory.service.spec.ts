@@ -51,6 +51,8 @@ function update(status: TrajectoryStatus, waypointIndex = 0): TrajectoryUpdate {
       { x: 3, y: 4 },
     ],
     message: '',
+    patrol: false,
+    lap: 0,
     mode: TrajectoryMode.Waypoints,
   };
 }
@@ -232,6 +234,14 @@ describe('TrajectoryService', () => {
 
     service.update(update(TrajectoryStatus.Succeeded));
     expect(robotData.getById('go2_1')?.status).toBe(RobotStatus.Mission);
+  });
+
+  it('should show a patrolling robot as in mission', () => {
+    robotData.setStatus('go2_1', RobotStatus.Mission);
+    service.update({ ...update(TrajectoryStatus.Running), patrol: true, lap: 1 });
+
+    expect(robotData.getById('go2_1')?.status).toBe(RobotStatus.Mission);
+    expect(robotData.missionInProgress()).toBe(true);
   });
 
   it('should stop the robot when its trajectory is cancelled', () => {

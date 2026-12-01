@@ -20,30 +20,9 @@ import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { environment } from '@environments/environment';
 import { MissionHistoryPage } from './mission-history-page';
+import { MAP, MISSIONS } from './mission-history-page.fixture';
 
 const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
-const MISSIONS = [
-  {
-    id: 2,
-    startedAt: '2026-10-30T18:02:11+00:00',
-    kind: MissionKind.Exploration,
-    eventCount: 2,
-    distance: 19.85,
-    duration: 125,
-    robots: ['go2_1', 'go2_2'],
-    status: MissionStatus.Finished,
-  },
-  {
-    id: 1,
-    startedAt: '2026-10-29T09:00:00+00:00',
-    kind: MissionKind.Exploration,
-    eventCount: 1,
-    distance: null,
-    duration: null,
-    robots: ['go2_1'],
-    status: MissionStatus.Interrupted,
-  },
-];
 const DEFAULT_LIMIT = '10';
 
 // How the log shows a robot state: its dashboard label, in capitals.
@@ -60,13 +39,6 @@ const EVENT_AT = '2026-10-30T18:02:15+00:00';
 const FIRST_ROBOT = 'go2_1';
 const SECOND_ROBOT = 'go2_2';
 const DISTANCES = { [FIRST_ROBOT]: 12.35, [SECOND_ROBOT]: 7.5 };
-const MAP = {
-  image: 'data:image/png;base64,iVBORw0KGgo=',
-  width: 2,
-  height: 1,
-  resolution: 0.05,
-  origin: { x: -6.1, y: -5.1 },
-};
 
 // The real header fetches the robots and opens the live socket: neither is this page's to test.
 @Component({ selector: 'app-dashboard-header', template: '' })
@@ -497,6 +469,38 @@ describe('MissionHistoryPage', () => {
     await fixture.whenStable();
 
     expect(text('.message-error')).toBe(BACKEND_UNREACHABLE_MESSAGE);
+  });
+
+  it('should show the photos of a patrol under its log, and that it was blocked', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    const events = [{ robot: FIRST_ROBOT, event: 'TRAJECTORY_BLOCKED', at: EVENT_AT }];
+    http
+      .expectOne(`${MISSIONS_URL}/2/logs`)
+      .flush({ ...MISSIONS[0], kind: MissionKind.Patrol, events, distances: {} });
+    flushMap(2, null);
+    // Not stable yet: the photos are asked for once the log, delivered on a later task, says the mission is a patrol.
+    await new Promise((resolve) => setTimeout(resolve));
+    TestBed.tick();
+    const snapshot = { id: 1, missionId: 2, robot: FIRST_ROBOT, checkpoint: 1, checkpointCount: 3, lap: 2, at: EVENT_AT };
+    http.expectOne(`${MISSIONS_URL}/2/snapshots`).flush({
+      snapshots: [{ ...snapshot, position: { x: 1, y: 2 }, hasImage: true, image: '/api/missions/2/snapshots/1/image' }],
+    });
+    await fixture.whenStable();
+
+    expect(page().querySelector('.snapshot-image')?.getAttribute('src')).toBe('/api/missions/2/snapshots/1/image');
+    expect(text('.snapshot-checkpoint')).toBe('Point 2/3');
+    expect(text('.event-state.event-alert')).toBe('TRAJECTOIRE BLOQUÉE');
+  });
+
+  it('should not ask for photos when the mission is not a patrol', async () => {
+    await answerList();
+
+    await click(missionRow(0));
+    await answerMission(2, []);
+
+    expect(page().querySelector('app-patrol-gallery')).toBeNull();
   });
 
   it('should say so when the events of a mission cannot be fetched', async () => {

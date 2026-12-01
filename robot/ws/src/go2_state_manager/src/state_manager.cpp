@@ -1,6 +1,7 @@
 // Copyright 2026 INF3995-102
 #include "go2_state_manager/state_manager.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -70,6 +71,9 @@ void StateManager::declare_parameters()
   max_rth_retries_ = declare_parameter<int>("max_rth_retries", defaults::MAX_RTH_RETRIES);
   trajectory_abort_limit_ =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
+  patrol_dwell_ = std::max(
+    MIN_PATROL_DWELL_SECONDS,
+    declare_parameter<double>("patrol_dwell_seconds", defaults::PATROL_DWELL_SECONDS));
   constexpr double radians_per_degree = M_PI / 180.0;
   slope_detector_ = SlopeDetector({
       declare_parameter<double>("slope_enter_deg", defaults::SLOPE_ENTER_DEG) * radians_per_degree,
@@ -166,6 +170,13 @@ void StateManager::create_interfaces()
   set_geofence_service_ = create_service<go2_msgs::srv::SetGeofence>(
     robot_prefix + services::SET_GEOFENCE,
     std::bind(&StateManager::set_geofence_callback, this, _1, _2));
+  start_patrol_service_ = create_service<go2_msgs::srv::StartPatrol>(
+    robot_prefix + services::START_PATROL,
+    std::bind(&StateManager::start_patrol_callback, this, _1, _2));
+  patrol_snapshot_publisher_ = create_publisher<PatrolSnapshot>(
+    robot_prefix + topics::PATROL_SNAPSHOT, QUEUE_DEPTH);
+  pause_mapping_client_ = create_client<slam_toolbox::srv::Pause>(services::PAUSE_MAPPING);
+  slam_parameters_ = std::make_shared<rclcpp::AsyncParametersClient>(this, SLAM_NODE);
   std::string frame_prefix = get_namespace();
   frame_prefix.erase(0, frame_prefix.find_first_not_of('/'));
   robot_frame_ = frame_prefix.empty() ? "base_footprint" : frame_prefix + "/base_footprint";
@@ -181,6 +192,7 @@ void StateManager::create_interfaces()
       return_home_on_low_battery();
       enter_geofence_if_outside();
       reaim_geofence_entry();
+      sync_mapping();
     });
   for (const auto & [algorithm_id, definition] : BEHAVIORS) {
     auto & clients = behavior_clients_[algorithm_id];

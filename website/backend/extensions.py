@@ -13,6 +13,7 @@ from constants.server import ROBOT_IDS, ROSBRIDGE_HOST, ROSBRIDGE_PORT
 from geofence import FleetGeofence
 from mission_logger import MissionLogger
 from path_planner import PathPlanner
+from patrol_snapshots import SnapshotStore
 from robot_client import RobotClient
 
 socketio = SocketIO()
@@ -22,6 +23,8 @@ robot_client = RobotClient(ROSBRIDGE_HOST, ROSBRIDGE_PORT, ROBOT_IDS)
 mission_logger = MissionLogger()
 
 alert_logger = AlertLogger()
+
+snapshot_store = SnapshotStore()
 
 path_planner = PathPlanner()
 

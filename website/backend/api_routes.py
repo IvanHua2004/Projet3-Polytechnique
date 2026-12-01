@@ -3,7 +3,7 @@ import math
 import re
 import time
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, jsonify, request, send_file
 from pydantic import ValidationError
 
 import command_executor
@@ -20,6 +20,7 @@ from constants.http_status import (
     NOT_IMPLEMENTED_MESSAGE,
     OK_CODE,
     ROBOT_UNAVAILABLE_CODE,
+    SERVER_ERROR_CODE,
 )
 from constants.mission import (
     DEFAULT_ALGORITHM_ID,
@@ -30,8 +31,10 @@ from constants.mission import (
     MISSION_SORT_ATTRIBUTES,
     MISSION_SORT_ORDERS,
     MissionDeletion,
+    MissionKind,
 )
 from constants.mission_status import MissionStatus
+from constants.patrol import PATROL_CONFIG_PATH, SNAPSHOT_MIMETYPE
 from constants.robot_state import RobotState
 from constants.trajectory import TrajectoryMode
 from constants.obstacle import (
@@ -45,13 +48,31 @@ from constants.obstacle import (
     SHAPES,
     SIZE_RANGE_M,
 )
-from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, robot_client
+import socket_events
+from extensions import (
+    alert_logger,
+    geofence,
+    mission_logger,
+    obstacles,
+    path_planner,
+    robot_client,
+    snapshot_store,
+)
+from map_image import unexplored_points
 from mission_analysis import analyse
 from path_planner import PlanningError, robot_obstacles
+from patrol_snapshots import snapshot_view
 from robot_client import RobotUnavailable, UnknownRobot
 from fleet import ask_robots, remove_geofence, results, return_home, share_geofence
 from socket_events import emit_missions_update, emit_obstacles_update, emit_semantic_objects_update
-from schemas import CommandPlanSchema, GeofenceSchema, TrajectorySchema, parse_mission_ids, validation_message
+from schemas import (
+    CommandPlanSchema,
+    GeofenceSchema,
+    PatrolSchema,
+    TrajectorySchema,
+    parse_mission_ids,
+    validation_message,
+)
 
 api = Blueprint("api", __name__)
 
@@ -297,6 +318,23 @@ def get_mission_logs(mission_id):
     return jsonify(mission)
 
 
+@api.route("/api/missions/<int:mission_id>/snapshots", methods=["GET"])
+def get_mission_snapshots(mission_id):
+    snapshots = mission_logger.snapshots(mission_id)
+    if snapshots is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
+    return jsonify(snapshots=[snapshot_view(mission_id, snapshot) for snapshot in snapshots])
+
+
+@api.route("/api/missions/<int:mission_id>/snapshots/<int:snapshot_id>/image", methods=["GET"])
+def get_snapshot_image(mission_id, snapshot_id):
+    path = snapshot_store.path(mission_id, snapshot_id)
+    if path is None:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"Pas de photo {snapshot_id} pour la mission {mission_id}"), NOT_FOUND_CODE
+    return send_file(path, mimetype=SNAPSHOT_MIMETYPE)
+
+
 @api.route("/api/missions/<int:mission_id>/map", methods=["GET"])
 def get_mission_map(mission_id):
     mission_map = mission_logger.mission_map(mission_id)
@@ -402,6 +440,93 @@ def _model_from(body):
         return None, "x et y doivent être des nombres"
     return {"model": model, "shape": CYLINDER_SHAPE, "color": DEFAULT_COLOR,
             "size": MODEL_FOOTPRINTS_M[model], "height": DEFAULT_HEIGHT_M, "x": float(x), "y": float(y)}, None
+
+
+# --- Patrol (R.F.29) ---
+
+
+@api.route("/api/patrol", methods=["GET"])
+def current_patrol():
+    patrol = mission_logger.latest_patrol()
+    if patrol is not None:
+        patrol["snapshots"] = [snapshot_view(patrol["id"], snapshot) for snapshot in patrol["snapshots"]]
+    return jsonify(patrol=patrol)
+
+
+@api.route("/api/patrol/checkpoints", methods=["GET"])
+def patrol_checkpoints():
+    """The checkpoints of the configuration file, for the robots this backend knows."""
+    try:
+        with open(PATROL_CONFIG_PATH, encoding="utf-8") as file:
+            config = PatrolSchema.model_validate_json(file.read()).model_dump()
+    except FileNotFoundError:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"Aucune configuration de patrouille à {PATROL_CONFIG_PATH}"), NOT_FOUND_CODE
+    except ValidationError as error:
+        return jsonify(status=MissionStatus.ERROR,
+                       message=f"{PATROL_CONFIG_PATH}: {validation_message(error)}"), SERVER_ERROR_CODE
+    unknown = sorted(set(config["robots"]) - set(robot_client.robot_ids))
+    if unknown:
+        logger.warning("Patrol configuration names robots that are not in ROBOT_IDS: %s", unknown)
+    return jsonify(robots={robot_id: checkpoints for robot_id, checkpoints in config["robots"].items()
+                           if robot_id not in unknown})
+
+
+@api.route("/api/patrol/start", methods=["POST"])
+def start_patrol():
+    requested_at = time.monotonic()
+    try:
+        robots = PatrolSchema.model_validate(request.get_json(silent=True)).model_dump()["robots"]
+    except ValidationError as error:
+        return jsonify(status=MissionStatus.ERROR, message=validation_message(error)), BAD_REQUEST_CODE
+    refusal = _unexplored_checkpoints(robots)
+    if refusal:
+        return jsonify(status=MissionStatus.ERROR, message=refusal), BAD_REQUEST_CODE
+    running = mission_logger.running_robots()
+    if running:
+        message = MISSION_ALREADY_RUNNING.format(robots=", ".join(sorted(running)))
+        return jsonify(status=MissionStatus.ERROR, message=message), MISSION_REFUSED_CODE
+    robot_ids, results, status_code = _send_to_robots(
+        lambda robot_id: robot_client.start_patrol(robot_id, robots[robot_id]), list(robots))
+    logger.info("Patrol start: %s", results)
+    mission_id = None
+    if status_code == OK_CODE:
+        accepted = [robot_id for robot_id, result in results.items() if result["accepted"]]
+        mission_id = mission_logger.start(accepted, requested_at, MissionKind.PATROL,
+                                          {robot_id: robots[robot_id] for robot_id in accepted})
+        emit_missions_update()
+    status = MissionStatus.MOVING if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results, missionId=mission_id), status_code
+
+
+def _unexplored_checkpoints(robots):
+    """Say why the checkpoints cannot be patrolled, if one of them is where no robot has been (R.F.29).
+
+    Nav2 cannot plan into unknown space, so such a checkpoint would only block the patrol once under way.
+    """
+    if socket_events.latest_map is None:
+        return "Pas encore de carte : les points de contrôle doivent être dans une zone explorée"
+    for robot_id, checkpoints in robots.items():
+        unexplored = unexplored_points(socket_events.latest_map, checkpoints)
+        if unexplored:
+            numbers = ", ".join(str(index + 1) for index in unexplored)
+            return f"{robot_id} : point(s) de contrôle {numbers} dans une zone non explorée de la carte"
+    return None
+
+
+@api.route("/api/patrol/stop", methods=["POST"])
+def stop_patrol():
+    """Stop the robots given, or else every robot of the running patrol."""
+    robot_ids = (request.get_json(silent=True) or {}).get("robots")
+    if not robot_ids:
+        patrol = mission_logger.latest_patrol()
+        if patrol is None or not patrol["running"]:
+            return jsonify(status=MissionStatus.ERROR, message="Aucune patrouille en cours"), MISSION_REFUSED_CODE
+        robot_ids = patrol["robots"]
+    robot_ids, results, status_code = _send_to_robots(robot_client.stop_mission, robot_ids)
+    logger.info("Patrol stop: %s", results)
+    status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
+    return jsonify(status=status, robots=robot_ids, results=results), status_code
 
 
 # --- Config ---

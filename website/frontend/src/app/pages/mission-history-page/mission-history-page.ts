@@ -17,6 +17,7 @@ import {
   MISSION_TIME_FORMAT,
   RUNNING_MISSION_STATUSES,
 } from '@app/constants/const/mission.const';
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { MissionSort } from '@app/constants/types/mission-sort.type';
@@ -70,6 +71,15 @@ export class MissionHistoryPage {
   protected readonly openedMap = rxResource({
     params: () => this.openedId(),
     stream: ({ params }) => this.missionHistory.map(params),
+  });
+
+  // Only a patrol has photos: asked for once its log says it is one.
+  protected readonly openedSnapshots = rxResource({
+    params: () => {
+      const log = this.openedLog;
+      return log.hasValue() && log.value().kind === MissionKind.Patrol ? log.value().id : undefined;
+    },
+    stream: ({ params }) => this.missionHistory.snapshots(params),
   });
 
   // Something the toolbar's button would delete.

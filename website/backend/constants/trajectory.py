@@ -3,6 +3,7 @@ from enum import StrEnum
 FOLLOW_TRAJECTORY_TYPE = "go2_msgs/srv/FollowTrajectory"
 TRAJECTORY_STATUS_TYPE = "go2_msgs/msg/TrajectoryStatus"
 MAX_WAYPOINTS = 50
+TRAJECTORY_BLOCKED_EVENT = "TRAJECTORY_BLOCKED"
 
 
 class TrajectoryStatus(StrEnum):

@@ -137,7 +137,7 @@
             </button>
 
             @if (openedId() === mission.id) {
-              <app-mission-detail [log]="openedLog" [map]="openedMap" />
+              <app-mission-detail [log]="openedLog" [map]="openedMap" [snapshots]="openedSnapshots" />
               <div class="mission-actions">
                 @if (confirmingId() === mission.id) {
                   <span class="confirm-text">Supprimer cette mission et son journal ?</span>

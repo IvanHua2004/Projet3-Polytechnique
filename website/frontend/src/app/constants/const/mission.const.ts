@@ -14,6 +14,7 @@ export const MISSION_STATUS_LABEL: Record<MissionStatus, string> = {
 
 export const MISSION_KIND_LABEL: Record<MissionKind, string> = {
   [MissionKind.Exploration]: 'Exploration',
+  [MissionKind.Patrol]: 'Patrouille',
 };
 
 export const BACKEND_UNREACHABLE_MESSAGE = 'échec de la connexion au backend';

@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { GeofencePanel } from '@app/components/geofence-panel/geofence-panel';
 import { ObstaclePalette } from '@app/components/obstacle-palette/obstacle-palette';
+import { PatrolPlanner } from '@app/components/patrol-planner/patrol-planner';
 import { TrajectoryPlanner } from '@app/components/trajectory-planner/trajectory-planner';
 import { PageShell } from '@app/components/page-shell/page-shell';
 import { SemanticMarker } from '@app/components/semantic-marker/semantic-marker';
@@ -25,6 +26,7 @@ import {
 import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { ObstacleService } from '@app/services/obstacle.service';
+import { PatrolService } from '@app/services/patrol.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { RobotSocketService } from '@app/services/robot-socket.service';
 import { SemanticObjectService } from '@app/services/semantic-object.service';
@@ -44,7 +46,15 @@ import {
 
 @Component({
   selector: 'app-carte-page',
-  imports: [DashboardHeader, GeofencePanel, ObstaclePalette, PageShell, SemanticMarker, TrajectoryPlanner],
+  imports: [
+    DashboardHeader,
+    GeofencePanel,
+    ObstaclePalette,
+    PageShell,
+    PatrolPlanner,
+    SemanticMarker,
+    TrajectoryPlanner,
+  ],
   templateUrl: './carte-page.html',
   styleUrl: './carte-page.scss',
 })
@@ -54,6 +64,7 @@ export class CartePage {
   private readonly obstacleData = inject(ObstacleService);
   private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
+  private readonly patrolData = inject(PatrolService);
   private readonly geofenceData = inject(GeofenceService);
 
   protected readonly map = inject(MapDataService).current;
@@ -73,6 +84,7 @@ export class CartePage {
   protected readonly semanticCategories = SEMANTIC_CATEGORIES;
   protected readonly planning = this.trajectoryData.planning;
   protected readonly plannedRobotId = this.trajectoryData.plannedRobotId;
+  protected readonly patrolPlanning = this.patrolData.planning;
   protected readonly mode = this.trajectoryData.mode;
   protected readonly trajectoryMode = TrajectoryMode;
 
@@ -97,19 +109,29 @@ export class CartePage {
     );
   });
 
+  protected readonly canPlaceCheckpoints = computed(
+    () => this.patrolPlanning() && this.patrolData.canReceive(this.patrolData.plannedRobotId()),
+  );
+
+  // A trajectory's draft starts from the robot; a patrol's is a loop (R.F.29).
   protected readonly draftPaths = computed(() => {
     const map = this.map();
-    if (!map || !this.planning() || this.mode() !== TrajectoryMode.Waypoints) {
+    const patrol = this.patrolPlanning();
+    const placing = this.planning() && this.mode() === TrajectoryMode.Waypoints;
+    if (!map || (!patrol && !placing)) {
       return [];
     }
-    return [...this.trajectoryData.drafts()].map(([robotId, waypoints]) => {
+    const drafts = patrol ? this.patrolData.drafts() : this.trajectoryData.drafts();
+    const chosenId = patrol ? this.patrolData.plannedRobotId() : this.plannedRobotId();
+    return [...drafts].map(([robotId, waypoints]) => {
       const robot = this.robots().find((candidate) => candidate.id === robotId);
       const points = waypoints.map((point) => toMapPercent(map, point.x, point.y));
+      const unexplored = patrol ? new Set(this.patrolData.unexploredOf(robotId)) : new Set<number>();
       return {
         id: robotId,
-        chosen: robotId === this.plannedRobotId(),
-        line: this.polyline(robot?.position ?? null, map, points),
-        points,
+        chosen: robotId === chosenId,
+        line: patrol ? this.loop(map, points) : this.polyline(robot?.position ?? null, map, points),
+        points: points.map((point, index) => ({ ...point, unexplored: unexplored.has(index) })),
       };
     });
   });
@@ -162,6 +184,7 @@ export class CartePage {
           id: trajectory.id,
           toDestination: true,
           blocked,
+          patrol: false,
           current: trajectory.waypointIndex,
           line: this.polyline(position, map, remaining),
           currentLine: null,
@@ -169,12 +192,17 @@ export class CartePage {
           destination: points[points.length - 1] ?? null,
         };
       }
+      // A patrol goes round its whole loop again, so no checkpoint is ever behind it.
+      const line = trajectory.patrol
+        ? this.loop(map, points)
+        : this.polyline(blocked ? position : null, map, blocked ? points : remaining);
       return {
         id: trajectory.id,
         toDestination: false,
         blocked,
+        patrol: trajectory.patrol,
         current: trajectory.waypointIndex,
-        line: this.polyline(blocked ? position : null, map, blocked ? points : remaining),
+        line,
         currentLine:
           blocked || !position ? null : this.polyline(position, map, remaining.slice(0, 1)),
         points,
@@ -238,6 +266,7 @@ export class CartePage {
     effect(() => {
       if (this.planning()) {
         this.editing.set(false);
+        this.patrolData.setPlanning(false);
         this.geofenceData.setDrawing(false);
       }
     });
@@ -248,6 +277,7 @@ export class CartePage {
     this.obstacleData.clearResult();
     if (this.editing()) {
       this.trajectoryData.setPlanning(false);
+      this.patrolData.setPlanning(false);
       this.geofenceData.setDrawing(false);
     }
   }
@@ -257,6 +287,18 @@ export class CartePage {
       this.trajectoryData.setPlanning(false);
     } else {
       this.trajectoryData.setPlanning(true);
+      this.patrolData.setPlanning(false);
+      this.editing.set(false);
+      this.geofenceData.setDrawing(false);
+    }
+  }
+
+  protected togglePatrol(): void {
+    if (this.patrolPlanning()) {
+      this.patrolData.setPlanning(false);
+    } else {
+      this.patrolData.setPlanning(true);
+      this.trajectoryData.setPlanning(false);
       this.editing.set(false);
       this.geofenceData.setDrawing(false);
     }
@@ -271,6 +313,7 @@ export class CartePage {
     if (drawing) {
       this.editing.set(false);
       this.trajectoryData.setPlanning(false);
+      this.patrolData.setPlanning(false);
     }
   }
 
@@ -316,13 +359,20 @@ export class CartePage {
   protected clickRobot(robot: RobotStat): void {
     if (this.planning()) {
       this.trajectoryData.selectRobot(robot.id);
+    } else if (this.patrolPlanning()) {
+      this.patrolData.selectRobot(robot.id);
     } else {
       this.toggleSelect(robot);
     }
   }
 
   protected isHighlighted(robot: RobotStat): boolean {
-    return this.planning() ? this.plannedRobotId() === robot.id : this.isSelected(robot.id);
+    if (this.planning()) {
+      return this.plannedRobotId() === robot.id;
+    }
+    return this.patrolPlanning()
+      ? this.patrolData.plannedRobotId() === robot.id
+      : this.isSelected(robot.id);
   }
 
   protected choosePath(pathId: string, event: Event): void {
@@ -353,17 +403,23 @@ export class CartePage {
       if (!target.closest('.placed-obstacle')) {
         this.placeAt(event, frame);
       }
-    } else if (this.canPlaceWaypoints() && !target.closest('.waypoint')) {
+    } else if ((this.canPlaceWaypoints() || this.canPlaceCheckpoints()) && !target.closest('.waypoint')) {
       const point = this.worldPointAt(event, frame);
       if (!point) {
         return;
       }
-      const destination = this.mode() === TrajectoryMode.Destination;
+      const patrol = !this.planning();
+      const destination = !patrol && this.mode() === TrajectoryMode.Destination;
       if (!this.geofenceData.allows(point)) {
         const refused = destination ? 'Destination refusée' : 'Point refusé';
-        this.trajectoryData.refuse(
-          `${refused} : hors de la zone de sécurité, ou à moins de ${GEOFENCE_WAYPOINT_MARGIN_M} m de son bord`,
-        );
+        const refusal = `${refused} : hors de la zone de sécurité, ou à moins de ${GEOFENCE_WAYPOINT_MARGIN_M} m de son bord`;
+        if (patrol) {
+          this.patrolData.refuse(refusal);
+        } else {
+          this.trajectoryData.refuse(refusal);
+        }
+      } else if (patrol) {
+        this.patrolData.addCheckpoint(point);
       } else if (destination) {
         this.trajectoryData.chooseDestination(point);
       } else {
@@ -399,6 +455,10 @@ export class CartePage {
   private onMap(zone: Geofence | null): MapRect | null {
     const map = this.map();
     return map && zone ? clampRectToMap(zoneOnMap(map, zone)) : null;
+  }
+
+  private loop(map: MapUpdate, points: MapPoint[]): string {
+    return this.polyline(null, map, points.length > 2 ? [...points, points[0]] : points);
   }
 
   private polyline(start: Waypoint | null, map: MapUpdate, points: MapPoint[]): string {

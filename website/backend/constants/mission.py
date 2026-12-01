@@ -25,6 +25,7 @@ MIN_STEP_M = 0.05
 
 class MissionKind(StrEnum):
     EXPLORATION = "EXPLORATION"
+    PATROL = "PATROL"
 
 
 class MissionDeletion(StrEnum):
