@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
-import { Component, Resource, computed, input } from '@angular/core';
+import { Component, Resource, computed, inject, input } from '@angular/core';
 import { PatrolGallery } from '@app/components/patrol-gallery/patrol-gallery';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
@@ -22,6 +22,7 @@ import { MissionEventName } from '@app/constants/types/mission-event-name.type';
 import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
+import { MissionHistoryService } from '@app/services/mission-history.service';
 import { formatDuration } from '@app/utils/duration';
 
 @Component({
@@ -31,6 +32,8 @@ import { formatDuration } from '@app/utils/duration';
   styleUrl: './mission-detail.scss',
 })
 export class MissionDetail {
+  private readonly missionHistory = inject(MissionHistoryService);
+
   readonly log = input.required<Resource<MissionLog | undefined>>();
   readonly map = input.required<Resource<MapUpdate | null | undefined>>();
   readonly snapshots = input<Resource<PatrolSnapshot[] | undefined>>();
@@ -114,6 +117,22 @@ export class MissionDetail {
 
   protected hasDistances(distances: Record<string, number>): boolean {
     return Object.keys(distances).length > 0;
+  }
+
+  protected pgmUrl(id: number): string {
+    return this.missionHistory.mapPgmUrl(id);
+  }
+
+  protected yamlUrl(id: number): string {
+    return this.missionHistory.mapYamlUrl(id);
+  }
+
+  protected pngUrl(id: number): string {
+    return this.missionHistory.mapPngUrl(id);
+  }
+
+  protected jpgUrl(id: number): string {
+    return this.missionHistory.mapJpgUrl(id);
   }
 
   protected distanceShare(distances: Record<string, number>, distance: number): number {

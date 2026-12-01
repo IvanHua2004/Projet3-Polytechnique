@@ -39,12 +39,10 @@
 html {
   /* Single scale lever: every rem-based size in the app (and anything
      that inherits an unset font-size) grows proportionally from here.
-     Scales fluidly with the viewport instead of jumping at fixed
-     breakpoints: 16px at a 13" laptop (~1280px), 20px at a 16" laptop
-     (~1920px), up to 32px on a 4K display (3840px). Below ~770px it holds
-     at 14px so phones and tablets keep readable text. The height bound
-     keeps ultrawide screens from scaling past what their height can hold. */
-  font-size: clamp(14px, min(8px + 0.625vw, 8px + 1.3vh), 32px);
+     Targets 16px at 1920x1080 (100% zoom) so full-HD monitors fit the
+     dashboard, map, and controls comfortably without feeling zoomed in,
+     holding at 14px on smaller screens and scaling up smoothly toward 4K. */
+  font-size: clamp(14px, min(10px + 0.3125vw, 10px + 0.625vh), 28px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -84,7 +82,25 @@ router-outlet + * {
   overflow-y: auto;
   scroll-padding-block: min(6rem, 18dvh);
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-color: var(--cyan-dim) transparent;
+}
+
+router-outlet + *::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+
+router-outlet + *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+router-outlet + *::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+router-outlet + *::-webkit-scrollbar-thumb:hover {
+  background: var(--cyan-dim);
 }
 
 @media (pointer: coarse) {
