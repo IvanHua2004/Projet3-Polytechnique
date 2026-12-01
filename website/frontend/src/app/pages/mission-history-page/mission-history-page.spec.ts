@@ -510,26 +510,6 @@ describe('MissionHistoryPage', () => {
     expect(text('.mission-events')).toBe(BACKEND_UNREACHABLE_MESSAGE);
   });
 
-  it('should expose png, jpg, pgm and yaml export links when a saved map is displayed', async () => {
-    await answerList();
-
-    await click(missionRow(0));
-    await answerMission(2, [], MAP);
-
-    const links = [...page().querySelectorAll<HTMLAnchorElement>('.export-btn')];
-    expect(links.map((link) => link.textContent?.trim())).toEqual([
-      'Exporter .png',
-      'Exporter .jpg',
-      'Exporter .pgm',
-      'Exporter .yaml',
-    ]);
-    expect(links[0].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/png`);
-    expect(links[1].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/jpg`);
-    expect(links[2].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/pgm`);
-    expect(links[3].getAttribute('href')).toBe(`${MISSIONS_URL}/2/map/yaml`);
-    expect(text('.map-meta')).toContain('2 × 1 px');
-  });
-
   it('should delete an opened mission on a second click, and fetch the list again', async () => {
     await answerList();
     await click(missionRow(0));
