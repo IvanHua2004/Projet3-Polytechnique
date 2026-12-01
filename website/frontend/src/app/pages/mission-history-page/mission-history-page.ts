@@ -25,6 +25,8 @@ import { SortOrder } from '@app/constants/types/sort-order.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { formatDuration } from '@app/utils/duration';
 
+const FIRST_PAGE = 1;
+
 @Component({
   selector: 'app-mission-history-page',
   imports: [DatePipe, DecimalPipe, DashboardHeader, MissionDetail, PageShell],
@@ -48,7 +50,7 @@ export class MissionHistoryPage {
   protected readonly limit = signal(MISSION_LIMIT_OPTIONS[0].limit);
   protected readonly sort = signal(MissionSort.Date);
   protected readonly order = signal(SortOrder.Descending);
-  protected readonly page = signal(1);
+  protected readonly page = signal(FIRST_PAGE);
   protected readonly openedId = signal<number | undefined>(undefined);
   // The mission whose deletion awaits a second click, or every finished one.
   protected readonly confirmingId = signal<number | null>(null);
@@ -66,7 +68,7 @@ export class MissionHistoryPage {
   protected readonly totalPages = computed(() => {
     const limit = this.limit();
     const total = this.missionList.hasValue() ? this.missionList.value().total : 0;
-    return limit === null || total === 0 ? 1 : Math.ceil(total / limit);
+    return limit === null || total === 0 ? FIRST_PAGE : Math.ceil(total / limit);
   });
 
   // Fetched each time a mission is opened, so a mission still running shows its latest events.
@@ -156,11 +158,11 @@ export class MissionHistoryPage {
 
   protected setLimit(limit: number | null): void {
     this.limit.set(limit);
-    this.page.set(1);
+    this.page.set(FIRST_PAGE);
   }
 
   protected sortBy(sort: MissionSort): void {
-    this.page.set(1);
+    this.page.set(FIRST_PAGE);
     if (this.sort() === sort) {
       this.order.update((order) =>
         order === SortOrder.Descending ? SortOrder.Ascending : SortOrder.Descending,
@@ -172,7 +174,7 @@ export class MissionHistoryPage {
   }
 
   protected prevPage(): void {
-    this.page.update((current) => Math.max(1, current - 1));
+    this.page.update((current) => Math.max(FIRST_PAGE, current - 1));
   }
 
   protected nextPage(): void {
@@ -253,12 +255,12 @@ export class MissionHistoryPage {
           this.uncheck(chosen);
         }
         this.finishDelete({ accepted: true, message: answer.message });
-        this.missionList.reload();
+        this.reloadAfterDelete();
       },
       error: (error: HttpErrorResponse) => {
         if (error.status === HttpStatusCode.NotFound) {
           this.finishDelete({ accepted: true, message: 'Mission déjà supprimée' });
-          this.missionList.reload();
+          this.reloadAfterDelete();
           return;
         }
         const reason = (error.error as { message?: string } | null)?.message;
@@ -268,6 +270,14 @@ export class MissionHistoryPage {
         });
       },
     });
+  }
+
+  private reloadAfterDelete(): void {
+    if (this.page() > FIRST_PAGE) {
+      this.page.set(FIRST_PAGE);
+      return;
+    }
+    this.missionList.reload();
   }
 
   private uncheck(ids: readonly number[]): void {
