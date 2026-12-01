@@ -83,11 +83,11 @@ void StateManager::record_current_pose_as_home(const std::string & context)
 bool StateManager::can_recover_from_error() const
 {
   return state_ == RobotState::ERROR &&
-    !fall_reported_ &&
-    !tilted_since_.has_value() &&
-    ready() &&
-    !battery_monitor_.is_depleted() &&
-    battery_monitor_.percent() > MIN_BATTERY_PERCENT;
+         !fall_reported_ &&
+         !tilted_since_.has_value() &&
+         ready() &&
+         !battery_monitor_.is_depleted() &&
+         battery_monitor_.percent() > MIN_BATTERY_PERCENT;
 }
 
 bool StateManager::stop_mission()

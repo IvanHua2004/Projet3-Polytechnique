@@ -73,7 +73,8 @@ void StateManager::declare_parameters()
   trajectory_abort_limit_ =
     declare_parameter<int>("trajectory_abort_limit", defaults::TRAJECTORY_ABORT_LIMIT);
   constexpr double radians_per_degree = M_PI / 180.0;
-  slope_detector_ = SlopeDetector({
+  slope_detector_ = SlopeDetector(
+    {
       declare_parameter<double>("slope_enter_deg", defaults::SLOPE_ENTER_DEG) * radians_per_degree,
       declare_parameter<double>("slope_exit_deg", defaults::SLOPE_EXIT_DEG) * radians_per_degree,
       declare_parameter<double>(
