@@ -12,6 +12,12 @@
   animation: reveal 0.2s ease;
 }
 
+// Under the log and the map: photos need the whole width.
+.mission-snapshots {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 @keyframes reveal {
   from {
     opacity: 0;

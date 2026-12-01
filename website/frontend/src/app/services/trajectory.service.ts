@@ -96,7 +96,11 @@ export class TrajectoryService {
 
   update(trajectory: TrajectoryUpdate): void {
     this.latest.update((current) => new Map(current).set(trajectory.id, trajectory));
-    this.robotData.setTraveling(trajectory.id, trajectory.status === TrajectoryStatus.Running);
+    // A patrol is a mission: its robots stay « En mission ».
+    this.robotData.setTraveling(
+      trajectory.id,
+      trajectory.status === TrajectoryStatus.Running && !trajectory.patrol,
+    );
     this.blockedAlerts.update((alerts) => {
       const others = alerts.filter((alert) => alert.id !== trajectory.id);
       return trajectory.status === TrajectoryStatus.Blocked ? [...others, trajectory] : others;

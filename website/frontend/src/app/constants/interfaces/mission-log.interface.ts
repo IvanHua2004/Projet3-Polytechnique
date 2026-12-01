@@ -1,3 +1,4 @@
+import { MissionKind } from '@app/constants/types/mission-kind.type';
 import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { MissionEvent } from '@app/constants/interfaces/mission-event.interface';
 import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
@@ -5,6 +6,7 @@ import { SemanticObject } from '@app/constants/interfaces/semantic-object.interf
 export interface MissionLog {
   id: number;
   startedAt: string;
+  kind: MissionKind;
   events: MissionEvent[];
   distances: Record<string, number>;
   duration: number | null;

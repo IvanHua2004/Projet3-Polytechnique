@@ -25,6 +25,8 @@ inline constexpr const char * DEFAULT_BEHAVIOR = "frontier_exploration";
 inline constexpr const char * NODE_NAME = "state_manager";
 inline constexpr const char * FALLBACK_ROBOT_ID = "go2";
 inline constexpr const char * MAP_FRAME = "map";
+inline constexpr const char * SLAM_NODE = "slam_toolbox";
+inline constexpr const char * SLAM_PAUSED_PARAMETER = "paused_new_measurements";
 
 namespace topics
 {
@@ -39,6 +41,9 @@ inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
 inline constexpr const char * EXPLORATION_STATUS = "exploration_status";
 inline constexpr const char * TRAJECTORY_STATUS = "trajectory_status";
 inline constexpr const char * GEOFENCE = "geofence";
+inline constexpr const char * PATROL_SNAPSHOT = "patrol_snapshot";
+// The mono camera, bridged from Gazebo by robot.launch.py.
+inline constexpr const char * CAMERA = "rgb_image";
 // This robot's own SLAM map, the only one its Nav2 plans on.
 inline constexpr const char * OWN_MAP = "map";
 }  // namespace topics
@@ -55,7 +60,9 @@ inline constexpr const char * DIRECT_RETURN_HOME = "return_home";
 inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_threshold";
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
+inline constexpr const char * START_PATROL = "start_patrol";
 inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
+inline constexpr const char * PAUSE_MAPPING = "slam_toolbox/pause_new_measurements";
 inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 }  // namespace services
@@ -85,6 +92,9 @@ inline constexpr double HOME_Y = 0.0;
 inline constexpr double LOW_BATTERY_THRESHOLD = 30.0;
 inline constexpr int MAX_RTH_RETRIES = 2;
 inline constexpr int TRAJECTORY_ABORT_LIMIT = 1;
+// R.F.29 asks for at least two seconds; one more leaves the camera time to
+// send a frame taken after the body has stopped swaying.
+inline constexpr double PATROL_DWELL_SECONDS = 3.0;
 inline constexpr bool WAIT_FOR_NAV2 = false;
 // No controller to wait for: the real robot has no ros2_control.
 inline constexpr const char * WAIT_FOR_CONTROLLER = "";
@@ -109,6 +119,7 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
+inline constexpr seconds MAPPING_REQUEST_TIMEOUT{10};
 inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
 inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
 inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
@@ -140,5 +151,10 @@ inline constexpr double MIN_GEOFENCE_AREA = 4.0;
 inline constexpr double GEOFENCE_AREA_TOLERANCE = 1e-6;
 // min_x, min_y, max_x, max_y
 inline constexpr std::size_t OPERATING_AREA_SIZE = 4;
+// R.F.29: the robot stands still at least this long at each checkpoint.
+inline constexpr double MIN_PATROL_DWELL_SECONDS = 2.0;
+// With a single checkpoint the robot would photograph the same spot forever
+// without moving: a patrol is a loop.
+inline constexpr std::size_t MIN_PATROL_CHECKPOINTS = 2;
 
 }  // namespace go2_state_manager

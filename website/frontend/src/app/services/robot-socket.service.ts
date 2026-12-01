@@ -4,6 +4,7 @@ import { SocketEvent } from '@app/constants/const/api.const';
 import { STATUS_FOR_STATE } from '@app/constants/const/robot.const';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { Obstacle } from '@app/constants/interfaces/obstacle.interface';
+import { PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
 import { RobotPosition } from '@app/constants/interfaces/robot-position.interface';
 import { SafetyAlert } from '@app/constants/interfaces/safety-alert.interface';
 import { SemanticObject } from '@app/constants/interfaces/semantic-object.interface';
@@ -18,6 +19,7 @@ import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { ObstacleService } from '@app/services/obstacle.service';
+import { PatrolService } from '@app/services/patrol.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { SemanticObjectService } from '@app/services/semantic-object.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
@@ -33,6 +35,7 @@ export class RobotSocketService {
   private readonly semanticObjectData = inject(SemanticObjectService);
   private readonly trajectoryData = inject(TrajectoryService);
   private readonly safetyAlerts = inject(SafetyAlertService);
+  private readonly patrolData = inject(PatrolService);
   private readonly commandData = inject(CommandService);
   private readonly geofence = inject(GeofenceService);
   private readonly socket = io(environment.socketUrl);
@@ -47,6 +50,7 @@ export class RobotSocketService {
     this.socket.io.on('reconnect', () => {
       this.robotData.reload();
       this.safetyAlerts.catchUp();
+      this.patrolData.reload();
     });
 
     this.socket.on(SocketEvent.StateUpdate, (update: StateUpdate) => {
@@ -62,7 +66,12 @@ export class RobotSocketService {
       this.robotData.setBattery(update.id, update.battery);
     });
     this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
-    this.socket.on(SocketEvent.MissionsUpdate, () => this.missionHistory.notifyChanged());
+    // A patrol ends when its robots are all back to idle, which closes its mission.
+    this.socket.on(SocketEvent.MissionsUpdate, () => {
+      this.missionHistory.notifyChanged();
+      this.patrolData.reload();
+    });
+    this.socket.on(SocketEvent.PatrolSnapshot, (snapshot: PatrolSnapshot) => this.patrolData.addSnapshot(snapshot));
     this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
       this.trajectoryData.update(trajectory),
     );

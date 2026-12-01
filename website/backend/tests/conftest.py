@@ -11,9 +11,11 @@ from tinydb.storages import MemoryStorage
 from main import app as flask_app
 
 import extensions
+import socket_events
 from constants.geofence import GEOFENCE_TABLE
 from constants.mission import MISSIONS_TABLE
 from constants.safety_alert import ALERTS_TABLE
+from patrol_snapshots import SnapshotStore
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +32,12 @@ def empty_mission_store(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_map(monkeypatch):
+    """No robot has sent a map yet, whatever an earlier test emitted."""
+    monkeypatch.setattr(socket_events, "latest_map", None)
+
+
+@pytest.fixture(autouse=True)
 def empty_alert_store(monkeypatch):
     """The same for the alerts: none of the tests writes to data/alerts.json."""
     monkeypatch.setattr(extensions.alert_logger, "_alerts", TinyDB(storage=MemoryStorage).table(ALERTS_TABLE))
@@ -40,6 +48,16 @@ def empty_geofence_store(monkeypatch):
     """No zone at first, and none written to data/geofence.json."""
     monkeypatch.setattr(extensions.geofence, "_table", TinyDB(storage=MemoryStorage).table(GEOFENCE_TABLE))
     monkeypatch.setattr(extensions.geofence, "_zone", None)
+
+
+@pytest.fixture(autouse=True)
+def empty_snapshot_store(monkeypatch, tmp_path):
+    """Patrol photos go to a folder of the test's own, never to data/snapshots."""
+    store = SnapshotStore(str(tmp_path / "snapshots"))
+    monkeypatch.setattr(extensions, "snapshot_store", store)
+    monkeypatch.setattr("api_routes.snapshot_store", store)
+    monkeypatch.setattr("socket_events.snapshot_store", store)
+    return store
 
 
 @pytest.fixture

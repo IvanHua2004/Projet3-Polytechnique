@@ -10,6 +10,13 @@ import roslibpy
 
 from constants.geofence import SET_GEOFENCE_TYPE
 from constants.map import MAP_MESSAGE_TYPE, MAP_THROTTLE_MS, MAP_TOPIC
+from constants.patrol import (
+    PATROL_SNAPSHOT_TOPIC,
+    PATROL_SNAPSHOT_TYPE,
+    SNAPSHOT_QOS,
+    SNAPSHOT_QUEUE_LENGTH,
+    START_PATROL_TYPE,
+)
 from constants.obstacle import (
     OBSTACLE_SERVICE_TIMEOUT_SEC,
     REMOVE_OBSTACLE_SERVICE,
@@ -52,6 +59,20 @@ class UnknownRobot(Exception):
     """The robot id is not in ROBOT_IDS."""
 
 
+class _ReliableTopic(roslibpy.Topic):
+    """A topic rosbridge subscribes to with the QoS given, which roslibpy has no argument for."""
+
+    def __init__(self, ros, name, message_type, qos, **options):
+        super().__init__(ros, name, message_type, **options)
+        self._qos = qos
+
+    # Every subscribe request, the first and those sent again after a reconnection, goes through here.
+    def _connect_topic(self, message):
+        if message["op"] == "subscribe":
+            message["qos"] = self._qos
+        super()._connect_topic(message)
+
+
 class _RobotInterface(NamedTuple):
     start: roslibpy.Service
     stop: roslibpy.Service
@@ -59,11 +80,13 @@ class _RobotInterface(NamedTuple):
     return_home: roslibpy.Service
     set_battery_threshold: roslibpy.Service
     follow_trajectory: roslibpy.Service
+    start_patrol: roslibpy.Service
     set_geofence: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
     heartbeat: roslibpy.Topic
     alert: roslibpy.Topic
+    snapshot: roslibpy.Topic
     semantic_objects: roslibpy.Topic
 
 
@@ -163,8 +186,10 @@ class RobotClient:
         return list(merged)
 
     def is_following_trajectory(self, robot_id: str) -> bool:
+        """Whether the robot follows a manual trajectory: a patrol is a mission, stopped like one."""
         with self._status_lock:
-            return self._trajectories.get(robot_id, {}).get("status") == TrajectoryStatus.RUNNING
+            trajectory = self._trajectories.get(robot_id, {})
+            return trajectory.get("status") == TrajectoryStatus.RUNNING and not trajectory["patrol"]
 
     def record_trajectory(self, robot_id, message):
         """Store a trajectory_status message; return it for the dashboard, or None if it did not change."""
@@ -175,9 +200,13 @@ class RobotClient:
             "waypointCount": message.get("waypoint_count", 0),
             "waypoints": [{"x": point["x"], "y": point["y"]} for point in message.get("waypoints") or []],
             "message": message.get("message", ""),
+            "patrol": bool(message.get("patrol", False)),
+            "lap": message.get("lap", 0),
         }
         with self._status_lock:
-            trajectory["mode"] = self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS)
+            # The mode kept is the last manual trajectory's, not a patrol's.
+            trajectory["mode"] = (TrajectoryMode.WAYPOINTS if trajectory["patrol"] else
+                                  self._trajectory_modes.get(robot_id, TrajectoryMode.WAYPOINTS))
             if self._trajectories.get(robot_id) == trajectory:
                 return None
             self._trajectories[robot_id] = trajectory
@@ -274,8 +303,10 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
-    def _subscribe_robots(self, on_message, on_trajectory, on_alert, on_semantic_objects=None):
+    def _subscribe_robots(self, on_message, on_trajectory, on_alert, on_snapshot=None, on_semantic_objects=None):
         for robot_id, robot in self._robots.items():
+            if on_snapshot is not None:
+                robot.snapshot.subscribe(lambda message, robot_id=robot_id: on_snapshot(robot_id, message))
             robot.state.subscribe(
                 lambda message, robot_id=robot_id: on_message(robot_id, message))
             if on_trajectory is not None:
@@ -300,7 +331,7 @@ class RobotClient:
                 on_battery(robot_id, battery)
 
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None, on_online=None, on_slope=None, on_semantic_objects=None):
+                on_alert=None, on_snapshot=None, on_online=None, on_slope=None, on_semantic_objects=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
@@ -315,7 +346,7 @@ class RobotClient:
                 on_online(robot_id)
             self._report_changes(robot_id, message, on_battery, on_slope)
 
-        self._subscribe_robots(on_message, on_trajectory, on_alert, on_semantic_objects)
+        self._subscribe_robots(on_message, on_trajectory, on_alert, on_snapshot, on_semantic_objects)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
         try:
@@ -367,6 +398,12 @@ class RobotClient:
             if not accepted:
                 with self._status_lock:
                     self._trajectory_modes[robot_id] = previous
+
+    def start_patrol(self, robot_id, checkpoints):
+        return self._call(self._robot(robot_id).start_patrol,
+                          {"robot_id": robot_id,
+                           "checkpoints": [{"x": point["x"], "y": point["y"], "z": 0.0} for point in checkpoints]},
+                          SERVICE_TIMEOUT_SEC)
 
     def set_geofence(self, robot_id, zone, validate_only=False):
         """zone: {min, max} in the map frame, or None to remove it."""
@@ -441,6 +478,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/follow_trajectory", FOLLOW_TRAJECTORY_TYPE),
             set_geofence=roslibpy.Service(
                 self._ros, f"/{robot_id}/set_geofence", SET_GEOFENCE_TYPE),
+            start_patrol=roslibpy.Service(
+                self._ros, f"/{robot_id}/start_patrol", START_PATROL_TYPE),
             state=roslibpy.Topic(
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
@@ -449,6 +488,9 @@ class RobotClient:
                 self._ros, f"/{robot_id}/heartbeat", "std_msgs/msg/Empty"),
             alert=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
+            snapshot=_ReliableTopic(
+                self._ros, f"/{robot_id}/{PATROL_SNAPSHOT_TOPIC}", PATROL_SNAPSHOT_TYPE, SNAPSHOT_QOS,
+                queue_length=SNAPSHOT_QUEUE_LENGTH),
             semantic_objects=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{SEMANTIC_OBJECTS_TOPIC_SUFFIX}", SEMANTIC_OBJECTS_TYPE),
         )

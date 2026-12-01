@@ -205,8 +205,8 @@ def test_the_map_is_neither_in_the_log_nor_in_the_list(logger):
     logger.update_map(MAP)
     logger.log("go2_1", RobotState.IDLE)
 
-    assert set(logger.mission(1)) == {"id", "startedAt", "events", "distances", "duration", "robots", "status",
-                                      "semanticObjects"}
+    assert set(logger.mission(1)) == {
+        "id", "startedAt", "kind", "events", "distances", "duration", "robots", "status", "semanticObjects"}
     assert set(logger.missions()[0]) == {
         "id", "startedAt", "kind", "eventCount", "distance", "duration", "robots", "status"}
 

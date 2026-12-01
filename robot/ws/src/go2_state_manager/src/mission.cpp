@@ -99,7 +99,8 @@ bool StateManager::stop_mission()
   }
 
   if (state_ == RobotState::NAVIGATING) {
-    end_trajectory(TrajectoryStatus::CANCELED, "Trajectoire annulée");
+    end_trajectory(
+      TrajectoryStatus::CANCELED, patrol_ ? "Patrouille arrêtée" : "Trajectoire annulée");
     return true;
   }
 

@@ -101,7 +101,8 @@ def test_record_trajectory_reports_only_changes():
 
     assert first == {"id": "go2_1", "status": TrajectoryStatus.BLOCKED, "waypointIndex": 0, "waypointCount": 2,
                      "waypoints": [{"x": 1.0, "y": 2.0}, {"x": 3.0, "y": 4.0}],
-                     "message": "Waypoint 1 cannot be reached", "mode": TrajectoryMode.WAYPOINTS}
+                     "message": "Waypoint 1 cannot be reached", "patrol": False, "lap": 0,
+                     "mode": TrajectoryMode.WAYPOINTS}
     assert robots.record_trajectory("go2_1", status_message(3)) is None
     assert robots.trajectories() == [first]
 
@@ -194,7 +195,7 @@ def test_a_refused_trajectory_keeps_the_previous_mode(monkeypatch):
 
 def _blocked(robot_id="go2_1"):
     return {"id": robot_id, "status": TrajectoryStatus.BLOCKED, "waypointIndex": 1, "waypointCount": 2,
-            "waypoints": WAYPOINTS, "message": "Waypoint 2 cannot be reached"}
+            "waypoints": WAYPOINTS, "message": "Waypoint 2 cannot be reached", "patrol": False, "lap": 0}
 
 
 def test_an_exploration_is_still_listed_as_a_mission(client, monkeypatch):
