@@ -127,3 +127,45 @@ TEST_F(StateManagerTest, FallingWhileNavigatingCancelsTrajectory)
 
   EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::CANCELED);
 }
+
+TEST_F(StateManagerTest, ADropOnTheWayBlocksTheTrajectory)
+{
+  start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0), waypoint(2.0, 0.0)});
+  manager->trajectory_index_ = 1;
+  go2_msgs::msg::SafetyAlert stop;
+  stop.cause = go2_msgs::msg::SafetyAlert::CLIFF;
+  stop.distance = 0.9f;
+
+  manager->cliff_stop_callback(stop);
+
+  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::BLOCKED);
+  EXPECT_EQ(
+    manager->trajectory_message_,
+    "Vide détecté à 0,90 m devant le robot, en route vers le point 2");
+}
+
+TEST_F(StateManagerTest, ADropJustAfterAWaypointWasSentIsLeftToTheTurn)
+{
+  start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0)});
+  manager->trajectory_goal_sent_at_ = manager->get_clock()->now();
+  go2_msgs::msg::SafetyAlert stop;
+  stop.cause = go2_msgs::msg::SafetyAlert::CLIFF;
+
+  manager->cliff_stop_callback(stop);
+
+  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
+}
+
+TEST_F(StateManagerTest, ADropDoesNotEndWhatIsNotATrajectory)
+{
+  go2_msgs::msg::SafetyAlert stop;
+  stop.cause = go2_msgs::msg::SafetyAlert::CLIFF;
+  ASSERT_TRUE(manager->start_mission("frontier_exploration"));
+  const auto state = manager->state_;
+
+  manager->cliff_stop_callback(stop);
+
+  EXPECT_EQ(manager->state_, state);
+  EXPECT_EQ(manager->trajectory_status_, go2_msgs::msg::TrajectoryStatus::IDLE);
+}

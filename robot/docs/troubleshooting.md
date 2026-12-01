@@ -35,7 +35,7 @@
 | Walking robots fall at random, several at the same moment, mostly onto their backs | The leg controllers were running on `/clock`, and the clock bridge stalled. `go2_controller` fixes it; rebuild it and check `ros_control.yaml` still names `go2_controller/SerializedJointTrajectoryController`. Why: [multi-robot](multi-robot.md#why-the-leg-controller-is-not-the-stock-one) |
 | A robot stands still in a narrow spot, its logs repeating `Robot to approach`, `Failed to make progress`, spin `Exceeded time allowance` | The collision monitor's zone holds a wall, and `approach` then refuses every command. Check `ros2 topic echo /go2_1/collision_monitor_state`, and that the zone reaches past 0.30 m only in the direction of travel (why: the comment above `SafetyZone` in `nav2_params.yaml`) |
 | Robot navigates for a while, then everything downstream goes strange at once | Check it is not on its back: `ros2 topic echo /odom/ground_truth --once`. Upside down, the Velodyne sees sky and floor, so `/scan`, the map and the planner all fail together and none of them is the cause |
-| `map_saver_cli` ends with `Failed to spin map subscription` | No map arrived within `save_map_timeout` (2 s by default). With two robots there is no `/map`: pass `-t /go2_1/map`, and `--ros-args -p save_map_timeout:=10.0`. See [saving a map](mapping.md#how) |
+| `map_saver_cli` ends with `Failed to spin map subscription` | No map arrived within `save_map_timeout` (2 s by default). Pass `--ros-args -p save_map_timeout:=10.0`, and `-t /go2_1/map` when saving a single robot's SLAM map instead of `map_merger`'s `/map`. See [saving a map](mapping.md#how) |
 | A freshly saved map is "not found" through `$(find-pkg-share go2_nav)` | `--symlink-install` only links files that existed at build time. Run `colcon build --packages-select go2_nav` |
 | `pgrep -c -f "gz sim"` reports processes but nothing is running | Zombies left by a previous launch. `ps -eo pid,stat,comm` shows them as `Z`. Fixed by `init: true` in `docker-compose.yml`, which needs the container recreated to take effect |
 | `docker compose stop` or `restart` says "permission denied" | Snap Docker's AppArmor profile went stale, usually after a kernel change. `sudo snap restart docker` reloads it and fixes it outright. See [the note below](#a-note-on-snap-docker-and-permission-denied) |
@@ -166,9 +166,12 @@ itself, while the physics server and the sensors are fine headless.
 
 Either way, expect a real time factor below 1.0. Judge whether something works
 by looking at topic activity rather than by how smooth the animation is, and use
-simulation time rather than the wall clock. The launch files start with the
-RealSense D455 and the 4D Lidar L1 turned off for the same reason. The Velodyne
-stays on because SLAM and Nav2 need it.
+simulation time rather than the wall clock. The launch files turn the 4D Lidar
+L1 off (`disable_lidar_l1:=true`), `exploration.launch.py` turns the RGB camera
+off (`disable_camera:=true`), and the RealSense D455 runs at a reduced
+`160x120` 10 Hz resolution for `cliff_guard` (disable it with
+`disable_d455:=true` only when benchmarking without cliff protection). The
+Velodyne stays on because SLAM, `rko_lio`, and Nav2 need it.
 
 Navigation is the most sensitive to this. Nav2's timeouts assume something close
 to real time, so a slow simulation can make the controller server report that it

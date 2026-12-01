@@ -58,6 +58,12 @@
           <span class="select-indicator" aria-hidden="true"></span>
         </div>
 
+        @if (slopeLabel[robot.slope]; as slope) {
+          <p [class]="'slope-indicator slope-' + robot.slope.toLowerCase()" role="status">
+            {{ slope }}
+          </p>
+        }
+
         <div class="battery">
           <div class="battery-head">
             <p class="battery-label">Batterie</p>

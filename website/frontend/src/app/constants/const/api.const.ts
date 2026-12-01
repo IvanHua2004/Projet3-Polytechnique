@@ -9,6 +9,8 @@ export enum SocketEvent {
   SafetyAlert = 'safety_alert',
   CommandProgress = 'command_progress',
   GeofenceUpdate = 'geofence_update',
+  SlopeUpdate = 'slope_update',
+  SemanticObjectsUpdate = 'semantic_objects_update',
 }
 
 export enum ApiEndpoint {

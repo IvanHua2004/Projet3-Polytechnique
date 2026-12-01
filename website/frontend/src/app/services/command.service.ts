@@ -23,12 +23,19 @@ export class CommandService {
   private readonly planStatus = signal<CommandStatus | null>(null);
   private readonly busy = signal(false);
   private readonly failure = signal<string | null>(null);
+  // Folded by default; kept here so that a plan opening another page keeps it as it was.
+  private readonly isExpanded = signal(false);
 
   readonly plan = this.currentPlan.asReadonly();
   readonly statuses = this.stepStatuses.asReadonly();
   readonly status = this.planStatus.asReadonly();
   readonly sending = this.busy.asReadonly();
   readonly error = this.failure.asReadonly();
+  readonly expanded = this.isExpanded.asReadonly();
+
+  toggleExpanded(): void {
+    this.isExpanded.update((expanded) => !expanded);
+  }
 
   interpret(text: string): void {
     const instruction = text.trim();
