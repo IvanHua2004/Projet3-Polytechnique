@@ -38,6 +38,8 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersReturnToBaseF
   spin_nodes();
   ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
 
+  odom->pose.pose.position.x = 4.0;
+  manager->odom_callback(odom);
   manager->fallback_service_->set_fallback_behavior("return_to_base");
   manager->fallback_service_->heartbeat_received_ = true;
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
@@ -91,6 +93,8 @@ TEST_F(StateManagerTest, GroundStationLossWhileAlreadyReturningContinuesSafely)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
 
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
   EXPECT_TRUE(manager->return_home());
   EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
 
@@ -205,6 +209,8 @@ TEST_F(StateManagerTest, ReturnToBaseFallbackNav2FailureHaltsRobotInError)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
 
+  odom->pose.pose.position.x = 2.0;
+  manager->odom_callback(odom);
   manager->fallback_service_->set_fallback_behavior("return_to_base");
   manager->fallback_service_->heartbeat_received_ = true;
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
