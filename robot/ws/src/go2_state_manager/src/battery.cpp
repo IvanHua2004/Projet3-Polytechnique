@@ -29,7 +29,7 @@ void StateManager::stop_for_depleted_battery()
   base_->set_navigation_active(false);
   cancel_rth_retry();
   cancel_rth_goal();
-  stop_active_behavior();
+  missions_->stop_active();
   base_->stop();
   state_machine_.transition_to(
     RobotState::IDLE, "Battery depleted; mission stopped and robot halted");
@@ -38,7 +38,7 @@ void StateManager::stop_for_depleted_battery()
 
 void StateManager::return_home_on_low_battery()
 {
-  const bool mission_pending = mission_start_pending_ || mission_stop_pending_;
+  const bool mission_pending = missions_->pending();
   if (!battery_monitor_.should_trigger_return_home(state_machine_.state(), mission_pending,
       away_from_home()))
   {

@@ -30,7 +30,7 @@ std::string StateManager::trajectory_refusal(
   if (!readiness_->ready()) {
     return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
-  if (!state_machine_.is(RobotState::IDLE) || mission_start_pending_ || mission_stop_pending_) {
+  if (!state_machine_.is(RobotState::IDLE) || missions_->pending()) {
     return "Le robot est occupé";
   }
   if (is_battery_low()) {

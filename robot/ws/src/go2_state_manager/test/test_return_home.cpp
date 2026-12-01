@@ -73,12 +73,12 @@ TEST_F(StateManagerTest, ReturnHomeCancelsActiveExploration)
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
   ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
-  EXPECT_EQ(manager->active_algorithm_, "frontier_exploration");
+  EXPECT_EQ(manager->missions_->active_algorithm_, "frontier_exploration");
 
   EXPECT_TRUE(manager->return_home());
   spin_nodes();
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
-  EXPECT_TRUE(manager->active_algorithm_.empty());
+  EXPECT_TRUE(manager->missions_->active_algorithm_.empty());
 }
 
 TEST_F(StateManagerTest, ReturnHomeCompletesWhenReturningWithinOneMeter)

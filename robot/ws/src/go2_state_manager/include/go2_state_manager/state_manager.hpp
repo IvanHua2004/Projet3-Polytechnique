@@ -22,9 +22,7 @@
 #include "go2_msgs/srv/set_battery_threshold.hpp"
 #include "go2_msgs/srv/set_geofence.hpp"
 #include "go2_msgs/srv/start_patrol.hpp"
-#include "go2_msgs/srv/start_exploration.hpp"
 #include "go2_msgs/srv/start_mission.hpp"
-#include "go2_msgs/srv/stop_exploration.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
 #include "go2_nav/map_reach.hpp"
@@ -39,6 +37,7 @@
 #include "go2_state_manager/identify_gesture_player.hpp"
 #include "go2_state_manager/internals.hpp"
 #include "go2_state_manager/mapping_pauser.hpp"
+#include "go2_state_manager/mission_runner.hpp"
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/progress.hpp"
 #include "go2_state_manager/readiness_monitor.hpp"
@@ -82,8 +81,6 @@ STATE_MANAGER_INTERNALS:
   bool start_mission(const std::string & algorithm_id);
   void record_current_pose_as_home(const std::string & context);
   bool stop_mission();
-  bool stop_active_behavior(
-    rclcpp::Client<go2_msgs::srv::StopExploration>::CallbackType on_stopped = nullptr);
   void start_mission_callback(
     const std::shared_ptr<go2_msgs::srv::StartMission::Request> request,
     std::shared_ptr<go2_msgs::srv::StartMission::Response> response);
@@ -179,12 +176,6 @@ STATE_MANAGER_INTERNALS:
   void update_slope(const sensor_msgs::msg::Imu & message);
   void report_fall(const Tilt & tilt);
 
-  struct BehaviorClients
-  {
-    rclcpp::Client<go2_msgs::srv::StartExploration>::SharedPtr start;
-    rclcpp::Client<go2_msgs::srv::StopExploration>::SharedPtr stop;
-  };
-
   std::string robot_id_;
   BatteryMonitor battery_monitor_;
   HomePoseTracker home_tracker_;
@@ -193,6 +184,7 @@ STATE_MANAGER_INTERNALS:
   StateMachine state_machine_;
   std::unique_ptr<RobotBase> base_;
   std::unique_ptr<ReadinessMonitor> readiness_;
+  std::unique_ptr<MissionRunner> missions_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
   std::unique_ptr<MappingPauser> mapping_;
 
@@ -200,9 +192,6 @@ STATE_MANAGER_INTERNALS:
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   SlopeDetector slope_detector_{SlopeThresholds{}};
-  bool mission_start_pending_{false};
-  bool mission_stop_pending_{false};
-  std::string active_algorithm_;
   int consecutive_aborts_{0};
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
@@ -241,7 +230,6 @@ STATE_MANAGER_INTERNALS:
   bool rth_stop_pending_{false};
   FallDetector fall_detector_;
   IdentifyGesture identify_gesture_;
-  std::map<std::string, BehaviorClients> behavior_clients_;
 
   rclcpp::Publisher<RobotState>::SharedPtr publisher_;
   rclcpp::Publisher<TrajectoryStatus>::SharedPtr trajectory_status_publisher_;

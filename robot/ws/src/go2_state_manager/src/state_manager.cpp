@@ -120,6 +120,7 @@ void StateManager::create_interfaces()
   const std::string robot_prefix = "/" + robot_id_ + "/";
   publisher_ = create_publisher<RobotState>(topics::STATE, QUEUE_DEPTH);
   base_ = std::make_unique<RobotBase>(*this, moving_speed_threshold_);
+  missions_ = std::make_unique<MissionRunner>(*this, robot_id_);
   identify_ = std::make_unique<IdentifyGesturePlayer>(
     *this, state_machine_, *base_, identify_gesture_);
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
@@ -190,11 +191,6 @@ void StateManager::create_interfaces()
       reaim_geofence_entry();
       mapping_->sync();
     });
-  for (const auto & [algorithm_id, definition] : BEHAVIORS) {
-    auto & clients = behavior_clients_[algorithm_id];
-    clients.start = create_client<go2_msgs::srv::StartExploration>(definition.start_service);
-    clients.stop = create_client<go2_msgs::srv::StopExploration>(definition.stop_service);
-  }
   exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
     topics::EXPLORATION_STATUS, QUEUE_DEPTH,
     std::bind(&StateManager::exploration_status_callback, this, _1));

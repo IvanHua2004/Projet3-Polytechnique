@@ -118,8 +118,8 @@ bool StateManager::return_home()
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions
   rth_stop_pending_ = true;
-  const bool waiting_for_stop = stop_active_behavior(
-    [this](rclcpp::Client<go2_msgs::srv::StopExploration>::SharedFuture) {
+  const bool waiting_for_stop = missions_->stop_active(
+    [this]() {
       rth_stop_pending_ = false;
       if (!state_machine_.is(RobotState::RETURNING)) {
         return;

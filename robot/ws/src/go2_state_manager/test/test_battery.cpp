@@ -48,7 +48,7 @@ TEST_F(StateManagerTest, AutomaticRTHTriggeredWhenBatteryHitsThresholdDuringExpl
   manager->publish_state();
   manager->return_home_on_low_battery();
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
-  EXPECT_TRUE(manager->active_algorithm_.empty());
+  EXPECT_TRUE(manager->missions_->active_algorithm_.empty());
 }
 
 TEST_F(StateManagerTest, AutomaticRTHNotTriggeredWhenIdleAtHome)

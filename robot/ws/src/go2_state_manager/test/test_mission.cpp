@@ -11,12 +11,12 @@ using namespace std::chrono_literals;
 TEST_F(StateManagerTest, StartAndStopMissionTransitionStates)
 {
   EXPECT_TRUE(manager->start_mission("frontier_exploration"));
-  EXPECT_TRUE(manager->mission_start_pending_);
+  EXPECT_TRUE(manager->missions_->start_pending_);
   spin_nodes();
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   EXPECT_TRUE(manager->stop_mission());
-  EXPECT_TRUE(manager->mission_stop_pending_);
+  EXPECT_TRUE(manager->missions_->stop_pending_);
   spin_nodes();
   EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->base_->navigation_active_);

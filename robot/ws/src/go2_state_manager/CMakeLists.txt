@@ -48,6 +48,7 @@ set(STATE_MANAGER_SOURCES
   src/imu.cpp
   src/mapping_pauser.cpp
   src/mission.cpp
+  src/mission_runner.cpp
   src/odometry.cpp
   src/patrol.cpp
   src/readiness_monitor.cpp

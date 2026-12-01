@@ -25,7 +25,7 @@ void StateManager::report_fall(const Tilt & tilt)
   // or it keeps sending velocity commands to a robot lying on its side.
   base_->set_navigation_active(false);
   reset_return_home();
-  stop_active_behavior();
+  missions_->stop_active();
   base_->stop();
 
   // The alert goes out before ERROR: the ground station ends the robot's

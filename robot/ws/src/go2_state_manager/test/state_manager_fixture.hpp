@@ -54,7 +54,7 @@ protected:
         response->message = "Exploration stopped";
       });
     spin_nodes();
-    const auto & exploration = manager->behavior_clients_.at("frontier_exploration");
+    const auto & exploration = manager->missions_->clients_.at("frontier_exploration");
     ASSERT_TRUE(exploration.start->wait_for_service(std::chrono::seconds(5)));
     ASSERT_TRUE(exploration.stop->wait_for_service(std::chrono::seconds(5)));
   }
