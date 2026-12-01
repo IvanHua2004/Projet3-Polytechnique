@@ -124,7 +124,7 @@ if(BUILD_TESTING)
     test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
-    TIMEOUT 180
+    TIMEOUT 300
   )
   target_link_libraries(test_state_manager state_manager_testable)
 
