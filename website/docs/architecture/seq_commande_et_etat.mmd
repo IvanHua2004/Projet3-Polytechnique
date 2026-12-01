@@ -1,26 +1,34 @@
-%% Commande de l'opérateur et retour d'état vers tous les navigateurs (R.F.1, R.F.2, R.F.3).
+%% Commande de l'opérateur et retour d'état temps réel vers tous les navigateurs (R.F.1–R.F.3, R.F.6, R.F.7, R.F.21).
 %%{init: {"theme": "base", "sequence": {"mirrorActors": false}, "themeVariables": {"fontFamily": "Arial", "actorBkg": "#e4e4e4", "actorBorder": "#555555", "actorTextColor": "#111111", "actorLineColor": "#777777", "signalColor": "#333333", "signalTextColor": "#111111", "noteBkgColor": "#f3f3f3", "noteBorderColor": "#777777", "noteTextColor": "#111111", "labelBoxBkgColor": "#d4d4d4", "labelBoxBorderColor": "#555555", "labelTextColor": "#111111", "loopTextColor": "#111111", "activationBkgColor": "#d4d4d4"}}}%%
 sequenceDiagram
   actor OP as Opérateur
-  participant UI as Interface opérateur
-  participant API as api_routes
+  participant UI as Interface Angular
+  participant API as api_routes / fleet
+  participant LLM as Ollama (optionnel, R.F.21)
   participant RC as robot_client
-  participant RB as rosbridge
+  participant RB as rosbridge :9090
   participant SOCK as socket_events
 
-  Note over OP: clique « Lancer la mission », « Terminer la mission » ou « Identifier »
-  OP->>UI: commande, robots sélectionnés
-  UI->>API: POST /api/mission/start, stop ou /api/robots/:id/identify
-  loop pour chaque robot visé
-    API->>RC: start_mission, stop_mission ou identify
-    RC->>RB: service /robotN/...
+  opt Instruction en langage naturel (R.F.21)
+    OP->>UI: saisit une instruction FR/EN
+    UI->>API: POST /api/command/interpret
+    API->>LLM: /api/chat (qwen2.5:3b, schéma JSON)
+    LLM-->>API: { summary, steps }
+    API-->>UI: plan proposé
+    OP->>UI: confirme le plan -> POST /api/command/execute
+  end
+
+  Note over OP,UI: Commande directe (Lancer, Terminer, Retour base, Identifier, Trajectoire, Geofence)
+  OP->>UI: action opérateur
+  UI->>API: requête HTTP /api/...
+  par appel parallèle par robot visé (ThreadPoolExecutor)
+    API->>RC: start_mission, stop_mission, return_home, identify, ...
+    RC->>RB: service /go2_N/...
     RB-->>RC: { success, message }
   end
-  API-->>UI: 200, 409 ou 503, un résultat par robot
-  RB-)RC: robot_state, 1 Hz
-  RC->>RC: mémorise état et batterie
-  alt l'état a changé
-    RC->>SOCK: emit_state_update
-    SOCK-)UI: state_update { id, state }, à tous les navigateurs
-  end
-  Note over RC,SOCK: aucun message pendant 3 s : robot OFFLINE, diffusé de la même façon
+  API-->>UI: 200, 409 ou 503 (un résultat par robot)
+
+  RB-)RC: /go2_N/robot_state (2 Hz), /map, /go2_N/safety_alert, /go2_N/trajectory_status
+  RC->>RC: mémorise état, batterie, position, distance et alertes
+  SOCK-)UI: state_update, battery_update, robot_positions, map_update, safety_alert, trajectory_update
+  Note over RC,SOCK: aucun robot_state pendant 3 s : robot marqué OFFLINE et diffusé à tous les navigateurs

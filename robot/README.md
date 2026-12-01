@@ -23,11 +23,11 @@ past that lives in [`docs/`](docs/):
 
 | Guide | Read it when |
 |---|---|
-| [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `node_controller`, adding a mission algorithm |
+| [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `state_manager`, `node_controller`, adding a mission algorithm |
 | [nav2-settings.md](docs/nav2-settings.md) | why each Nav2 setting has its value, with the measurements |
 | [semantic-map.md](docs/semantic-map.md) | semantic object categories, camera detection, and 2D map projection |
-| [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, health checks, the settings navigation depends on |
-| [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
+| [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, cliff guard, geofencing, health checks, the settings navigation depends on |
+| [mapping.md](docs/mapping.md) | building and saving a map, lidar odometry, map merging, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |
 | [multi-robot.md](docs/multi-robot.md) | running several namespaced robots in one world |
 | [development.md](docs/development.md) | creating packages, building, naming, linters, unit tests, architecture diagrams, vendored code |
@@ -348,8 +348,10 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 |---|---|---|
 | `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
 | `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
-| `nav_stagger_sec` | `15` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
-| `disable_camera` | `false` | Leave out the mono camera, which only a patrol (R.F.29) uses, to spare Gazebo |
+| `startup_stagger_sec` | `0.0` | Seconds between spawning consecutive robots |
+| `nav_startup_delay_sec` | `15.0` | Seconds between spawning a robot and starting its SLAM/Nav2 stack |
+| `nav_stagger_sec` | `15.0` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
+| `disable_camera` | `false` | Leave out the RGB camera, which the semantic map and patrols (R.F.29) use, to spare Gazebo |
 
 `sim.launch.py` also takes:
 
@@ -358,6 +360,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
+| `disable_camera` | `false` | Leave out the mono/RGB camera |
 | `disable_d455` | `false` | Leave out the RealSense depth camera, and with it the stop short of a drop |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
@@ -504,9 +507,9 @@ toolbar's box, sphere and cylinder are not followed, and a robot can push them.
 | | `map_world` | Frontier exploration |
 |---|---|---|
 | Purpose | test tool | the mission (R.F.4) |
-| Knows the world | yes, reads the `.sdf` | no, follows frontiers in its own map |
+| Knows the world | yes, reads the `.sdf` | no, follows frontiers on the merged `/map` |
 | Robots | one, simulation only | one or more, simulation or real |
-| Output | a saved reference map | a live map per robot |
+| Output | a saved reference map | a live SLAM map per robot (`/go2_N/map`), merged onto `/map` by `map_merger` |
 
 `compare_maps` scores an exploration against the `map_world` reference. With
 one robot, the same seed gives the same world:
@@ -642,9 +645,11 @@ already caused real failures.
 
 The transform tree is `map` to `odom` to `base_footprint` to `base_link`. Once a
 namespace is in play under SLAM, each robot gets its own map frame:
-`map` to `go2_1/map` to `go2_1/odom` and so on. `odom` to
+`map` to `go2_1/map` to `go2_1/odom` and so on, while `map_merger` combines
+their `/go2_N/map` grids onto the shared `/map`. `odom` to
 `base_footprint` comes from two `robot_localization` EKF nodes started by
-`robot.launch.py`. `map` to `odom` is owned by slam_toolbox while mapping and
+`robot.launch.py`, fused with `rko_lio` lidar-inertial odometry when the
+Velodyne is enabled. `map` to `odom` is owned by slam_toolbox while mapping and
 by AMCL while navigating, so the simulator's own static publisher for that edge
 has to be switched off. `slam.launch.py` and `nav.launch.py` do that by passing
 `publish_map_odom_tf:=false`. If you write a launch file that starts the
@@ -653,10 +658,13 @@ between two publishers and SLAM will look like it is drifting.
 
 The Velodyne is a 3D lidar publishing `PointCloud2` on
 `/velodyne_points/points`, but slam_toolbox and the Nav2 costmaps consume
-`LaserScan`. `go2_nav/launch/scan_converter.launch.py` flattens one into the
-other on `/scan`. Its height band in `config/pointcloud_to_laserscan.yaml` is
-the setting most likely to need tuning: too low and the ground reads as a wall
-of obstacles, too high and low obstacles are missed.
+`LaserScan` (plus a ground-filtered 3D cloud). `go2_nav/launch/scan_converter.launch.py`
+runs `ground_filter` first to strip sloped ground on hills, then flattens the
+obstacle cloud into `/scan` via `pointcloud_to_laserscan` (and splits out peer
+robots via `robot_scan_filter` in multi-robot runs). Its height band in
+`config/pointcloud_to_laserscan.yaml` is the setting most likely to need tuning:
+too low and the ground reads as a wall of obstacles, too high and low obstacles
+are missed.
 
 Velocity commands reach the robot as
 `controller_server` to `/cmd_vel_nav` to `velocity_smoother` to
@@ -671,4 +679,5 @@ and the remap that feeds CHAMP is relative for exactly that reason.
 
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier
-explorer works that way, and `node_controller` cancels its goals on stop.
+explorer works that way, and `state_manager` stops the active behavior and
+publishes zero velocity on stop or return-to-home.

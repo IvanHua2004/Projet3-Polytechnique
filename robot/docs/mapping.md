@@ -125,18 +125,18 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
 ```bash
-# one robot (slam.launch.py): its map is on /map
+# one robot (slam.launch.py), or the merged fleet map in exploration.launch.py: /map
 ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map --ros-args -p save_map_timeout:=10.0
 
-# exploration.launch.py: every robot is namespaced, go2_1 even when alone, so
-# there is no /map, one map per robot
+# exploration.launch.py: each robot also publishes its own SLAM map under /go2_N/map,
+# while map_merger combines them onto /map
 ros2 run nav2_map_server map_saver_cli -t /go2_1/map -f /home/ws/trials/maps/go2_1 --ros-args -p save_map_timeout:=10.0
 ros2 run nav2_map_server map_saver_cli -t /go2_2/map -f /home/ws/trials/maps/go2_2 --ros-args -p save_map_timeout:=10.0
 ```
 
 | Argument | Meaning |
 |---|---|
-| `-t /go2_1/map` | The map topic, `map` by default. With two robots there is no `/map`, only one per namespace |
+| `-t /go2_1/map` | The map topic, `map` by default. In `exploration.launch.py`, `/map` is `map_merger`'s merged fleet map and `/go2_N/map` is robot `N`'s individual SLAM grid |
 | `-f <path>` | Where to write, without extension, relative to the current directory: `<path>.pgm` (the image) and `<path>.yaml` (resolution, origin, thresholds) |
 | `--ros-args -p save_map_timeout:=10.0` | Seconds to wait for the map, 2 by default. In a two-robot simulation a new process takes longer than that to find the map's publisher |
 | `--fmt png` | Image format, `pgm` by default |

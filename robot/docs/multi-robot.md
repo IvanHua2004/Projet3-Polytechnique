@@ -55,8 +55,12 @@ RViz while Gazebo shows them metres apart. The tree is:
 map -> go2_N/map -> go2_N/odom -> go2_N/base_footprint -> go2_N/base_link
 ```
 
-The maps are not merged: where two robots map the same place, the two grids
-line up only as well as their odometry did.
+`exploration.launch.py` also starts `map_merger` (`go2_nav`), which places each
+robot's `/go2_N/map` into the shared `map` frame using `/tf_static` and
+publishes the combined `OccupancyGrid` on `/map` at 1 Hz (consumed by
+`frontier_explorer_node` and forwarded by `rosbridge` to the ground station).
+Where two robots map the same place, the grids align cleanly thanks to
+`rko_lio` lidar-inertial odometry ([mapping.md](mapping.md#lidar-odometry)).
 
 Each robot knows where the others are from the shared TF tree, and
 `robot_scan_filter` uses it to split its `scan` in two, treating every
@@ -138,9 +142,12 @@ ros2 service call /go2_2/start_mission go2_msgs/srv/StartMission "{}"
 ```
 
 `start_mission` and `stop_mission` come from `node_controller`, which starts
-with the web bridge (`web_bridge:=true`, the default). Without it, call the
-mission manager directly: `/go2_1/mission_manager/start` with
-`"{robot_id: go2_1}"`.
+with the web bridge (`web_bridge:=true`, the default) and forwards to
+`state_manager_node` (`go2_state_manager`). Without `node_controller`, call the
+state manager directly: `/go2_1/mission_manager/start` with
+`"{robot_id: go2_1}"` (and `/go2_1/return_home`, `/go2_1/identify`,
+`/go2_1/follow_trajectory`, `/go2_1/set_geofence` are always served directly by
+`state_manager_node`).
 
 Each mission service controls only the robot named in its path. Wait until that
 robot's Nav2 lifecycle nodes and `joint_group_effort_controller` are active

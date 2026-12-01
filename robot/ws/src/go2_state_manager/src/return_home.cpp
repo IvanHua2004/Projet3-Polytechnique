@@ -1,11 +1,12 @@
 // Copyright 2026 INF3995-102
 #include <functional>
-#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "go2_state_manager/pose_math.hpp"
 #include "go2_state_manager/state_manager.hpp"
+#include "tf2/exceptions.h"
 
 namespace go2_state_manager
 {
@@ -58,35 +59,47 @@ void StateManager::abort_return_home(const std::string & reason)
   transition_to(RobotState::ERROR, reason);
 }
 
-double StateManager::current_home_frame_x() const
+std::optional<geometry_msgs::msg::Pose> StateManager::current_pose_in_home_frame() const
 {
-  return configured_home_ ?
-         configured_home_x_ + pose_.position.x - initial_odom_pose_.position.x :
-         pose_.position.x;
+  const std::string target_frame = home_tracker_.effective_frame_id();
+  if (tf_buffer_) {
+    try {
+      const auto transform =
+        tf_buffer_->lookupTransform(target_frame, robot_frame_, tf2::TimePointZero).transform;
+      geometry_msgs::msg::Pose pose;
+      pose.position.x = transform.translation.x;
+      pose.position.y = transform.translation.y;
+      pose.position.z = transform.translation.z;
+      pose.orientation = transform.rotation;
+      return pose;
+    } catch (const tf2::TransformException & ex) {
+      // Fall back to odometry below when the TF transform is not available yet.
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), timing::TF_FALLBACK_LOG_THROTTLE_MS,
+        "TF lookup %s -> %s failed (%s); falling back to odometry",
+        target_frame.c_str(), robot_frame_.c_str(), ex.what());
+    }
+  }
+  if (!has_odom_) {
+    return std::nullopt;
+  }
+  return home_tracker_.odom_pose_in_home_frame(pose_);
 }
 
-double StateManager::current_home_frame_y() const
+std::optional<double> StateManager::distance_to_home() const
 {
-  return configured_home_ ?
-         configured_home_y_ + pose_.position.y - initial_odom_pose_.position.y :
-         pose_.position.y;
-}
-
-double StateManager::distance_to_home() const
-{
-  return planar_distance(
-    current_home_frame_x(), current_home_frame_y(), home_pose_.position.x, home_pose_.position.y);
+  return home_tracker_.distance_to_home(current_pose_in_home_frame());
 }
 
 bool StateManager::rth_arrived() const
 {
-  return distance_to_home() <= home_tolerance_;
+  return home_tracker_.is_within_tolerance(distance_to_home());
 }
 
 bool StateManager::return_home()
 {
-  if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING || !has_initial_pose_ ||
-    !ready())
+  if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING ||
+    !home_tracker_.has_home_pose() || !ready())
   {
     return false;
   }
@@ -97,16 +110,11 @@ bool StateManager::return_home()
     return false;
   }
 
-  if (geofence_) {
-    apply_geofence(std::nullopt);
-  }
+  clear_geofence_state();
   reset_return_home();
   // Whoever started it, a return under the threshold is the one the battery calls for.
-  if (battery_percent_ <= low_battery_threshold_) {
-    low_battery_return_sent_ = true;
-  }
+  battery_monitor_.on_return_home_started();
   rth_progress_ = Progress{};
-  reentry_pending_ = false;
 
   transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
 
@@ -151,8 +159,8 @@ void StateManager::send_return_home_goal()
   rth_goal_id_.clear();
   NavigateToPose::Goal goal;
   goal.pose.header.stamp = rclcpp::Time(0);
-  goal.pose.header.frame_id = home_frame_id_.empty() ? MAP_FRAME : home_frame_id_;
-  goal.pose.pose = home_pose_;
+  goal.pose.header.frame_id = home_tracker_.effective_frame_id();
+  goal.pose.pose = home_tracker_.home_pose();
   if (is_unset(goal.pose.pose.orientation)) {
     goal.pose.pose.orientation.w = 1.0;
   }
@@ -220,26 +228,41 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
     return;
   }
 
-  const double dist = distance_to_home();
+  const std::optional<double> dist = distance_to_home();
   const bool aborted = result.code == rclcpp_action::ResultCode::ABORTED;
   // Any 1 m gained on the best so far, not on the last try, starts the count again.
-  if (aborted) {
-    rth_progress_.record(dist);
+  if (aborted && dist) {
+    rth_progress_.record(*dist);
   }
   const bool retry = aborted && rth_progress_.misses < abort_limit_;
-  if (result.code == rclcpp_action::ResultCode::SUCCEEDED || rth_arrived()) {
-    RCLCPP_INFO(
-      get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
-      dist, home_tolerance_);
+  const double tolerance = home_tracker_.tolerance();
+  if (result.code == rclcpp_action::ResultCode::SUCCEEDED ||
+    home_tracker_.is_within_tolerance(dist))
+  {
+    if (dist) {
+      RCLCPP_INFO(
+        get_logger(), "Return-to-home navigation succeeded (dist=%.2f <= %.2f).",
+        *dist, tolerance);
+    } else {
+      RCLCPP_INFO(get_logger(), "Return-to-home navigation succeeded (pose unavailable).");
+    }
     complete_return_home();
   } else if (retry) {
     // Nav2 also aborts on a passing hiccup, such as a late transform under load.
     ++rth_progress_.misses;
-    RCLCPP_WARN(
-      get_logger(),
-      "Return-home navigation aborted (dist=%.2f), sending it again in %d s (%d/%d).",
-      dist, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
-      rth_progress_.misses, abort_limit_);
+    if (dist) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation aborted (dist=%.2f), sending it again in %d s (%d/%d).",
+        *dist, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
+        rth_progress_.misses, abort_limit_);
+    } else {
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation aborted (pose unavailable), sending it again in %d s (%d/%d).",
+        static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()),
+        rth_progress_.misses, abort_limit_);
+    }
     rth_retry_timer_ = create_wall_timer(
       timing::RTH_ABORT_RETRY_DELAY,
       [this]() {
@@ -249,13 +272,21 @@ void StateManager::rth_result_callback(const GoalHandleNavigateToPose::WrappedRe
         }
       });
   } else {
-    RCLCPP_WARN(
-      get_logger(),
-      "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
-      static_cast<int>(result.code), dist, home_tolerance_);
+    if (dist) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation ended with code %d (dist=%.2f > %.2f). Transitioning to ERROR.",
+        static_cast<int>(result.code), *dist, tolerance);
+    } else {
+      RCLCPP_WARN(
+        get_logger(),
+        "Return-home navigation ended with code %d (pose unavailable). Transitioning to ERROR.",
+        static_cast<int>(result.code));
+    }
     abort_return_home(
-      "Retour à la base échoué à " + french_decimal(dist) + " m du but (tolérance " +
-      french_decimal(home_tolerance_) + " m)");
+      "Retour à la base échoué à " +
+      (dist ? french_decimal(*dist) + " m" : std::string("une distance inconnue")) +
+      " du but (tolérance " + french_decimal(tolerance) + " m)");
   }
 }
 
@@ -268,7 +299,7 @@ void StateManager::return_home_callback(
     response->message = wrong_robot_message(request->robot_id);
     return;
   }
-  if (!has_initial_pose_) {
+  if (!home_tracker_.has_home_pose()) {
     response->success = false;
     response->message = "Aucune position de départ enregistrée : pas encore d'odométrie";
     return;

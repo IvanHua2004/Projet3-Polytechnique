@@ -242,7 +242,7 @@ speed. Beyond the 0.35 m inscribed radius the cost is not lethal, so
 start and goal checks are unchanged and the 1.2 m corridors of the
 random worlds stay passable, through their middle.
 
-## 
+## map_server
 
 The yaml_filename does not need to be specified since it going to be set by defaults in launch.
 If you'd rather set it in the yaml, remove the default "map" value in the tb3_simulation_launch.py
@@ -266,7 +266,7 @@ SmacPlanner2D sets orientations only on the final approach, which suits
 the MPPI controller configured above: its PathAlignCritic runs with
 use_path_orientations: false and PathAngleCritic scores path positions.
 
-## 
+## planner_server (previous NavfnPlanner reference)
 
 Previous configuration, kept so the comparison is one edit away:
 GridBased:
@@ -309,7 +309,7 @@ Turning on the spot (forward speed within 0.03 m/s, as MPPI's turning
 commands are), it is a 0.30 m circle, which a wall the costmap allows
 cannot reach and which does not change as the robot turns.
 
-## 
+## docking_server (example)
 
 Dock instances
 The following example illustrates configuring dock instances.

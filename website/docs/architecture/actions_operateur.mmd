@@ -1,33 +1,53 @@
-%% Actions de l'opérateur dans l'interface et leur effet sur le robot (R.F.1, R.F.2, R.F.3).
-%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 45}, "themeVariables": {"fontFamily": "Arial", "fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333"}}}%%
+%% Actions de l'opérateur dans l'interface et leur effet sur la flotte (R.F.1–R.F.7, R.F.13, R.F.14, R.F.18, R.F.19, R.F.21).
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 300, "nodeSpacing": 20, "rankSpacing": 40}, "themeVariables": {"fontFamily": "Arial", "fontSize": "14px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333"}}}%%
 flowchart LR
-  subgraph ACT["Bouton dans l'interface"]
+  subgraph ACT["Action dans l'interface"]
     direction TB
     L["Lancer la mission"]
     T["Terminer la mission"]
+    R["Retour à la base / Seuil batterie"]
     I["Identifier"]
+    P["Trajectoire ou 3 chemins A*"]
+    G["Zone de sécurité (Geofence)"]
+    O["Obstacles simulés"]
+    NL["Commande en langage naturel"]
   end
 
-  subgraph ROB["Effet sur le robot"]
+  subgraph ROB["Effet sur le système / les robots"]
     direction TB
-    L2["Les robots sélectionnés<br/>démarrent l'exploration autonome"]
-    T2["Arrêt sur place<br/>en moins de 1 s"]
-    I2["Le robot visé se dandine 3 s<br/>simulation"]
+    L2["Les robots sélectionnés démarrent<br/>l'exploration autonome par frontières"]
+    T2["Arrêt sur place en moins de 1 s<br/>et annulation du plan NL actif"]
+    R2["Retrait de la zone de sécurité et<br/>retour de la flotte à moins de 1 m"]
+    I2["Le robot visé se dandine 3 s<br/>sur place (simulation)"]
+    P2["Calcul de 3 variantes A* sur /map<br/>et suivi séquentiel des waypoints"]
+    G2["Validation atomique et confinement<br/>dans le rectangle sur la carte"]
+    O2["Création ou suppression d'obstacles<br/>statiques dans Gazebo via obstacle_bridge"]
+    NL2["Traduction locale par Ollama et<br/>exécution confirmée par étapes"]
   end
 
-  subgraph ETAT["État affiché, à 1 Hz"]
+  subgraph ETAT["État diffusé (>= 1 Hz)"]
     direction TB
     L3["STARTING → EXPLORING"]
     T3["IDLE"]
+    R3["RETURNING → IDLE"]
     I3["IDENTIFYING → IDLE"]
+    P3["NAVIGATING + trajectory_update"]
+    G3["geofence_update (NAVIGATING si hors zone)"]
+    O3["obstacles_update + map_update"]
+    NL3["command_progress"]
   end
 
-  L -- "R.F.2" --> L2 --> L3
+  L -- "R.F.2, R.F.4" --> L2 --> L3
   T -- "R.F.2" --> T2 --> T3
+  R -- "R.F.6, R.F.7" --> R2 --> R3
   I -- "R.F.1" --> I2 --> I3
+  P -- "R.F.13, R.F.14" --> P2 --> P3
+  G -- "R.F.19" --> G2 --> G3
+  O -- "R.F.18" --> O2 --> O3
+  NL -- "R.F.21" --> NL2 --> NL3
 
   classDef action fill:#bdbdbd,stroke:#333333,color:#111111
-  class L,T,I action
+  class L,T,R,I,P,G,O,NL action
   style ACT fill:#e4e4e4,stroke:#555555
   style ROB fill:#e4e4e4,stroke:#555555
   style ETAT fill:#e4e4e4,stroke:#555555
