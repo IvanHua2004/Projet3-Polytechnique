@@ -1,8 +1,8 @@
 // Copyright 2026 INF3995-102
-#ifndef GO2_STATE_MANAGER__FALLBACK_SERVICE_HPP_
-#define GO2_STATE_MANAGER__FALLBACK_SERVICE_HPP_
+#pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -100,5 +100,3 @@ STATE_MANAGER_INTERNALS:
 };
 
 }  // namespace go2_state_manager
-
-#endif  // GO2_STATE_MANAGER__FALLBACK_SERVICE_HPP_

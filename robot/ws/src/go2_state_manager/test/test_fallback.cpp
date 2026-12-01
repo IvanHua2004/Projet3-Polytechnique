@@ -1,5 +1,6 @@
 // Copyright 2026 INF3995-102
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 

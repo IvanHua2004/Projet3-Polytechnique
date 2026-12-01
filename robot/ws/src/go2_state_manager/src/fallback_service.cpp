@@ -2,9 +2,9 @@
 #include "go2_state_manager/fallback_service.hpp"
 
 #include <chrono>
+#include <functional>
+#include <memory>
 #include <string>
-
-using namespace std::chrono_literals;
 
 namespace go2_state_manager
 {
@@ -25,7 +25,8 @@ FallbackService::FallbackService(
   }
 
   if (!node_.has_parameter("fallback_behavior")) {
-    fallback_behavior_ = node_.declare_parameter<std::string>("fallback_behavior", "return_to_base");
+    fallback_behavior_ =
+      node_.declare_parameter<std::string>("fallback_behavior", "return_to_base");
   } else {
     fallback_behavior_ = node_.get_parameter("fallback_behavior").as_string();
   }
@@ -62,7 +63,8 @@ FallbackService::FallbackService(
   const std::string trigger_service_name = "/" + robot_id_ + "/trigger_fallback";
   trigger_fallback_service_ = node_.create_service<std_srvs::srv::Trigger>(
     trigger_service_name,
-    std::bind(&FallbackService::handle_trigger_fallback_service, this,
+    std::bind(
+      &FallbackService::handle_trigger_fallback_service, this,
       std::placeholders::_1, std::placeholders::_2));
 }
 
@@ -140,7 +142,8 @@ void FallbackService::check_health()
         robot_communication_lost_ = true;
         RCLCPP_ERROR(
           node_.get_logger(),
-          "Communication loss with robot: odometry timed out (%.2f s > %.2f s). Executing safe stop.",
+          "Communication loss with robot: odometry timed out (%.2f s > %.2f s). "
+          "Executing safe stop.",
           odom_elapsed, odom_timeout_);
         trigger_safe_stop(
           "Communication loss with robot: odometry timed out (" +
@@ -149,7 +152,9 @@ void FallbackService::check_health()
       }
     } else if (robot_communication_lost_) {
       robot_communication_lost_ = false;
-      RCLCPP_INFO(node_.get_logger(), "Communication with robot platform restored (odometry active)");
+      RCLCPP_INFO(
+        node_.get_logger(),
+        "Communication with robot platform restored (odometry active)");
     }
   }
 
