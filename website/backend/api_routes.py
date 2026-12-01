@@ -313,12 +313,13 @@ def _mission_map_export(
     mimetype: str,
     extension: str,
 ) -> Response | tuple[Response, int]:
-    mission_map = mission_logger.mission_map(mission_id)
-    if mission_map is None:
+    bundle = mission_logger.mission_map_bundle(mission_id)
+    if bundle is None:
         message = f"Aucune carte enregistrée pour la mission {mission_id}"
         return jsonify(status=MissionStatus.ERROR, message=message), NOT_FOUND_CODE
+    mission_map, semantic_objects, placed_obstacles = bundle
     return Response(
-        payload_builder(mission_map),
+        payload_builder(mission_map, semantic_objects, placed_obstacles),
         mimetype=mimetype,
         headers={"Content-Disposition": f'attachment; filename="mission_{mission_id}.{extension}"'},
     )
@@ -326,14 +327,19 @@ def _mission_map_export(
 
 @api.route("/api/missions/<int:mission_id>/map/pgm", methods=["GET"])
 def get_mission_map_pgm(mission_id: int) -> Response | tuple[Response, int]:
-    return _mission_map_export(mission_id, saved_map_to_pgm, "image/x-portable-graymap", "pgm")
+    return _mission_map_export(
+        mission_id,
+        lambda mission_map, _semantic, _obstacles: saved_map_to_pgm(mission_map),
+        "image/x-portable-graymap",
+        "pgm",
+    )
 
 
 @api.route("/api/missions/<int:mission_id>/map/yaml", methods=["GET"])
 def get_mission_map_yaml(mission_id: int) -> Response | tuple[Response, int]:
     return _mission_map_export(
         mission_id,
-        lambda mission_map: saved_map_to_yaml(mission_map, f"mission_{mission_id}.pgm"),
+        lambda mission_map, _semantic, _obstacles: saved_map_to_yaml(mission_map, f"mission_{mission_id}.pgm"),
         "application/yaml",
         "yaml",
     )

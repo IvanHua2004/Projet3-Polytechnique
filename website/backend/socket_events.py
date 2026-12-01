@@ -104,7 +104,9 @@ def send_geofence(robot_id, resend=None):
 
 
 def emit_obstacles_update():
-    socketio.emit(SocketEvent.OBSTACLES_UPDATE, list(obstacles.values()))
+    placed = list(obstacles.values())
+    mission_logger.update_obstacles(placed)
+    socketio.emit(SocketEvent.OBSTACLES_UPDATE, placed)
 
 
 def emit_semantic_objects_update(objects):
