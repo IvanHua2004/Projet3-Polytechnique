@@ -44,6 +44,7 @@ set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
   src/geofence.cpp
+  src/geofence_guard.cpp
   src/identify_gesture_player.cpp
   src/imu.cpp
   src/mapping_pauser.cpp

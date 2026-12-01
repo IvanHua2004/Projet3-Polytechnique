@@ -66,7 +66,7 @@ bool StateManager::return_home()
     return false;
   }
 
-  clear_geofence_state();
+  geofence_->clear();
   // Whoever started it, a return under the threshold is the one the battery calls for.
   battery_monitor_.on_return_home_started();
   return_home_->start(
@@ -87,7 +87,7 @@ std::string StateManager::trajectory_refusal(
       return "Les points doivent avoir des coordonnées finies";
     }
   }
-  if (const auto outside = first_waypoint_outside(waypoints)) {
+  if (const auto outside = geofence_policy_.first_waypoint_outside(waypoints)) {
     return "Le point " + std::to_string(*outside + 1) + " est hors de la zone de sécurité";
   }
   if (state_machine_.is(RobotState::ERROR)) {

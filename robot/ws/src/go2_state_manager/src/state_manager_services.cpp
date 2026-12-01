@@ -1,6 +1,8 @@
 // Copyright 2026 INF3995-102
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "go2_state_manager/state_manager.hpp"
 
@@ -94,6 +96,36 @@ void StateManager::start_patrol_callback(
     response->message =
       "Patrouille de " + std::to_string(request->checkpoints.size()) + " point(s) de contrôle";
   }
+}
+
+void StateManager::set_geofence_callback(
+  const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
+  std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response)
+{
+  if (!valid_robot(request->robot_id)) {
+    response->success = false;
+    response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (state_machine_.is(RobotState::RETURNING) && !request->vertices.empty()) {
+    response->success = false;
+    response->message = "La zone de sécurité est indisponible pendant le retour à la base";
+    return;
+  }
+  std::optional<go2_nav::Geofence> zone;
+  response->message = geofence_policy_.refusal(request->vertices, zone);
+  response->success = response->message.empty();
+  if (!response->success) {
+    return;
+  }
+  if (request->validate_only) {
+    response->message =
+      zone ? "Ce robot accepte la zone" : "Ce robot accepte de ne pas avoir de zone";
+    return;
+  }
+  const bool removed = !zone;
+  apply_geofence(std::move(zone));
+  response->message = removed ? "Zone de sécurité retirée" : "Zone de sécurité appliquée";
 }
 
 void StateManager::self_identify_callback(

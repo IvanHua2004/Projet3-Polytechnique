@@ -112,7 +112,7 @@ protected:
     map->info.height = 40;
     map->info.origin.position.y = -2.0;
     map->data.assign(static_cast<size_t>(map->info.width) * map->info.height, 0);
-    manager->own_map_ = map;
+    manager->geofence_->own_map_ = map;
     place("map", "test_own_map", 0.0, 0.0);
   }
 

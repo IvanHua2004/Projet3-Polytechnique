@@ -127,10 +127,13 @@ void StateManager::create_interfaces()
   return_home_ = std::make_unique<ReturnHome>(
     *this, state_machine_, *base_, home_tracker_, nav_client_, return_home_config_);
   missions_ = std::make_unique<MissionRunner>(*this, robot_id_);
+  geofence_ = std::make_unique<GeofenceGuard>(*this, *base_, geofence_policy_);
   trajectory_config_.robot_id = robot_id_;
   trajectory_ = std::make_unique<TrajectoryFollower>(
     *this, state_machine_, *base_, geofence_policy_, nav_client_,
-    [this](const go2_nav::ZonePoint & goal) {return nav_step(goal);}, trajectory_config_);
+    [this](const go2_nav::ZonePoint & goal) {
+      return geofence_->nav_step(goal);
+      }, trajectory_config_);
   patrol_config_.robot_id = robot_id_;
   patrol_ = std::make_unique<Patrol>(*this, state_machine_, *trajectory_, patrol_config_);
   identify_ = std::make_unique<IdentifyGesturePlayer>(
@@ -141,9 +144,6 @@ void StateManager::create_interfaces()
   // and pitch are always zero.
   imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
     topics::IMU, rclcpp::SensorDataQoS(), std::bind(&StateManager::imu_callback, this, _1));
-  own_map_subscription_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
-    topics::OWN_MAP, rclcpp::QoS(1).reliable().transient_local(),
-    [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr map) {own_map_ = map;});
   safety_alert_publisher_ =
     create_publisher<go2_msgs::msg::SafetyAlert>(topics::SAFETY_ALERT, QUEUE_DEPTH);
   nav_status_subscription_ = create_subscription<action_msgs::msg::GoalStatusArray>(
@@ -172,10 +172,6 @@ void StateManager::create_interfaces()
   follow_trajectory_service_ = create_service<go2_msgs::srv::FollowTrajectory>(
     robot_prefix + services::FOLLOW_TRAJECTORY,
     std::bind(&StateManager::follow_trajectory_callback, this, _1, _2));
-  geofence_publisher_ = create_publisher<geometry_msgs::msg::PolygonStamped>(
-    topics::GEOFENCE, rclcpp::QoS(1).reliable().transient_local());
-  // None yet: a restarted state manager also clears what its subscribers kept.
-  publish_geofence();
   set_geofence_service_ = create_service<go2_msgs::srv::SetGeofence>(
     robot_prefix + services::SET_GEOFENCE,
     std::bind(&StateManager::set_geofence_callback, this, _1, _2));

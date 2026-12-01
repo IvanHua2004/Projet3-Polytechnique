@@ -12,7 +12,6 @@
 
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/point.hpp"
-#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "go2_msgs/msg/exploration_status.hpp"
 #include "go2_msgs/msg/safety_alert.hpp"
@@ -25,12 +24,11 @@
 #include "go2_msgs/srv/start_mission.hpp"
 #include "go2_msgs/srv/stop_mission.hpp"
 #include "go2_nav/geofence.hpp"
-#include "go2_nav/map_reach.hpp"
-#include "go2_nav/robot_frames.hpp"
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/fall_detector.hpp"
+#include "go2_state_manager/geofence_guard.hpp"
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
@@ -47,7 +45,6 @@
 #include "go2_state_manager/slope_detector.hpp"
 #include "go2_state_manager/state_machine.hpp"
 #include "go2_state_manager/trajectory_follower.hpp"
-#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
@@ -99,24 +96,11 @@ STATE_MANAGER_INTERNALS:
     const std::shared_ptr<go2_msgs::srv::FollowTrajectory::Request> request,
     std::shared_ptr<go2_msgs::srv::FollowTrajectory::Response> response);
 
-  // Empty, with the zone in zone (none for no vertex), or why this robot refuses it.
-  std::string geofence_refusal(
-    const std::vector<geometry_msgs::msg::Point> & vertices,
-    std::optional<go2_nav::Geofence> & zone) const;
-  void clear_geofence_state();
   void apply_geofence(std::optional<go2_nav::Geofence> zone);
-  void publish_geofence();
-  std::optional<std::size_t> first_waypoint_outside(
-    const std::vector<geometry_msgs::msg::Point> & waypoints, std::size_t from = 0) const;
   bool can_reenter_geofence() const;
   void enter_geofence_if_outside();
   // While walking in: to the point the robots agree on now, once it has moved.
   void reaim_geofence_entry();
-  // Where this robot walks into the zone, clear of where the other robots walk in or stand.
-  std::optional<go2_nav::ZonePoint> shared_entry_point(const go2_nav::ZonePoint & position) const;
-  // Toward goal (map frame), as far as this robot's Nav2, which plans on its own map only, can go;
-  // inside the zone, without leaving it.
-  go2_nav::ZonePoint nav_step(const go2_nav::ZonePoint & goal) const;
   void set_geofence_callback(
     const std::shared_ptr<go2_msgs::srv::SetGeofence::Request> request,
     std::shared_ptr<go2_msgs::srv::SetGeofence::Response> response);
@@ -147,6 +131,7 @@ STATE_MANAGER_INTERNALS:
   std::unique_ptr<ReadinessMonitor> readiness_;
   std::unique_ptr<ReturnHome> return_home_;
   std::unique_ptr<MissionRunner> missions_;
+  std::unique_ptr<GeofenceGuard> geofence_;
   std::unique_ptr<TrajectoryFollower> trajectory_;
   std::unique_ptr<Patrol> patrol_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
@@ -166,11 +151,8 @@ STATE_MANAGER_INTERNALS:
 
   rclcpp::Publisher<RobotState>::SharedPtr publisher_;
   rclcpp::Publisher<go2_msgs::msg::SafetyAlert>::SharedPtr safety_alert_publisher_;
-  rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr geofence_publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
-  nav_msgs::msg::OccupancyGrid::ConstSharedPtr own_map_;
-  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr own_map_subscription_;
   rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr
     exploration_status_subscription_;
   rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr nav_status_subscription_;
