@@ -351,7 +351,7 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `startup_stagger_sec` | `0.0` | Seconds between spawning consecutive robots |
 | `nav_startup_delay_sec` | `15.0` | Seconds between spawning a robot and starting its SLAM/Nav2 stack |
 | `nav_stagger_sec` | `15.0` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
-| `disable_camera` | `true` | Leave out the RGB camera in `exploration.launch.py` to save Gazebo rendering budget |
+| `disable_camera` | `false` | Leave out the mono camera, which only a patrol (R.F.29) uses, to spare Gazebo |
 
 `sim.launch.py` also takes:
 

@@ -183,6 +183,52 @@ of start/stop services (`go2_msgs/srv/StartExploration` and
 `go2_msgs/srv/StopExploration`). `state_manager_node` maps `algorithm_id` names
 to those service pairs in
 `go2_state_manager/include/go2_state_manager/constants.hpp`:
+## Patrol (R.F.29)
+
+The dashboard's "Patrouille" tool, on the map page, gives each robot an ordered
+list of checkpoints, or loads them from the backend's `config/patrol.json`, and
+starts them all at once. The state manager serves it, like the manual trajectory
+it is built on:
+
+```bash
+ros2 service call /go2_1/start_patrol go2_msgs/srv/StartPatrol \
+  "{checkpoints: [{x: 1.0, y: 1.5}, {x: -1.0, y: 1.5}, {x: -1.0, y: -1.5}]}"
+ros2 topic echo /go2_1/trajectory_status --field message   # En route vers le point de contrôle 2 du tour 1
+ros2 topic echo /go2_1/patrol_snapshot --no-arr             # one per checkpoint reached
+ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
+```
+
+The robot drives to each checkpoint through Nav2, `NAVIGATING` all along, and
+after the last one starts over at the first, counting laps from 1. At each one
+it stops, listens to its mono camera (`rgb_image`) for `patrol_dwell_seconds`
+(3 s, clamped to at least the 2 s R.F.29 asks for, on the simulation's clock)
+and publishes the last frame on `patrol_snapshot`, with the checkpoint, the lap
+and the time. It goes on until `stop_mission`. A checkpoint it cannot reach is
+skipped, so that an obstacle dropped on one does not end the patrol; once it has
+given up on every checkpoint in a row, it stops with `trajectory_status`
+`BLOCKED`. A fall, a low battery or an empty one end the patrol as they end a
+trajectory.
+
+A patrol does not map. While it runs, pauses included, the state manager keeps
+slam_toolbox from taking new scans, and lets it again however the patrol ends:
+`ros2 param get /go2_1/slam_toolbox paused_new_measurements` tells. The lidar
+itself stays on, since the collision monitor stops a robot without it, and the
+costmaps, the cliff guard and the odometry need it. Two consequences: nothing
+corrects `map` to `odom` during a patrol, which relies on the lidar odometry
+alone ([mapping.md](mapping.md#lidar-odometry)), and a checkpoint beyond the
+edge of the robot's own map, which no longer grows, is skipped.
+
+The camera bridge is lazy: Gazebo still renders the camera, but its frames,
+raw 640 x 480 RGB ten times a second, are converted and sent only while the
+state manager listens, during the pauses. `exploration.launch.py` keeps the
+camera since it is needed here; `disable_camera:=true` leaves it out to spare
+Gazebo, and the patrol then goes on with photos marked as missing.
+
+## Adding an algorithm
+
+An algorithm is a package with a launch file, plus one line in
+`go2_controller/include/go2_controller/algorithms.hpp`, then a rebuild of
+`go2_controller`. The rest of `node_controller` never changes:
 
 ```cpp
 inline const std::map<std::string, BehaviorDefinition> BEHAVIORS = {

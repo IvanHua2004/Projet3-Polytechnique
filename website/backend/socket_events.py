@@ -10,10 +10,21 @@ from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.slope import Slope
 from constants.socket_event import SocketEvent
-from extensions import alert_logger, geofence, mission_logger, obstacles, path_planner, socketio, robot_client
+from constants.trajectory import TrajectoryStatus
+from extensions import (
+    alert_logger,
+    geofence,
+    mission_logger,
+    obstacles,
+    path_planner,
+    robot_client,
+    snapshot_store,
+    socketio,
+)
 from robot_client import RobotUnavailable
 
 from map_image import map_update
+from patrol_snapshots import snapshot_view, to_jpeg
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +124,29 @@ def emit_semantic_objects_update(objects):
 
 
 def emit_trajectory_update(trajectory):
+    if (trajectory["status"] == TrajectoryStatus.BLOCKED and trajectory["patrol"]
+            and mission_logger.log_blocked_patrol(trajectory["id"])):
+        emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
+
+
+def emit_patrol_snapshot(robot_id, message):
+    """A patrolling robot photographed a checkpoint (R.F.29): keep the photo in its mission, show it."""
+    jpeg = to_jpeg(message["image"]) if message.get("has_image") else None
+    position = message.get("position") or {}
+    stored = mission_logger.add_snapshot(
+        robot_id, message.get("checkpoint", 0), message.get("checkpoint_count", 0), message.get("lap", 0),
+        {"x": round(float(position.get("x", 0.0)), 2), "y": round(float(position.get("y", 0.0)), 2)},
+        jpeg is not None)
+    if stored is None:
+        logger.warning("Snapshot from %s outside any patrol, dropped", robot_id)
+        return
+    mission_id, snapshot = stored
+    if jpeg is not None:
+        snapshot_store.save(mission_id, snapshot["id"], jpeg)
+    else:
+        logger.warning("Snapshot from %s at checkpoint %s without a picture", robot_id, snapshot["checkpoint"] + 1)
+    socketio.emit(SocketEvent.PATROL_SNAPSHOT, snapshot_view(mission_id, snapshot))
 
 
 def emit_slope_update(robot_id: str, slope: Slope) -> None:

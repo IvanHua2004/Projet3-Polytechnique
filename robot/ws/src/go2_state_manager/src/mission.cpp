@@ -117,7 +117,8 @@ bool StateManager::stop_mission()
     if (!geofence_policy_.entering()) {
       record_current_pose_as_home("mission stop");
     }
-    end_trajectory(TrajectoryStatus::CANCELED, "Trajectoire annulée");
+    end_trajectory(
+      TrajectoryStatus::CANCELED, patrol_ ? "Patrouille arrêtée" : "Trajectoire annulée");
     return true;
   }
 

@@ -27,7 +27,10 @@ CORE_BRIDGES = (
 
 SPAWNER_RETRIES = 3
 
-CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
+# Gazebo to ROS only. Lazy: a raw frame ten times a second is converted only
+# while someone listens, which is the state manager during a patrol's pause at
+# a checkpoint (R.F.29).
+CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image[gz.msgs.Image",)
 
 # Only the cloud, read by cliff_guard: the bridge converts every topic it is
 # given, read or not.
@@ -45,13 +48,14 @@ VELODYNE_BRIDGES = (
 
 
 # Build a parameter_bridge whose topics are absolute and namespace prefixed.
-def _bridge(name, specs, prefix, condition=None):
+def _bridge(name, specs, prefix, condition=None, lazy=False):
     return Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
         name=name,
         output="screen",
         arguments=["/" + prefix + spec for spec in specs],
+        parameters=[{"lazy": lazy}],
         condition=condition,
     )
 
@@ -329,7 +333,7 @@ def launch_setup(context, *args, **kwargs):
     bridges = [
         _bridge("gazebo_bridge", CORE_BRIDGES, prefix),
         _bridge("camera_bridge", CAMERA_BRIDGES, prefix,
-                UnlessCondition(LaunchConfiguration("disable_camera"))),
+                UnlessCondition(LaunchConfiguration("disable_camera")), lazy=True),
         _bridge("d455_bridge", D455_BRIDGES, prefix,
                 UnlessCondition(LaunchConfiguration("disable_d455"))),
         _bridge("lidar_l1_bridge", LIDAR_L1_BRIDGES, prefix,

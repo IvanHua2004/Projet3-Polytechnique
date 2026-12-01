@@ -62,13 +62,15 @@ void StateManager::apply_geofence(std::optional<go2_nav::Geofence> zone)
   }
 
   if (state_ == RobotState::NAVIGATING) {
+    // A patrol walks its whole loop again, the checkpoints behind it too.
+    const std::size_t from = patrol_ ? 0 : trajectory_index_;
     if (geofence_policy_.entering()) {
       // Sent again towards the new zone at the next tick.
       end_trajectory(
         TrajectoryStatus::CANCELED,
         geofence_policy_.zone() ?
         "La zone de sécurité a changé" : "La zone de sécurité a été retirée");
-    } else if (const auto outside = first_waypoint_outside(trajectory_, trajectory_index_)) {
+    } else if (const auto outside = first_waypoint_outside(trajectory_, from)) {
       end_trajectory(
         TrajectoryStatus::BLOCKED,
         "Le point " + std::to_string(*outside + 1) +

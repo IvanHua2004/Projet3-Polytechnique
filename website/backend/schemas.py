@@ -8,6 +8,7 @@ from constants.command import MAX_PLAN_STEPS, MAX_WAIT_SEC, CommandAction, Dashb
 from constants.geofence import MAX_COORDINATE_M, MIN_AREA_M2, MIN_SIDE_M, SIZE_TOLERANCE_M
 from constants.mission import MISSION_IDS_PATTERN
 from constants.server import ROBOT_IDS
+from constants.patrol import MAX_CHECKPOINTS, MIN_CHECKPOINTS
 from constants.trajectory import MAX_WAYPOINTS
 
 Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -23,6 +24,16 @@ class TrajectorySchema(BaseModel):
 
     waypoints: list[WaypointSchema] = Field(min_length=1, max_length=MAX_WAYPOINTS)
     mode: Literal["WAYPOINTS", "DESTINATION"] = "WAYPOINTS"
+
+
+Checkpoints = Annotated[list[WaypointSchema], Field(min_length=MIN_CHECKPOINTS, max_length=MAX_CHECKPOINTS)]
+
+
+class PatrolSchema(BaseModel):
+    """Each robot's checkpoints, in the order it walks them (R.F.29)."""
+    model_config = ConfigDict(strict=True)
+
+    robots: dict[str, Checkpoints] = Field(min_length=1)
 
 
 class CommandStepSchema(BaseModel):
@@ -56,6 +67,8 @@ class CommandPlanSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     steps: list[CommandStepSchema] = Field(min_length=1, max_length=MAX_PLAN_STEPS)
+
+
 ZoneCoordinate = Annotated[Coordinate, Field(ge=-MAX_COORDINATE_M, le=MAX_COORDINATE_M)]
 
 
