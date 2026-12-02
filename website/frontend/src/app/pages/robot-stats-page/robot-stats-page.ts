@@ -1,9 +1,16 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import {
+  Component,
+  WritableSignal,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { DashboardHeader } from '@app/components/dashboard-header/dashboard-header';
 import { PageShell } from '@app/components/page-shell/page-shell';
-import { ApiEndpoint } from '@app/constants/const/api.const';
 import { BACKEND_UNREACHABLE_MESSAGE, DISTANCE_FORMAT } from '@app/constants/const/mission.const';
 import {
   BASE_THRESHOLD,
@@ -19,9 +26,25 @@ import { MissionCommandResult } from '@app/constants/interfaces/mission-command-
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { FleetCommandService } from '@app/services/fleet-command.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { SimulationService } from '@app/services/simulation.service';
-import { environment } from '@environments/environment';
+
+function setRobotMessage(
+  messages: WritableSignal<Record<string, string>>,
+  id: string,
+  message: string | undefined,
+): void {
+  messages.update((current) => {
+    const next = { ...current };
+    if (message === undefined) {
+      delete next[id];
+    } else {
+      next[id] = message;
+    }
+    return next;
+  });
+}
 
 @Component({
   selector: 'app-robot-stats-page',
@@ -32,7 +55,7 @@ import { environment } from '@environments/environment';
 export class RobotStatsPage {
   private static readonly homeToleranceMeters = 1;
   private readonly robotData = inject(RobotDataService);
-  private readonly http = inject(HttpClient);
+  private readonly fleet = inject(FleetCommandService);
   private readonly simulation = inject(SimulationService);
 
   // Covers the start request; afterwards the robots' states say whether a mission is on.
@@ -155,38 +178,34 @@ export class RobotStatsPage {
     this.robotData.clearSelection();
     this.startRequested.set(true);
     this.actionStatus.set(MissionActionStatus.Starting);
-    this.http
-      .post(`${environment.apiUrl}${ApiEndpoint.MissionStart}`, { robots: robotIds })
-      .subscribe({
-        next: () => {
-          this.startRequested.set(false);
-          this.actionStatus.set(MissionActionStatus.Moving);
-        },
-        error: (error: HttpErrorResponse) => {
-          this.startRequested.set(false);
-          // A stop during start makes the start fail on purpose.
-          if (this.actionStatus() === MissionActionStatus.Starting) {
-            this.actionError.set(this.refusalReason(error));
-            this.actionStatus.set(MissionActionStatus.Error);
-          }
-        },
-      });
+    this.fleet.startMission(robotIds).subscribe({
+      next: () => {
+        this.startRequested.set(false);
+        this.actionStatus.set(MissionActionStatus.Moving);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.startRequested.set(false);
+        // A stop during start makes the start fail on purpose.
+        if (this.actionStatus() === MissionActionStatus.Starting) {
+          this.actionError.set(this.refusalReason(error));
+          this.actionStatus.set(MissionActionStatus.Error);
+        }
+      },
+    });
   }
 
   protected stopMission(): void {
     this.actionStatus.set(MissionActionStatus.Stopping);
     const robotIds = this.targetRobotIds();
-    this.http
-      .post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: robotIds })
-      .subscribe({
-        next: () => {
-          this.actionStatus.set(MissionActionStatus.Stopped);
-        },
-        error: (error: HttpErrorResponse) => {
-          this.actionError.set(this.refusalReason(error));
-          this.actionStatus.set(MissionActionStatus.Error);
-        },
-      });
+    this.fleet.stopMission(robotIds).subscribe({
+      next: () => {
+        this.actionStatus.set(MissionActionStatus.Stopped);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.actionError.set(this.refusalReason(error));
+        this.actionStatus.set(MissionActionStatus.Error);
+      },
+    });
   }
 
   protected returnToHome(): void {
@@ -198,7 +217,7 @@ export class RobotStatsPage {
       .filter((robot) => this.canReturnHome(robot))
       .map((robot) => robot.id);
     const previousStatuses = this.markReturning(robotIds);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.MissionReturnHome}`, {}).subscribe({
+    this.fleet.returnHome().subscribe({
       next: () => this.actionStatus.set(MissionActionStatus.Returning),
       error: () => {
         this.restoreStatuses(previousStatuses);
@@ -263,19 +282,17 @@ export class RobotStatsPage {
     if (this.isRecovering(robot.id)) {
       return;
     }
-    this.setRecoverError(robot.id, undefined);
+    setRobotMessage(this.recoverErrors, robot.id, undefined);
     this.setRecovering(robot.id, true);
-    this.http
-      .post(`${environment.apiUrl}${ApiEndpoint.MissionStop}`, { robots: [robot.id] })
-      .subscribe({
-        next: () => {
-          this.setRecovering(robot.id, false);
-        },
-        error: (error: HttpErrorResponse) => {
-          this.setRecovering(robot.id, false);
-          this.setRecoverError(robot.id, this.refusalReason(error));
-        },
-      });
+    this.fleet.stopMission([robot.id]).subscribe({
+      next: () => {
+        this.setRecovering(robot.id, false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.setRecovering(robot.id, false);
+        setRobotMessage(this.recoverErrors, robot.id, this.refusalReason(error));
+      },
+    });
   }
 
   private setRecovering(id: string, recovering: boolean): void {
@@ -290,43 +307,23 @@ export class RobotStatsPage {
     });
   }
 
-  private setRecoverError(id: string, message: string | undefined): void {
-    this.recoverErrors.update((current) => {
-      const next = { ...current };
-      if (message === undefined) {
-        delete next[id];
-      } else {
-        next[id] = message;
-      }
-      return next;
-    });
-  }
-
   protected identifyRobot(event: Event, robot: RobotStat): void {
     event.stopPropagation();
     if (this.isIdentifying(robot)) {
       return;
     }
     const previousStatus = robot.status;
-    this.setIdentifyError(robot.id, undefined);
+    setRobotMessage(this.identifyErrors, robot.id, undefined);
     this.robotData.setStatus(robot.id, RobotStatus.Identifying);
-    this.http.post(`${environment.apiUrl}/robots/${robot.id}/identify`, {}).subscribe({
+    this.fleet.identify(robot.id).subscribe({
       error: (error: HttpErrorResponse) => {
         this.robotData.setStatus(robot.id, previousStatus);
-        this.setIdentifyError(robot.id, error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE);
+        setRobotMessage(
+          this.identifyErrors,
+          robot.id,
+          error.error?.message ?? BACKEND_UNREACHABLE_MESSAGE,
+        );
       },
-    });
-  }
-
-  private setIdentifyError(id: string, message: string | undefined): void {
-    this.identifyErrors.update((current) => {
-      const next = { ...current };
-      if (message === undefined) {
-        delete next[id];
-      } else {
-        next[id] = message;
-      }
-      return next;
     });
   }
 
@@ -384,36 +381,30 @@ export class RobotStatsPage {
     this.thresholdStatus.set('idle');
     this.thresholdError.set('');
 
-    this.http
-      .put<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`, {
-        threshold,
-      })
-      .subscribe({
-        next: (response) => {
-          this.batteryThreshold.set(response.threshold ?? threshold);
-          this.thresholdInput.set(response.threshold ?? threshold);
-          this.thresholdSaving.set(false);
-          this.thresholdStatus.set('saved');
-        },
-        error: (error: HttpErrorResponse) => {
-          this.thresholdSaving.set(false);
-          this.thresholdError.set(this.refusalReason(error));
-          this.thresholdStatus.set('error');
-        },
-      });
+    this.fleet.setBatteryThreshold(threshold).subscribe({
+      next: (response) => {
+        this.batteryThreshold.set(response.threshold ?? threshold);
+        this.thresholdInput.set(response.threshold ?? threshold);
+        this.thresholdSaving.set(false);
+        this.thresholdStatus.set('saved');
+      },
+      error: (error: HttpErrorResponse) => {
+        this.thresholdSaving.set(false);
+        this.thresholdError.set(this.refusalReason(error));
+        this.thresholdStatus.set('error');
+      },
+    });
   }
 
   private loadBatteryThreshold(): void {
-    this.http
-      .get<{ threshold: number }>(`${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`)
-      .subscribe({
-        next: (response) => {
-          if (typeof response?.threshold === 'number') {
-            const value = Math.round(response.threshold);
-            this.batteryThreshold.set(value);
-            this.thresholdInput.set(value);
-          }
-        },
-      });
+    this.fleet.getBatteryThreshold().subscribe({
+      next: (response) => {
+        if (typeof response?.threshold === 'number') {
+          const value = Math.round(response.threshold);
+          this.batteryThreshold.set(value);
+          this.thresholdInput.set(value);
+        }
+      },
+    });
   }
 }
