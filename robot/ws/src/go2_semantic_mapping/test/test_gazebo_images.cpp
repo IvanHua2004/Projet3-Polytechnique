@@ -95,3 +95,26 @@ TEST(GazeboImages, TakesNoLookAlikeForAnObjectOfInterest)
     EXPECT_TRUE(blobs_in(file).empty()) << file;
   }
 }
+
+// Rendered at the Go2's 320 x 240 like the dashboard's dropped obstacles: one
+// flat material, the default orange (#e6661a) included, whose shading reads as
+// cardboard hue. Red passed for an extinguisher, the others for a crate.
+TEST(GazeboImages, TakesNoPlainColouredObstacleForAnObjectOfInterest)
+{
+  for (const char * file : {"gazebo_plain_orange_box_2_5m.png",
+      "gazebo_plain_orange_cube_1_6m.png", "gazebo_plain_brown_box_2_5m.png",
+      "gazebo_plain_yellow_box_1_6m.png", "gazebo_plain_red_box_2_5m.png"})
+  {
+    EXPECT_TRUE(blobs_in(file).empty()) << file;
+  }
+}
+
+// The extinguisher renders so dark that few colours of its texture remain:
+// 5 m away it comes closest to a plain colour.
+TEST(GazeboImages, KeepsTheDarkExtinguisherFarAway)
+{
+  const auto blobs = blobs_in("gazebo_extinguisher_5m.png");
+
+  ASSERT_EQ(blobs.size(), 1U);
+  EXPECT_EQ(blobs.front().category, Category::Hazard);
+}

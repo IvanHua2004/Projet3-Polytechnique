@@ -102,6 +102,17 @@ inline constexpr int TAPER_BAND_DIVISOR = 4;
 inline constexpr int OPENING_KERNEL_SIZE = 2;
 inline constexpr int FULL_CONFIDENCE_AREA_FACTOR = 6;
 
+// Every object of interest is a textured mesh, while an obstacle dropped from
+// the dashboard is one plain colour, which the user may pick close to the
+// cardboard's or the cone's. Gazebo renders each flat face of such an obstacle
+// in a single exact colour. Measured on renders from 1.6 to 6.5 m, the four
+// most common colours cover 81 % of such a blob or more, against 22 % at most
+// for the cardboard, 16 % for the cone and 54 % for the extinguisher, which
+// renders so dark that its texture keeps few distinct colours. A box shows at
+// most three faces, plus the shadow of something else across one.
+inline constexpr int PLAIN_COLOUR_COUNT = 4;
+inline constexpr double MAX_PLAIN_SHARE = 0.7;
+
 inline constexpr int DEFAULT_PROCESS_WIDTH = 320;
 inline constexpr int DEFAULT_MIN_BLOB_AREA = 40;
 inline constexpr double DEFAULT_HORIZONTAL_FOV = 1.367;
