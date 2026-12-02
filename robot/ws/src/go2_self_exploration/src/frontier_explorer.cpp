@@ -549,8 +549,10 @@ FrontierExplorer::Coverage FrontierExplorer::coverage(
 
     // A wall seen through many pinholes has a long free border but no opening wider than one:
     // its inside stays a leak even where it joins the unknown outside the map's outer walls.
-    // An opening is a run of border cells touching, diagonals included. One a robot has
-    // already reached is no way in either: had it been one, the robot would have seen through.
+    // An opening is a run of border cells touching, diagonals included. The part of one a robot
+    // has already reached is no way in either: had it been one, the robot would have seen
+    // through. Only that part: a goal reached at the mouth of a corridor 4 m long says nothing
+    // about the rest of it, which once closed the whole corridor and stopped the fleet.
     bool open = false;
     for (const int seed : border) {
       if (measured_by[seed] == pocket) {
@@ -576,12 +578,13 @@ FrontierExplorer::Coverage FrontierExplorer::coverage(
         }
       }
       if (!open && opening.size() > leak_cells) {
-        open = std::none_of(
+        const auto unreached = std::count_if(
           opening.begin(), opening.end(), [&](const int index) {
             const robot_utils::Point2D cell{
               static_cast<double>(index % width), static_cast<double>(index / width)};
-            return isNearAny(cellToWorld(map, cell), reached_goals, VISITED_GOAL_RADIUS);
+            return !isNearAny(cellToWorld(map, cell), reached_goals, VISITED_GOAL_RADIUS);
           });
+        open = static_cast<std::size_t>(unreached) > leak_cells;
       }
     }
     ++pocket;

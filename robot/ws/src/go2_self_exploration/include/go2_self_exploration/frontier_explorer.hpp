@@ -75,10 +75,10 @@ public:
   // through the lidar's gaps, and so do the small shadows behind obstacles. Those pockets of
   // unknown cells are not counted as unexplored; a pocket on the map's edge, which goes on
   // past it, always is unless it is a leak: the inside of a wall joining the outer walls
-  // reaches the edge too. Nor is a pocket whose every wide opening is within
-  // VISITED_GOAL_RADIUS of a goal already reached: a robot stood there and still could not see
-  // in, so it is a solid face the map drew free. With a safety zone (map frame), only the cells
-  // inside it count. O(width * height).
+  // reaches the edge too. Nor is a pocket whose openings are all within VISITED_GOAL_RADIUS of
+  // a goal already reached, but for less than a leak's width: a robot stood there and still
+  // could not see in, so it is a solid face the map drew free. With a safety zone (map frame),
+  // only the cells inside it count. O(width * height).
   Coverage coverage(
     const nav_msgs::msg::OccupancyGrid & map,
     const std::optional<go2_nav::Geofence> & zone = std::nullopt,

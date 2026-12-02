@@ -181,8 +181,9 @@ to `RETURNING` if exploration ended with `FAILED`). It ends in three ways (R.F.4
   shadows behind obstacles. Each second, the explorer splits the unknown cells
   of the merged `/map` into pockets and leaves aside those it could see no more
   of: a pocket seen only through gaps of 0.5 m or less, however many (a leak),
-  or whose wider openings all lie within 1 m of a goal this robot reached (it
-  stood there and still could not see in: a crate face the map drew free),
+  or whose wider openings lie within 1 m of a goal this robot reached all but
+  0.5 m at most (it stood there and still could not see in: a crate face the
+  map drew free; a corridor it only reached the mouth of still counts),
   and an enclosed one under 0.5 m² (a shadow) or with less than a tenth of its
   border free (the inside of a wall or a crate). A pocket on the map's edge goes
   on past it and always counts, unless it is a leak: the inside of a wall that

@@ -581,6 +581,22 @@ TEST(FrontierExplorerTest, AnObstacleWhoseOpenFaceARobotReachedIsExplored)
   EXPECT_TRUE(explorer.coverage(map, std::nullopt, {Point2D{.x = 0.7, .y = 1.5}}).complete());
 }
 
+// A goal reached at the mouth of a corridor once closed the whole corridor and stopped the fleet.
+TEST(FrontierExplorerTest, ACorridorWhoseMouthARobotReachedIsNotExplored)
+{
+  FrontierExplorer explorer;
+  auto map = seenRoom(100);
+  // A corridor going on past the map's edge, open along its 5 m.
+  fill(map, 0, 0, 19, 99, CaseStatus::Unknown);
+  EXPECT_FALSE(explorer.coverage(map, std::nullopt, {Point2D{.x = 1.3, .y = 0.3}}).complete());
+  // Goals reached all along it, and still nothing seen past it.
+  std::vector<Point2D> along;
+  for (double y = 0.5; y < 5.0; y += 1.0) {
+    along.push_back(Point2D{.x = 1.3, .y = y});
+  }
+  EXPECT_TRUE(explorer.coverage(map, std::nullopt, along).complete());
+}
+
 TEST(FrontierExplorerTest, TheSmallShadowOfAnObstacleIsExplored)
 {
   FrontierExplorer explorer;
