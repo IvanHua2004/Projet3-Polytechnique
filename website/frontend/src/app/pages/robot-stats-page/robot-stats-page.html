@@ -292,8 +292,8 @@
       } @else if (selectedCount() < 1) {
         Sélectionnez au moins 1 robot pour lancer une mission.
       } @else if (selectedIdentifyingNames().length > 0) {
-        Identification en cours ({{ selectedIdentifyingNames().join(', ') }}) : attendez qu'elle
-        se termine avant de lancer la mission.
+        Identification en cours ({{ selectedIdentifyingNames().join(', ') }}) : attendez qu'elle se
+        termine avant de lancer la mission.
       } @else {
         {{ selectedCount() }} robot{{ selectedCount() > 1 ? 's' : '' }} sélectionné{{
           selectedCount() > 1 ? 's' : ''
@@ -340,11 +340,7 @@
       @if (missionRunning()) {
         <button class="stop-mission-btn" (click)="stopMission()">Terminer la mission</button>
       } @else {
-        <button
-          class="start-mission-btn"
-          [disabled]="!canStartMission()"
-          (click)="startMission()"
-        >
+        <button class="start-mission-btn" [disabled]="!canStartMission()" (click)="startMission()">
           Lancer la mission
         </button>
       }
