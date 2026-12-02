@@ -38,6 +38,7 @@ from constants.trajectory import (
     TrajectoryMode,
     TrajectoryStatus,
 )
+from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE
 from constants.slope import SLOPE_NAMES, Slope
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
@@ -134,6 +135,7 @@ class RobotClient:
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
         self._spawn_obstacle = roslibpy.Service(self._ros, SPAWN_OBSTACLE_SERVICE, SPAWN_OBSTACLE_TYPE)
         self._remove_obstacle = roslibpy.Service(self._ros, REMOVE_OBSTACLE_SERVICE, REMOVE_OBSTACLE_TYPE)
+        self._reset_simulation = roslibpy.Service(self._ros, RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE)
 
     @property
     def robot_ids(self):
@@ -160,6 +162,11 @@ class RobotClient:
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
                     if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def clear_trajectories(self) -> None:
+        with self._status_lock:
+            self._trajectories = {}
+            self._trajectory_modes = {}
 
     def semantic_objects(self):
         with self._status_lock:
@@ -331,7 +338,8 @@ class RobotClient:
                 on_battery(robot_id, battery)
 
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None, on_snapshot=None, on_online=None, on_slope=None, on_semantic_objects=None):
+                on_alert=None, on_snapshot=None, on_online=None, on_slope=None, on_semantic_objects=None,
+                on_disconnect=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
@@ -349,6 +357,8 @@ class RobotClient:
         self._subscribe_robots(on_message, on_trajectory, on_alert, on_snapshot, on_semantic_objects)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
+        if on_disconnect is not None:
+            self._ros.on("close", lambda _: on_disconnect())
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
             logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)
@@ -461,6 +471,9 @@ class RobotClient:
     def remove_obstacle(self, name=""):
         response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
         return response["success"], response["message"]
+
+    def reset_simulation(self) -> tuple[bool, str]:
+        return self._call(self._reset_simulation, {}, SERVICE_TIMEOUT_SEC)
 
     def _interface(self, robot_id):
         return _RobotInterface(

@@ -263,7 +263,7 @@ class PathPlanner:
         self._cached_key = None
         self._cached_nav = None
 
-    def update_map(self, grid: dict) -> None:
+    def update_map(self, grid: dict | None) -> None:
         with self._lock:
             self._grid = grid
 

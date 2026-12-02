@@ -263,6 +263,29 @@
   </section>
 
   <div class="mission-action">
+    @if (confirmingReset()) {
+      <div class="reset-confirm" role="alertdialog" aria-label="Réinitialiser la simulation">
+        <span class="reset-text">
+          Relancer la simulation sur une nouvelle carte aléatoire ? Les missions en cours seront
+          interrompues, et la carte, les obstacles et la zone de sécurité effacés.
+        </span>
+        <button type="button" class="reset-cancel" (click)="cancelReset()">Annuler</button>
+        <button type="button" class="reset-confirm-btn" (click)="confirmReset()">
+          Réinitialiser
+        </button>
+      </div>
+    }
+    @if (resetResult(); as result) {
+      <div class="reset-result" role="status" [class.error]="!result.ok">
+        <span class="reset-text"
+          >{{ result.message
+          }}@if (result.ok) {
+            <span>. Les robots seront prêts dans environ une minute.</span>
+          }</span
+        >
+        <button type="button" class="reset-dismiss" (click)="dismissResetResult()">Fermer</button>
+      </div>
+    }
     <span class="mission-action-hint">
       @if (missionRunning()) {
         Mission en cours : terminez-la avant d'en lancer une autre.
@@ -295,6 +318,15 @@
       }
     </span>
     <div class="mission-action-buttons">
+      <button
+        type="button"
+        class="reset-btn"
+        title="Relancer la simulation sur une nouvelle carte aléatoire"
+        [disabled]="resetting() || confirmingReset()"
+        (click)="askReset()"
+      >
+        Réinitialiser la simulation
+      </button>
       <button
         class="rth-mission-btn"
         [disabled]="returningHome() || !canReturnFleetHome()"

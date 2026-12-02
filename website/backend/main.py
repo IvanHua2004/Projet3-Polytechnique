@@ -18,6 +18,7 @@ from constants.server import (  # noqa: E402
 )
 from extensions import mission_logger, robot_client, socketio  # noqa: E402
 from fleet import on_state  # noqa: E402
+from simulation import on_disconnect  # noqa: E402
 from socket_events import (  # noqa: E402
     broadcast_ground_station_heartbeats,
     broadcast_robot_positions,
@@ -48,7 +49,9 @@ if __name__ == "__main__":
                          on_alert=emit_safety_alert, on_snapshot=emit_patrol_snapshot,
                          on_online=resend_geofence,
                          on_slope=emit_slope_update,
-                         on_semantic_objects=emit_semantic_objects_update)
+                         on_semantic_objects=emit_semantic_objects_update,
+                         # Out of the rosbridge callback: an error in it would stop the reconnection.
+                         on_disconnect=lambda: socketio.start_background_task(on_disconnect))
     socketio.start_background_task(watch_for_offline_robots)
     socketio.start_background_task(broadcast_robot_positions)
     socketio.start_background_task(broadcast_ground_station_heartbeats)

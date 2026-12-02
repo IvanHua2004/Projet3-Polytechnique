@@ -20,6 +20,7 @@ import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
 import { RobotDataService } from '@app/services/robot-data.service';
+import { SimulationService } from '@app/services/simulation.service';
 import { environment } from '@environments/environment';
 
 @Component({
@@ -32,6 +33,7 @@ export class RobotStatsPage {
   private static readonly homeToleranceMeters = 1;
   private readonly robotData = inject(RobotDataService);
   private readonly http = inject(HttpClient);
+  private readonly simulation = inject(SimulationService);
 
   // Covers the start request; afterwards the robots' states say whether a mission is on.
   private readonly startRequested = signal(false);
@@ -47,6 +49,9 @@ export class RobotStatsPage {
   private readonly identifyErrors = signal<Record<string, string>>({});
   private readonly recoveringIds = signal<ReadonlySet<string>>(new Set());
   private readonly recoverErrors = signal<Record<string, string>>({});
+  protected readonly confirmingReset = signal(false);
+  protected readonly resetting = this.simulation.sending;
+  protected readonly resetResult = this.simulation.lastResult;
   protected readonly baseThreshold = BASE_THRESHOLD;
   protected readonly thresholdPresets = BATTERY_THRESHOLD_PRESETS;
   protected readonly batteryThreshold = signal(BASE_THRESHOLD);
@@ -83,7 +88,11 @@ export class RobotStatsPage {
   protected readonly selectedNames = this.robotData.selectedNames;
 
   constructor() {
-    this.loadBatteryThreshold();
+    // On opening, and after each reset: the new robots are back to the default threshold.
+    effect(() => {
+      this.simulation.resets();
+      untracked(() => this.loadBatteryThreshold());
+    });
     effect(() => {
       const running = this.missionRunning();
       const returning = this.returningHome();
@@ -197,6 +206,24 @@ export class RobotStatsPage {
         this.actionStatus.set(MissionActionStatus.Error);
       },
     });
+  }
+
+  protected askReset(): void {
+    this.simulation.clearResult();
+    this.confirmingReset.set(true);
+  }
+
+  protected cancelReset(): void {
+    this.confirmingReset.set(false);
+  }
+
+  protected confirmReset(): void {
+    this.confirmingReset.set(false);
+    this.simulation.reset();
+  }
+
+  protected dismissResetResult(): void {
+    this.simulation.clearResult();
   }
 
   private targetRobotIds(): string[] {

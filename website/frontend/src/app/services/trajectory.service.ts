@@ -122,6 +122,15 @@ export class TrajectoryService {
     }
   }
 
+  forgetAll(): void {
+    [...this.pathsRequests.keys()].forEach((robotId) => this.cancelPathsRequest(robotId));
+    this.setPlanning(false);
+    [...this.latest().keys()].forEach((robotId) => this.robotData.setTraveling(robotId, false));
+    this.latest.set(new Map());
+    this.blockedAlerts.set([]);
+    this.states.set(new Map());
+  }
+
   selectRobot(robotId: string): void {
     this.robotId.set(robotId);
     this.outcome.set([]);

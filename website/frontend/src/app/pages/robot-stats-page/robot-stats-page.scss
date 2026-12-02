@@ -579,6 +579,78 @@
   cursor: not-allowed;
 }
 
+.reset-btn,
+.reset-cancel,
+.reset-confirm-btn,
+.reset-dismiss {
+  flex-shrink: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6em 1.2em;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+/* Apart from the mission buttons: a misclick here would be costly. */
+.reset-btn {
+  position: relative;
+  margin-right: 1.3rem;
+}
+
+.reset-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -1.2rem;
+  border-right: 1px solid var(--border);
+}
+
+.reset-btn:hover:not(:disabled) {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.reset-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.reset-confirm-btn {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--bg);
+}
+
+.reset-confirm,
+.reset-result {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.85rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.reset-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+
+.reset-result {
+  color: var(--green);
+}
+
+.reset-result.error {
+  color: var(--red);
+}
+
 .card-buttons {
   display: flex;
   gap: 0.75rem;
@@ -686,6 +758,17 @@
   .rth-mission-btn {
     padding: 0.5em 0.4em;
     font-size: 0.88rem;
+  }
+
+  .reset-btn {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0.5em 0.4em;
+    font-size: 0.88rem;
+  }
+
+  .reset-btn::after {
+    content: none;
   }
 
   .threshold-controls,

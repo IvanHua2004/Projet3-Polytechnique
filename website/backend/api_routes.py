@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 import command_executor
 import nl_translator
+import simulation
 from constants.command import MAX_INSTRUCTION_LENGTH, CommandAction, CommandStatus
 from constants.geofence import GEOFENCE_LOCKED_MESSAGE
 from constants.http_status import (
@@ -585,6 +586,24 @@ def stop_patrol():
     logger.info("Patrol stop: %s", results)
     status = MissionStatus.STOPPED if status_code == OK_CODE else MissionStatus.ERROR
     return jsonify(status=status, robots=robot_ids, results=results), status_code
+
+
+# --- Simulation ---
+
+
+@api.route("/api/simulation/reset", methods=["POST"])
+def reset_simulation() -> tuple[Response, int]:
+    global _battery_threshold
+    try:
+        accepted, message = simulation.reset()
+        status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
+    except RobotUnavailable as error:
+        accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE
+    if accepted:
+        # The new robots start with the default one.
+        _battery_threshold = DEFAULT_BATTERY_THRESHOLD
+    logger.info("Simulation reset: %s", message)
+    return jsonify(accepted=accepted, message=message), status_code
 
 
 # --- Config ---

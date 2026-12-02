@@ -22,6 +22,7 @@ import { ObstacleService } from '@app/services/obstacle.service';
 import { PatrolService } from '@app/services/patrol.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { SemanticObjectService } from '@app/services/semantic-object.service';
+import { SimulationService } from '@app/services/simulation.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { SafetyAlertService } from '@app/services/safety-alert.service';
 import { environment } from '@environments/environment';
@@ -38,6 +39,7 @@ export class RobotSocketService {
   private readonly patrolData = inject(PatrolService);
   private readonly commandData = inject(CommandService);
   private readonly geofence = inject(GeofenceService);
+  private readonly simulation = inject(SimulationService);
   private readonly socket = io(environment.socketUrl);
   private readonly isConnected = signal(false);
 
@@ -84,5 +86,6 @@ export class RobotSocketService {
     this.socket.on(SocketEvent.SemanticObjectsUpdate, (objects: SemanticObject[]) =>
       this.semanticObjectData.set(objects ?? []),
     );
+    this.socket.on(SocketEvent.SimulationReset, () => this.simulation.forgetWorld());
   }
 }

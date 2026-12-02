@@ -14,3 +14,4 @@ class SocketEvent(StrEnum):
     GEOFENCE_UPDATE = "geofence_update"
     SLOPE_UPDATE = "slope_update"
     SEMANTIC_OBJECTS_UPDATE = "semantic_objects_update"
+    SIMULATION_RESET = "simulation_reset"

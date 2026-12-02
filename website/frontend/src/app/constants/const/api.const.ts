@@ -12,6 +12,7 @@ export enum SocketEvent {
   GeofenceUpdate = 'geofence_update',
   SlopeUpdate = 'slope_update',
   SemanticObjectsUpdate = 'semantic_objects_update',
+  SimulationReset = 'simulation_reset',
 }
 
 export enum ApiEndpoint {
@@ -31,4 +32,5 @@ export enum ApiEndpoint {
   CommandInterpret = '/command/interpret',
   CommandExecute = '/command/execute',
   Geofence = '/geofence',
+  SimulationReset = '/simulation/reset',
 }
