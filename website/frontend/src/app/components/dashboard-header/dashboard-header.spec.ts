@@ -87,7 +87,9 @@ describe('DashboardHeader', () => {
     page().querySelector<HTMLButtonElement>('.safety-alert-dismiss')?.click();
     await fixture.whenStable();
 
-    const robots = [...page().querySelectorAll('.safety-alert-robot')].map((robot) => robot.textContent);
+    const robots = [...page().querySelectorAll('.safety-alert-robot')].map(
+      (robot) => robot.textContent,
+    );
     expect(robots).toEqual(['go2_2']);
   });
 });

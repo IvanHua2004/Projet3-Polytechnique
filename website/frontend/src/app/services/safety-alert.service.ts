@@ -41,7 +41,9 @@ export class SafetyAlertService {
       .subscribe({
         next: ({ alerts }) => {
           const oldest = Date.now() - ALERT_CATCH_UP_MS;
-          alerts.filter((alert) => Date.parse(alert.at) >= oldest).forEach((alert) => this.raise(alert));
+          alerts
+            .filter((alert) => Date.parse(alert.at) >= oldest)
+            .forEach((alert) => this.raise(alert));
         },
         // The header already says when the backend does not answer.
         error: () => undefined,

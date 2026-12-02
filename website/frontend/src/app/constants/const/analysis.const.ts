@@ -5,7 +5,16 @@ export const MAX_ANALYSED_MISSIONS = 8;
 
 // Categorical palette checked for colour-blind separation and contrast on --surface. The order matters:
 // neighbours are the pairs that were checked.
-export const SERIES_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
+export const SERIES_COLORS = [
+  '#3987e5',
+  '#d95926',
+  '#199e70',
+  '#c98500',
+  '#d55181',
+  '#008300',
+  '#9085e9',
+  '#e66767',
+];
 
 // Both charts are drawn in these units and scaled to the width of their card.
 export const CHART_WIDTH = 640;

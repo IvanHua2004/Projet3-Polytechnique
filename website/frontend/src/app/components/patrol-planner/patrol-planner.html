@@ -9,7 +9,9 @@
           <span class="robot-name">{{ robotId }}</span>
           @if (progressOf(robotId); as progress) {
             <span class="patrol-progress">
-              Tour {{ progress.lap }} · point {{ progress.waypointIndex + 1 }}/{{ progress.waypointCount }}
+              Tour {{ progress.lap }} · point {{ progress.waypointIndex + 1 }}/{{
+                progress.waypointCount
+              }}
             </span>
           } @else {
             <span class="patrol-progress">Arrêté</span>

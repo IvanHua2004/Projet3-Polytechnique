@@ -278,11 +278,11 @@
     @if (resetResult(); as result) {
       <div class="reset-result" role="status" [class.error]="!result.ok">
         <span class="reset-text"
-          >{{ result.message
-          }}@if (result.ok) {
+          >{{ result.message }}
+          @if (result.ok) {
             <span>. Les robots seront prêts dans environ une minute.</span>
-          }</span
-        >
+          }
+        </span>
         <button type="button" class="reset-dismiss" (click)="dismissResetResult()">Fermer</button>
       </div>
     }

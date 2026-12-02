@@ -1,5 +1,9 @@
 import { RoutePath } from '@app/constants/const/navigation.const';
-import { CommandAction, CommandStatus, DashboardPage } from '@app/constants/interfaces/command.interface';
+import {
+  CommandAction,
+  CommandStatus,
+  DashboardPage,
+} from '@app/constants/interfaces/command.interface';
 
 // Same limit as the backend's MAX_INSTRUCTION_LENGTH.
 export const MAX_INSTRUCTION_LENGTH = 300;

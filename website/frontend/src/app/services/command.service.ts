@@ -44,14 +44,18 @@ export class CommandService {
     }
     this.dismiss();
     this.busy.set(true);
-    this.http.post<CommandPlan>(`${environment.apiUrl}${ApiEndpoint.CommandInterpret}`, { text: instruction }).subscribe({
-      next: (plan) => {
-        this.busy.set(false);
-        this.currentPlan.set(plan);
-        this.stepStatuses.set(plan.steps.map(() => null));
-      },
-      error: (error: HttpErrorResponse) => this.fail(error),
-    });
+    this.http
+      .post<CommandPlan>(`${environment.apiUrl}${ApiEndpoint.CommandInterpret}`, {
+        text: instruction,
+      })
+      .subscribe({
+        next: (plan) => {
+          this.busy.set(false);
+          this.currentPlan.set(plan);
+          this.stepStatuses.set(plan.steps.map(() => null));
+        },
+        error: (error: HttpErrorResponse) => this.fail(error),
+      });
   }
 
   confirm(): void {
@@ -62,16 +66,18 @@ export class CommandService {
     this.busy.set(true);
     // Before the answer: the backend can report the first steps before it answers.
     this.planStatus.set(CommandStatus.Running);
-    this.http.post(`${environment.apiUrl}${ApiEndpoint.CommandExecute}`, { steps: plan.steps }).subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.openRequestedPage(plan);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.planStatus.set(null);
-        this.fail(error);
-      },
-    });
+    this.http
+      .post(`${environment.apiUrl}${ApiEndpoint.CommandExecute}`, { steps: plan.steps })
+      .subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.openRequestedPage(plan);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.planStatus.set(null);
+          this.fail(error);
+        },
+      });
   }
 
   dismiss(): void {

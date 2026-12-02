@@ -24,9 +24,19 @@ export class MissionHistoryService {
     this.changeCount.update((count) => count + 1);
   }
 
-  list(limit: number | null, sort: MissionSort, order: SortOrder, page = 1): Observable<MissionList> {
+  list(
+    limit: number | null,
+    sort: MissionSort,
+    order: SortOrder,
+    page = 1,
+  ): Observable<MissionList> {
     return this.http.get<MissionList>(`${environment.apiUrl}${ApiEndpoint.Missions}`, {
-      params: { ...(limit === null ? {} : { limit }), sort, order, ...(limit !== null && page > 1 ? { page } : {}) },
+      params: {
+        ...(limit === null ? {} : { limit }),
+        sort,
+        order,
+        ...(limit !== null && page > 1 ? { page } : {}),
+      },
     });
   }
 
@@ -78,7 +88,9 @@ export class MissionHistoryService {
   // The photos a patrol's robots took at their checkpoints (R.F.29).
   snapshots(id: number): Observable<PatrolSnapshot[]> {
     return this.http
-      .get<{ snapshots: PatrolSnapshot[] }>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/${SNAPSHOTS_PATH}`)
+      .get<{ snapshots: PatrolSnapshot[] }>(
+        `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/${SNAPSHOTS_PATH}`,
+      )
       .pipe(map(({ snapshots }) => snapshots));
   }
 

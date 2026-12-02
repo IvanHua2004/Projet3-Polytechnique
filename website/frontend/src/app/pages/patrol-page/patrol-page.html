@@ -10,7 +10,9 @@
           </span>
           <span>
             Patrouille #{{ patrol.id }}, lancée le
-            <time [attr.datetime]="patrol.startedAt">{{ patrol.startedAt | date: dateFormat }}</time>
+            <time [attr.datetime]="patrol.startedAt">{{
+              patrol.startedAt | date: dateFormat
+            }}</time>
           </span>
           @if (running()) {
             <button type="button" class="stop" [disabled]="sending()" (click)="stop()">
@@ -46,7 +48,8 @@
     } @else {
       <p class="message">
         Aucune patrouille pour l'instant.
-        <a class="plan-link" [routerLink]="mapRoute">Planifiez-en une sur la carte</a>, outil « Patrouille ».
+        <a class="plan-link" [routerLink]="mapRoute">Planifiez-en une sur la carte</a>, outil «
+        Patrouille ».
       </p>
     }
   </div>

@@ -39,7 +39,9 @@
             @if (alert.position; as position) {
               <span class="safety-alert-position">près de {{ formatPosition(position) }}</span>
             }
-            <time class="safety-alert-time" [attr.datetime]="alert.at">{{ alert.at | date: alertTimeFormat }}</time>
+            <time class="safety-alert-time" [attr.datetime]="alert.at">{{
+              alert.at | date: alertTimeFormat
+            }}</time>
             <button
               type="button"
               class="safety-alert-dismiss"

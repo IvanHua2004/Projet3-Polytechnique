@@ -41,7 +41,13 @@ export async function readExploredCells(map: MapUpdate): Promise<ExploredCells |
     const pixels = context.getImageData(0, 0, map.width, map.height).data;
     const known = new Uint8Array(map.width * map.height);
     known.forEach((_, index) => (known[index] = pixels[index * RGBA_CHANNELS + ALPHA_CHANNEL]));
-    return { width: map.width, height: map.height, resolution: map.resolution, origin: map.origin, known };
+    return {
+      width: map.width,
+      height: map.height,
+      resolution: map.resolution,
+      origin: map.origin,
+      known,
+    };
   } catch {
     // A browser that cannot decode the image: the backend still refuses unexplored checkpoints.
     return null;

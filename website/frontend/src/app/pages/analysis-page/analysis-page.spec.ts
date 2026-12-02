@@ -107,10 +107,14 @@ describe('AnalysisPage', () => {
 
   it('should give each mission its own colour when an interrupted mission leaves a gap in the ids', async () => {
     const INTERRUPTED_ID = 3;
-    const ids = Array.from({ length: MAX_MISSIONS + 1 }, (_, index) => index + 1).filter((id) => id !== INTERRUPTED_ID);
+    const ids = Array.from({ length: MAX_MISSIONS + 1 }, (_, index) => index + 1).filter(
+      (id) => id !== INTERRUPTED_ID,
+    );
     await answer(ids.map((id) => mission(id, TRACKED)));
 
-    const colors = [...page().querySelectorAll<HTMLElement>('.legend-key')].map((key) => key.style.background);
+    const colors = [...page().querySelectorAll<HTMLElement>('.legend-key')].map(
+      (key) => key.style.background,
+    );
     expect(colors.length).toBe(MAX_MISSIONS);
     expect(new Set(colors).size).toBe(MAX_MISSIONS);
   });
@@ -118,7 +122,9 @@ describe('AnalysisPage', () => {
   it('should draw the exploration rate of the missions that saved a map', async () => {
     await answer([mission(1), mission(2, { exploredAreaM2: null })]);
 
-    expect([...page().querySelectorAll('.bar')].map((bar) => spaced(bar.getAttribute('aria-label')))).toEqual(['Mission 1 : 2,0 m²/min']);
+    expect(
+      [...page().querySelectorAll('.bar')].map((bar) => spaced(bar.getAttribute('aria-label'))),
+    ).toEqual(['Mission 1 : 2,0 m²/min']);
     expect(texts('tbody tr:nth-child(2) td')).toContain('–');
   });
 
@@ -127,7 +133,11 @@ describe('AnalysisPage', () => {
 
     page().querySelector('.bar')?.dispatchEvent(new Event('focus'));
     await fixture.whenStable();
-    expect(texts('.tooltip-row')).toEqual(['2,0 m²/min vitesse', '20,0 m² explorés', '10 min 00 s de mission']);
+    expect(texts('.tooltip-row')).toEqual([
+      '2,0 m²/min vitesse',
+      '20,0 m² explorés',
+      '10 min 00 s de mission',
+    ]);
 
     page().querySelector('.bar')?.dispatchEvent(new Event('blur'));
     await fixture.whenStable();
@@ -139,7 +149,11 @@ describe('AnalysisPage', () => {
 
     expect(page().querySelectorAll('.line').length).toBe(2);
     expect(texts('.legend li')).toEqual(['Mission 2', 'Mission 3']);
-    expect(texts('tbody tr:nth-child(2) td').slice(-TRACKED_COLUMNS)).toEqual(['40,0 m', '8,0 %', '5,0 m/%']);
+    expect(texts('tbody tr:nth-child(2) td').slice(-TRACKED_COLUMNS)).toEqual([
+      '40,0 m',
+      '8,0 %',
+      '5,0 m/%',
+    ]);
   });
 
   it('should explain an empty battery chart instead of drawing it', async () => {
