@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -8,7 +9,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #define private public
-#include "../src/node_controller.cpp"
+#include "../src/node_controller.cpp"  // NOLINT(build/include)
 #undef private
 
 using go2_controller::NodeController;

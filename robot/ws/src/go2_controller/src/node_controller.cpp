@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include "go2_controller/node_controller.hpp"
 
 namespace go2_controller
