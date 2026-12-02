@@ -40,7 +40,6 @@ INF3995-102/
 ├── README.md                        # Vue d'ensemble, démarrage, R.Q.1, R.C.4, R.Q.2
 ├── CONTRIBUTING.md                  # Gestion des branches, Conventional Commits, revues et MR
 ├── DEMOS.md                         # Liens vers les vidéos de démonstration des requis
-├── RQ1_CODE_QUALITY_AUDIT.md        # Journal d'audit de qualité du code (R.Q.1)
 ├── architecture.mmd                 # Diagramme Mermaid global du système
 ├── docker-compose.yml               # Lancement unifié station au sol + simulation multi-robots
 ├── docker-compose.gpu.yml           # Surcharge d'accélération matérielle OpenGL (DRI)
