@@ -11,15 +11,21 @@ import { RobotStatsPage } from './robot-stats-page';
 
 const RESET_URL = `${environment.apiUrl}${ApiEndpoint.SimulationReset}`;
 const THRESHOLD_URL = `${environment.apiUrl}${ApiEndpoint.BatteryThreshold}`;
+const IDENTIFY_URL = `${environment.apiUrl}${ApiEndpoint.Robots}/go2_2/identify`;
 
 describe('RobotStatsPage simulation reset', () => {
   let fixture: ComponentFixture<RobotStatsPage>;
   let http: HttpTestingController;
 
-  async function open(state: string): Promise<void> {
+  async function open(state: string, ...others: string[]): Promise<void> {
     fixture.detectChanges();
     http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).flush({
-      robots: [{ id: 'go2_1', state, battery: 80, distanceToHome: 0 }],
+      robots: [state, ...others].map((robotState, index) => ({
+        id: `go2_${index + 1}`,
+        state: robotState,
+        battery: 80,
+        distanceToHome: 0,
+      })),
     });
     http.expectOne(THRESHOLD_URL).flush({ threshold: 55 });
     await fixture.whenStable();
@@ -122,5 +128,23 @@ describe('RobotStatsPage simulation reset', () => {
     await fixture.whenStable();
 
     expect(text('.threshold-active-pill')).toContain('30%');
+  });
+
+  it('should not start a mission while a selected robot is identifying', async () => {
+    await open('IDLE', 'IDLE');
+    const cards = page().querySelectorAll<HTMLElement>('.robot-card');
+    cards.forEach((card) => card.click());
+    await fixture.whenStable();
+    expect(page().querySelector<HTMLButtonElement>('.start-mission-btn')?.disabled).toBe(false);
+
+    cards[1].querySelector<HTMLButtonElement>('.identify-button')?.click();
+    await fixture.whenStable();
+
+    expect(page().querySelector<HTMLButtonElement>('.start-mission-btn')?.disabled).toBe(true);
+    expect(text('.mission-action-hint')).toContain('Identification en cours (go2_2)');
+
+    http.expectOne(IDENTIFY_URL).flush({}, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    expect(page().querySelector<HTMLButtonElement>('.start-mission-btn')?.disabled).toBe(false);
   });
 });

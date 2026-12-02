@@ -291,6 +291,9 @@
         Mission en cours : terminez-la avant d'en lancer une autre.
       } @else if (selectedCount() < 1) {
         Sélectionnez au moins 1 robot pour lancer une mission.
+      } @else if (selectedIdentifyingNames().length > 0) {
+        Identification en cours ({{ selectedIdentifyingNames().join(', ') }}) : attendez qu'elle
+        se termine avant de lancer la mission.
       } @else {
         {{ selectedCount() }} robot{{ selectedCount() > 1 ? 's' : '' }} sélectionné{{
           selectedCount() > 1 ? 's' : ''
@@ -339,7 +342,7 @@
       } @else {
         <button
           class="start-mission-btn"
-          [disabled]="selectedCount() === 0"
+          [disabled]="!canStartMission()"
           (click)="startMission()"
         >
           Lancer la mission
