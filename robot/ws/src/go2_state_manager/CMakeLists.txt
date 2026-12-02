@@ -10,6 +10,7 @@ find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
 find_package(go2_nav REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -27,6 +28,7 @@ set(STATE_MANAGER_DEPENDENCIES
   controller_manager_msgs
   geometry_msgs
   go2_msgs
+  lifecycle_msgs
   nav2_msgs
   nav_msgs
   rclcpp
@@ -122,6 +124,7 @@ if(BUILD_TESTING)
     test/test_odometry.cpp
     test/test_patrol.cpp
     test/test_return_home.cpp
+    test/test_slam_activation.cpp
     test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
