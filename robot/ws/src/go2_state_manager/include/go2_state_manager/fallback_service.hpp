@@ -75,9 +75,10 @@ public:
   bool enable_heartbeat_check() const;
 
 STATE_MANAGER_INTERNALS:
-  bool raw_odom_timed_out(const std::chrono::steady_clock::time_point & now) const;
-  bool imu_timed_out(const std::chrono::steady_clock::time_point & now) const;
-  void restore_robot_communication_if_healthy(const std::chrono::steady_clock::time_point & now);
+  static bool sim_clock_started(const rclcpp::Time & now);
+  bool raw_odom_timed_out(const rclcpp::Time & now) const;
+  bool imu_timed_out(const rclcpp::Time & now) const;
+  void restore_robot_communication_if_healthy(const rclcpp::Time & now);
   void handle_trigger_fallback_service(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response);
@@ -91,10 +92,13 @@ STATE_MANAGER_INTERNALS:
   std::string fallback_behavior_{defaults::FALLBACK_BEHAVIOR};
   bool enable_heartbeat_check_{defaults::ENABLE_HEARTBEAT_CHECK};
 
+  // On the node clock, not steady_clock: in simulation that is the sim time, so a Gazebo
+  // stall that freezes the sensors also freezes the clock and is not taken for a lost
+  // robot. Without use_sim_time (the real robot) the node clock is the system time.
   bool has_raw_odom_{false};
-  std::chrono::steady_clock::time_point last_raw_odom_;
+  rclcpp::Time last_raw_odom_{0, 0, RCL_ROS_TIME};
   bool has_imu_{false};
-  std::chrono::steady_clock::time_point last_imu_;
+  rclcpp::Time last_imu_{0, 0, RCL_ROS_TIME};
   bool robot_communication_lost_{false};
 
   bool heartbeat_received_{false};
