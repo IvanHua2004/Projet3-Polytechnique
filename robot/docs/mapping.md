@@ -75,7 +75,15 @@ do_loop_closing: true
 loop_search_maximum_distance: 3.0       # only look for loops within 3 m
 loop_match_minimum_chain_size: 10       # ten consistent scans, not one
 loop_match_minimum_response_fine: 0.45  # 45% agreement minimum
+loop_search_space_dimension: 2.0        # match within 1 m of where odometry says
 ```
+
+The last one matters most in our worlds. Parallel corridors look the same to a
+2D scan, and random worlds put them 1.4 m apart at the closest. With an 8 m
+window a closure could match the corridor next door and move the robot there
+for good: on the merged map it then stands in the other robot's version of the
+neighbouring corridor. A 2 m window cannot reach it, and the lidar odometry
+drifts about 1% of the distance walked, well inside 1 m.
 
 **The occupancy grid is a by-product**, rebuilt from the graph every
 `map_update_interval` (2.0 s here, so `/map` publishes at 0.5 Hz). For each
