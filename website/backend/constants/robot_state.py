@@ -1,5 +1,6 @@
 from enum import StrEnum
 
+
 class RobotState(StrEnum):
     NOT_READY = "NOT_READY"
     IDLE = "IDLE"

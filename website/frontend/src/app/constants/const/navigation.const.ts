@@ -27,7 +27,7 @@ export const NAV_TABS: NavTab[] = [
   {
     label: 'Analyses',
     icon: TabIcon.Chart,
-    description: 'Comparez les missions terminées : vitesse d\'exploration et autonomie',
+    description: "Comparez les missions terminées : vitesse d'exploration et autonomie",
     route: `/${RoutePath.Analysis}`,
   },
   {

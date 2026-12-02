@@ -13,4 +13,7 @@ ROBOT_ARGUMENTS = (
     "disable_d455",
     "disable_lidar_l1",
     "disable_velodyne_lidar",
+    "fallback_behavior",
+    "heartbeat_timeout_seconds",
+    "odom_timeout_seconds",
 )

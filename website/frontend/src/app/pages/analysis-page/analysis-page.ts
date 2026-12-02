@@ -28,7 +28,10 @@ import { MissionAnalysis } from '@app/constants/interfaces/mission-analysis.inte
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { interpolate, niceTicks } from '@app/utils/chart-scale';
 
-const NUMBER_FORMAT = new Intl.NumberFormat('fr-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const NUMBER_FORMAT = new Intl.NumberFormat('fr-CA', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 const PLOT_BOTTOM = CHART_MARGIN.top + PLOT_HEIGHT;
 
 @Component({
@@ -69,9 +72,18 @@ export class AnalysisPage {
     const missions = this.missions();
     return [
       { label: 'Missions terminées', value: String(missions.length) },
-      { label: 'Durée moyenne', value: this.duration(mean(missions.map((mission) => mission.durationSec))) },
-      { label: 'Surface explorée moyenne', value: this.amount(mean(missions.map((mission) => mission.exploredAreaM2)), 'm²') },
-      { label: 'Distance moyenne par mission', value: this.amount(mean(missions.map((mission) => mission.distanceM)), 'm') },
+      {
+        label: 'Durée moyenne',
+        value: this.duration(mean(missions.map((mission) => mission.durationSec))),
+      },
+      {
+        label: 'Surface explorée moyenne',
+        value: this.amount(mean(missions.map((mission) => mission.exploredAreaM2)), 'm²'),
+      },
+      {
+        label: 'Distance moyenne par mission',
+        value: this.amount(mean(missions.map((mission) => mission.distanceM)), 'm'),
+      },
     ];
   });
 
@@ -99,7 +111,10 @@ export class AnalysisPage {
         label: `Mission ${mission.id} : ${this.amount(rate, 'm²/min')}`,
       };
     });
-    return { bars, ticks: ticks.map((value) => ({ value, y: PLOT_BOTTOM - (value / top) * PLOT_HEIGHT })) };
+    return {
+      bars,
+      ticks: ticks.map((value) => ({ value, y: PLOT_BOTTOM - (value / top) * PLOT_HEIGHT })),
+    };
   });
 
   // Analysis 2: the battery left against the distance covered, one line per mission.
@@ -115,14 +130,17 @@ export class AnalysisPage {
     const xTop = xTicks[xTicks.length - 1];
     const [yBottom, yTop] = [yTicks[0], yTicks[yTicks.length - 1]];
     const toX = (distance: number): number => CHART_MARGIN.left + (distance / xTop) * PLOT_WIDTH;
-    const toY = (battery: number): number => PLOT_BOTTOM - ((battery - yBottom) / (yTop - yBottom)) * PLOT_HEIGHT;
+    const toY = (battery: number): number =>
+      PLOT_BOTTOM - ((battery - yBottom) / (yTop - yBottom)) * PLOT_HEIGHT;
     const series = tracked.map((mission) => {
       const last = mission.batteryCurve[mission.batteryCurve.length - 1];
       return {
         mission,
         color: this.color(mission),
         curve: mission.batteryCurve.map((point) => ({ x: point.distance, y: point.battery })),
-        line: mission.batteryCurve.map((point) => `${toX(point.distance)},${toY(point.battery)}`).join(' '),
+        line: mission.batteryCurve
+          .map((point) => `${toX(point.distance)},${toY(point.battery)}`)
+          .join(' '),
         endX: toX(last.distance),
         endY: toY(last.battery),
       };
@@ -166,7 +184,9 @@ export class AnalysisPage {
 
   // How far the robots went on one percent of battery.
   protected range(mission: MissionAnalysis): number | null {
-    return mission.distanceM === null || !mission.batteryUsed ? null : mission.distanceM / mission.batteryUsed;
+    return mission.distanceM === null || !mission.batteryUsed
+      ? null
+      : mission.distanceM / mission.batteryUsed;
   }
 
   protected amount(value: number | null, unit: string): string {
@@ -181,7 +201,12 @@ export class AnalysisPage {
     return `${Math.floor(rounded / SECONDS_PER_MINUTE)} min ${String(rounded % SECONDS_PER_MINUTE).padStart(2, '0')} s`;
   }
 
-  protected showRate(bar: { mission: MissionAnalysis; rate: number; centerX: number; y: number }): void {
+  protected showRate(bar: {
+    mission: MissionAnalysis;
+    rate: number;
+    centerX: number;
+    y: number;
+  }): void {
     this.rateTooltip.set({
       x: bar.centerX,
       y: bar.y,
@@ -198,11 +223,23 @@ export class AnalysisPage {
   protected showBattery(event: PointerEvent): void {
     const chart = this.batteryChart();
     const frame = (event.currentTarget as SVGElement).getBoundingClientRect();
-    const x = Math.min(Math.max(((event.clientX - frame.left) / frame.width) * CHART_WIDTH, this.plot.left), this.plot.right);
+    const x = Math.min(
+      Math.max(((event.clientX - frame.left) / frame.width) * CHART_WIDTH, this.plot.left),
+      this.plot.right,
+    );
     const distance = ((x - this.plot.left) / PLOT_WIDTH) * chart.xTop;
     const rows = chart.series.flatMap((series) => {
       const battery = interpolate(series.curve, distance);
-      return battery === null ? [] : [{ battery, value: this.amount(battery, '%'), label: `mission ${series.mission.id}`, color: series.color }];
+      return battery === null
+        ? []
+        : [
+            {
+              battery,
+              value: this.amount(battery, '%'),
+              label: `mission ${series.mission.id}`,
+              color: series.color,
+            },
+          ];
     });
     this.batteryTooltip.set({
       x,

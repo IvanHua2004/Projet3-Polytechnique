@@ -87,7 +87,9 @@ describe('PatrolService', () => {
   // Everything east of the frontier is mapped.
   function exploredEastOf(frontierM: number) {
     const frontier = signal(frontierM);
-    vi.spyOn(TestBed.inject(MapDataService), 'isExplored').mockImplementation((point) => point.x >= frontier());
+    vi.spyOn(TestBed.inject(MapDataService), 'isExplored').mockImplementation(
+      (point) => point.x >= frontier(),
+    );
     return frontier;
   }
 
@@ -197,7 +199,9 @@ describe('PatrolService', () => {
     setUp();
 
     service.loadConfiguration();
-    http.expectOne(CHECKPOINTS_URL).flush({ robots: { [GO2_2]: OTHER_LOOP, [UNKNOWN_ROBOT]: LOOP } });
+    http
+      .expectOne(CHECKPOINTS_URL)
+      .flush({ robots: { [GO2_2]: OTHER_LOOP, [UNKNOWN_ROBOT]: LOOP } });
 
     expect([...service.drafts().keys()]).toEqual(['go2_2']);
     expect(service.plannedRobotId()).toBe('go2_2');

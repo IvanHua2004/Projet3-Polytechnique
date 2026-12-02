@@ -12,7 +12,6 @@ set(CMAKE_WARN_DEPRECATED OFF)
 find_package(joint_trajectory_controller REQUIRED)
 unset(CMAKE_WARN_DEPRECATED)
 find_package(pluginlib REQUIRED)
-find_package(rclcpp_action REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 set(dependencies
@@ -49,22 +48,26 @@ install(TARGETS serialized_joint_trajectory_controller
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
+  ament_cpplint()
   ament_lint_cmake()
+  ament_uncrustify()
   ament_xmllint()
+
+  add_library(node_controller_testable STATIC src/node_controller.cpp)
+  target_include_directories(node_controller_testable PUBLIC include)
+  target_compile_definitions(node_controller_testable PUBLIC NODE_CONTROLLER_INTERNALS=public)
+  ament_target_dependencies(node_controller_testable ${dependencies})
 
   ament_add_gtest(node_controller_test
     test/node_controller_test.cpp
   )
-  target_include_directories(node_controller_test PRIVATE include)
-  ament_target_dependencies(node_controller_test
-    rclcpp
-    go2_msgs
-    tf2_ros
-  )
+  target_link_libraries(node_controller_test node_controller_testable)
 endif()
 
 ament_package()

@@ -53,7 +53,10 @@ describe('CommandService', () => {
     service.interpret('explore');
     http
       .expectOne(INTERPRET_URL)
-      .flush({ message: 'ANTHROPIC_API_KEY is not set' }, { status: 503, statusText: 'Unavailable' });
+      .flush(
+        { message: 'ANTHROPIC_API_KEY is not set' },
+        { status: 503, statusText: 'Unavailable' },
+      );
 
     expect(service.error()).toBe('Erreur : ANTHROPIC_API_KEY is not set');
     expect(service.sending()).toBe(false);

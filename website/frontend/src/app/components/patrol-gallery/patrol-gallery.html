@@ -8,7 +8,11 @@
         [attr.aria-pressed]="everyLap()"
         (click)="toggleEveryLap()"
       >
-        {{ everyLap() ? 'Dernière photo de chaque point' : 'Toutes les photos (' + snapshots().length + ')' }}
+        {{
+          everyLap()
+            ? 'Dernière photo de chaque point'
+            : 'Toutes les photos (' + snapshots().length + ')'
+        }}
       </button>
     }
   </div>
@@ -25,7 +29,13 @@
                   class="snapshot-image"
                   [src]="snapshot.image"
                   loading="lazy"
-                  [alt]="gallery.robot + ', point ' + (snapshot.checkpoint + 1) + ', tour ' + snapshot.lap"
+                  [alt]="
+                    gallery.robot +
+                    ', point ' +
+                    (snapshot.checkpoint + 1) +
+                    ', tour ' +
+                    snapshot.lap
+                  "
                 />
               </a>
             } @else {
@@ -43,6 +53,8 @@
       </ul>
     </section>
   } @empty {
-    <p class="message">Aucune photo pour l'instant : chaque robot en prend une à chaque point de contrôle.</p>
+    <p class="message">
+      Aucune photo pour l'instant : chaque robot en prend une à chaque point de contrôle.
+    </p>
   }
 </section>

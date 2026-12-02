@@ -30,7 +30,9 @@ export class PatrolGallery {
       .sort(([first], [second]) => first.localeCompare(second))
       .map(([robot, snapshots]) => ({
         robot,
-        snapshots: this.everyLap() ? [...snapshots].reverse() : this.lastOfEachCheckpoint(snapshots),
+        snapshots: this.everyLap()
+          ? [...snapshots].reverse()
+          : this.lastOfEachCheckpoint(snapshots),
       }));
   });
 

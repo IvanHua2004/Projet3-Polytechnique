@@ -4,15 +4,24 @@ import { Observable, catchError, map, of } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
 import { MAX_CHECKPOINTS, MIN_CHECKPOINTS } from '@app/constants/const/patrol.const';
 import { MissionCommandResult } from '@app/constants/interfaces/mission-command-result.interface';
-import { Patrol, PatrolCommandResponse, PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
-import { TrajectoryResult, TrajectoryUpdate, Waypoint } from '@app/constants/interfaces/trajectory.interface';
+import {
+  Patrol,
+  PatrolCommandResponse,
+  PatrolSnapshot,
+} from '@app/constants/interfaces/patrol.interface';
+import {
+  TrajectoryResult,
+  TrajectoryUpdate,
+  Waypoint,
+} from '@app/constants/interfaces/trajectory.interface';
 import { MapDataService } from '@app/services/map-data.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { TrajectoryService } from '@app/services/trajectory.service';
 import { environment } from '@environments/environment';
 
 const SERVER_DOWN_MESSAGE = 'Le serveur ne répond pas';
-const UNEXPLORED_MESSAGE = 'Ce point est dans une zone non explorée de la carte : choisissez-en un dans la zone explorée';
+const UNEXPLORED_MESSAGE =
+  'Ce point est dans une zone non explorée de la carte : choisissez-en un dans la zone explorée';
 // The key of an answer that is about the request as a whole rather than one robot.
 const WHOLE_REQUEST = '';
 
@@ -48,7 +57,9 @@ export class PatrolService {
     [...this.checkpoints()]
       .filter(
         ([robotId, points]) =>
-          points.length >= MIN_CHECKPOINTS && this.unexploredOf(robotId).length === 0 && this.canReceive(robotId),
+          points.length >= MIN_CHECKPOINTS &&
+          this.unexploredOf(robotId).length === 0 &&
+          this.canReceive(robotId),
       )
       .map(([robotId]) => robotId),
   );
@@ -93,7 +104,9 @@ export class PatrolService {
   // The positions, in its draft, of the robot's checkpoints no robot has mapped yet: Nav2 cannot plan to them.
   // Loaded ones can be there, and become valid as exploration reaches them.
   unexploredOf(robotId: string | null): number[] {
-    return this.draftOf(robotId).flatMap((point, index) => (this.mapData.isExplored(point, true) ? [] : [index]));
+    return this.draftOf(robotId).flatMap((point, index) =>
+      this.mapData.isExplored(point, true) ? [] : [index],
+    );
   }
 
   setPlanning(planning: boolean): void {
@@ -139,25 +152,34 @@ export class PatrolService {
   // The checkpoints of the backend's configuration file replace the drafts of the robots it names.
   loadConfiguration(): void {
     this.busy.set(true);
-    this.http.get<{ robots: Record<string, Waypoint[]> }>(this.url(ApiEndpoint.PatrolCheckpoints)).subscribe({
-      next: ({ robots }) => {
-        this.busy.set(false);
-        const known = Object.entries(robots).filter(([robotId]) => this.robotData.getById(robotId));
-        known.forEach(([robotId, points]) => this.setDraft(robotId, points.slice(0, MAX_CHECKPOINTS)));
-        if (this.robotId() === null && known.length > 0) {
-          this.robotId.set(known[0][0]);
-        }
-        this.outcome.set([
-          known.length > 0
-            ? { ok: true, message: `Points de contrôle chargés pour ${known.map(([robotId]) => robotId).join(', ')}` }
-            : { ok: false, message: 'La configuration ne nomme aucun robot connu' },
-        ]);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.busy.set(false);
-        this.outcome.set([{ ok: false, message: this.reason(error) }]);
-      },
-    });
+    this.http
+      .get<{ robots: Record<string, Waypoint[]> }>(this.url(ApiEndpoint.PatrolCheckpoints))
+      .subscribe({
+        next: ({ robots }) => {
+          this.busy.set(false);
+          const known = Object.entries(robots).filter(([robotId]) =>
+            this.robotData.getById(robotId),
+          );
+          known.forEach(([robotId, points]) =>
+            this.setDraft(robotId, points.slice(0, MAX_CHECKPOINTS)),
+          );
+          if (this.robotId() === null && known.length > 0) {
+            this.robotId.set(known[0][0]);
+          }
+          this.outcome.set([
+            known.length > 0
+              ? {
+                  ok: true,
+                  message: `Points de contrôle chargés pour ${known.map(([robotId]) => robotId).join(', ')}`,
+                }
+              : { ok: false, message: 'La configuration ne nomme aucun robot connu' },
+          ]);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.busy.set(false);
+          this.outcome.set([{ ok: false, message: this.reason(error) }]);
+        },
+      });
   }
 
   start(): void {
@@ -174,7 +196,12 @@ export class PatrolService {
           this.setDraft(robotId, []);
         }
       });
-      this.outcome.set(this.describe(results, (robotId) => `patrouille de ${robots[robotId].length} points lancée`));
+      this.outcome.set(
+        this.describe(
+          results,
+          (robotId) => `patrouille de ${robots[robotId].length} points lancée`,
+        ),
+      );
       this.reload();
     });
   }
@@ -209,7 +236,11 @@ export class PatrolService {
       const prefix = robotId === WHOLE_REQUEST ? '' : `${robotId} : `;
       return result.accepted
         ? { ok: true, message: `${prefix}${success(robotId)}` }
-        : { ok: false, message: robotId === WHOLE_REQUEST ? result.message : `${prefix}Refusé : ${result.message}` };
+        : {
+            ok: false,
+            message:
+              robotId === WHOLE_REQUEST ? result.message : `${prefix}Refusé : ${result.message}`,
+          };
     });
   }
 

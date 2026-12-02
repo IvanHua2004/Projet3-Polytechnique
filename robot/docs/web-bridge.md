@@ -9,7 +9,7 @@ WebSocket on port 9090, and the website backend is a client of it through
 ```text
 dashboard --POST /api/mission/start--> backend :5050
                                           |  roslibpy: call /go2_1/start_mission
-                                          v  (go2_msgs/srv/StartMission)
+                                          v  (go2_msgs/srv/StartMission) + 1 Hz /go2_1/heartbeat
                                   rosbridge :9090
                                           |
                                           v
@@ -17,18 +17,20 @@ dashboard --POST /api/mission/start--> backend :5050
                                           |  mission_manager/start, stop
                                           v
                                  state_manager_node (/go2_1/identify, return_home,
-                                   |      ^          set_battery_threshold,
+                                   |      ^          set_battery_threshold, start_patrol,
               exploration/start,   |      |          follow_trajectory, set_geofence)
               exploration/stop     v      | /go2_1/exploration_status
                         frontier_explorer_node --goals--> Nav2 --> /go2_1/cmd_vel
                                                                      |
                                                                 cliff_guard --> cmd_vel_safe
 
-state_manager_node --state (2 Hz)--> node_controller (+ TF pose in map)
-                                          --> /go2_1/robot_state --> rosbridge --> backend
-state_manager_node --> /go2_1/trajectory_status, /go2_1/safety_alert --> rosbridge --> backend
-cliff_guard        --> /go2_1/safety_alert                           --> rosbridge --> backend
-map_merger         --> /map (merged OccupancyGrid)                   --> rosbridge --> backend
+state_manager_node   --state (2 Hz)--> node_controller (+ TF pose in map)
+                                            --> /go2_1/robot_state         --> rosbridge --> backend
+state_manager_node   --> /go2_1/trajectory_status, /go2_1/patrol_snapshot,
+                         /go2_1/safety_alert                               --> rosbridge --> backend
+cliff_guard          --> /go2_1/safety_alert                               --> rosbridge --> backend
+semantic_detector    --> /go2_1/semantic_objects                           --> rosbridge --> backend
+map_merger           --> /map (merged OccupancyGrid)                       --> rosbridge --> backend
 ```
 
 A single robot is always `go2_1`, whichever launch started it. With
@@ -43,8 +45,9 @@ dashboard sees: `200` when accepted, `409` with the French reason when refused,
 
 `docker compose up` at the repository root starts all of it: the website
 (`frontend`, `backend`, `ollama`), and the simulation through
-`exploration.launch.py`, which brings up the robots, SLAM, Nav2, `map_merger`
-and rosbridge. For one robot, change `LAUNCH_ARGS` and `ROBOT_IDS` together:
+`exploration.launch.py`, which brings up the robots, SLAM, Nav2,
+`semantic_detector`, `map_merger`, and rosbridge. For one robot, change
+`LAUNCH_ARGS` and `ROBOT_IDS` together:
 
 ```bash
 LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
@@ -85,6 +88,7 @@ ros2 service call /go2_1/identify              go2_msgs/srv/SelfIdentify        
 ros2 service call /go2_1/return_home           go2_msgs/srv/ReturnHome          "{}"
 ros2 service call /go2_1/set_battery_threshold go2_msgs/srv/SetBatteryThreshold "{threshold: 30.0}"
 ros2 service call /go2_1/follow_trajectory     go2_msgs/srv/FollowTrajectory    "{waypoints: [{x: 2.0, y: 0.0, z: 0.0}]}"
+ros2 service call /go2_1/start_patrol          go2_msgs/srv/StartPatrol         "{checkpoints: [{x: 1.0, y: 1.5}, {x: -1.0, y: 1.5}]}"
 ros2 service call /go2_1/set_geofence          go2_msgs/srv/SetGeofence         "{vertices: []}"
 ```
 
@@ -106,31 +110,16 @@ namespace, or `go2_1` when it has none.
 | `sim.launch.py namespace:=go2_1` | `/go2_1/start_mission`, `/go2_1/robot_state`, … | `/go2_1/cmd_vel` |
 | `exploration.launch.py num_robots:=2` | `/go2_1/*` and `/go2_2/*`, plus shared `/map` | `/go2_1/cmd_vel` and `/go2_2/cmd_vel` |
 
-When the launch runs Nav2 (`slam`, `nav` and `exploration`), `state_manager_node`
-reports `NOT_READY` instead of `IDLE` until that robot's Nav2 stack is active
-(`lifecycle_manager_navigation/is_active` or a ready `navigate_to_pose` action
-server). The dashboard shows it as **Pas prêt** and keeps mission/RTH buttons
-disabled until bringup finishes.
-
 ## How `state_manager` and `node_controller` divide the work
 
-Every robot runs both `state_manager_node` (`go2_state_manager`, started by
+Every robot runs `state_manager_node` (`go2_state_manager`, started by
 `robot.launch.py`) and, when `web_bridge:=true`, `node_controller`
 (`go2_controller`):
 
 | Node | Role |
 |---|---|
-| start, all fine | `success: true`, "Mission 'frontier_exploration' started", once launched |
-| start, robot not ready | `success: false`, "The robot is not ready: its Nav2 is not active yet" |
-| start, then stop before it launched | `success: false`, "Mission cancelled before the robot was ready" |
-| start, unknown algorithm | `success: false`, with the ids it knows |
-| start, another robot's id | `success: false`. An empty id means "whichever robot you are" |
-| start, mission already running | `success: false` |
-| start, robot identifying itself | `success: false` |
-| stop | always `success: true`, saying whether a mission was running. Also ends an identify |
-| identify, robot idle | `success: true`, "Identifying", at once |
-| identify, mission starting or running | `success: false` |
-| identify, already identifying | `success: false` |
+| `state_manager_node` | Owns the robot state machine (`NOT_READY`, `IDLE`, `STARTING`, `EXPLORING`, `NAVIGATING`, `RETURNING`, `IDENTIFYING`, `ERROR`), simulated battery model, low-battery and manual return-to-home, manual trajectories, cyclic patrol (`start_patrol`), geofence validation/publishing, IMU fall & slope detection, and communication-loss fallback. |
+| `node_controller` | Exposes `/{robot_id}/start_mission` and `/{robot_id}/stop_mission` for `rosbridge`, validates robot ID and readiness before forwarding to `mission_manager/start` and `mission_manager/stop`, and enriches `state_manager`'s `state` stream with the robot's TF pose in `map` on `/{robot_id}/robot_state`. |
 
 `robot_state` says `NOT_READY` instead of `IDLE` until the robot can walk:
 until its leg controller (`joint_group_effort_controller`) is active and, when
@@ -141,10 +130,7 @@ could not move. Nav2's action server alone is not enough either, as it is up a
 few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
 not come up within `nav2_service_grace` (60 s, a state manager parameter) is
 taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
-unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
-there had its Nav2 abort its own bringup, which leaves the servers up but
-inactive, or its controller spawner fail: relaunch, as in
-[troubleshooting.md](troubleshooting.md).
+unselectable, and `start_mission` and `return_home` refuse it.
 
 ## Identify (R.F.1)
 
@@ -176,16 +162,9 @@ When wiring physical hardware, add the SDK call behind a platform parameter in
 `StateManager::play_identify` (`go2_state_manager/src/identify.cpp`); the ROS
 service, backend and Angular UI stay unchanged.
 
-## Adding a mission behavior
-
-Mission behaviors run as ROS 2 nodes in the robot's namespace and expose a pair
-of start/stop services (`go2_msgs/srv/StartExploration` and
-`go2_msgs/srv/StopExploration`). `state_manager_node` maps `algorithm_id` names
-to those service pairs in
-`go2_state_manager/include/go2_state_manager/constants.hpp`:
 ## Patrol (R.F.29)
 
-The dashboard's "Patrouille" tool, on the map page, gives each robot an ordered
+The dashboard's **Patrouille** tool, on the map page, gives each robot an ordered
 list of checkpoints, or loads them from the backend's `config/patrol.json`, and
 starts them all at once. The state manager serves it, like the manual trajectory
 it is built on:
@@ -200,7 +179,7 @@ ros2 service call /go2_1/stop_mission go2_msgs/srv/StopMission "{}"
 
 The robot drives to each checkpoint through Nav2, `NAVIGATING` all along, and
 after the last one starts over at the first, counting laps from 1. At each one
-it stops, listens to its mono camera (`rgb_image`) for `patrol_dwell_seconds`
+it stops, listens to its RGB camera (`rgb_image`) for `patrol_dwell_seconds`
 (3 s, clamped to at least the 2 s R.F.29 asks for, on the simulation's clock)
 and publishes the last frame on `patrol_snapshot`, with the checkpoint, the lap
 and the time. It goes on until `stop_mission`. A checkpoint it cannot reach is
@@ -210,25 +189,22 @@ given up on every checkpoint in a row, it stops with `trajectory_status`
 trajectory.
 
 A patrol does not map. While it runs, pauses included, the state manager keeps
-slam_toolbox from taking new scans, and lets it again however the patrol ends:
-`ros2 param get /go2_1/slam_toolbox paused_new_measurements` tells. The lidar
-itself stays on, since the collision monitor stops a robot without it, and the
-costmaps, the cliff guard and the odometry need it. Two consequences: nothing
-corrects `map` to `odom` during a patrol, which relies on the lidar odometry
-alone ([mapping.md](mapping.md#lidar-odometry)), and a checkpoint beyond the
-edge of the robot's own map, which no longer grows, is skipped.
+`slam_toolbox` from taking new scans (`paused_new_measurements = true`), and
+re-enables it however the patrol ends. The lidar itself stays on, since the
+collision monitor, costmaps, cliff guard, and `rko_lio` odometry need it.
 
-The camera bridge is lazy: Gazebo still renders the camera, but its frames,
-raw 640 x 480 RGB ten times a second, are converted and sent only while the
-state manager listens, during the pauses. `exploration.launch.py` keeps the
-camera since it is needed here; `disable_camera:=true` leaves it out to spare
-Gazebo, and the patrol then goes on with photos marked as missing.
+The camera bridge is lazy: Gazebo frames are converted and bridged only while a
+node subscribes (`semantic_detector` during exploration, or `state_manager`
+during patrol pauses). Passing `disable_camera:=true` leaves the camera out to
+spare Gazebo, and a patrol then proceeds with snapshots marked `has_image: false`.
 
-## Adding an algorithm
+## Adding a mission behavior
 
-An algorithm is a package with a launch file, plus one line in
-`go2_controller/include/go2_controller/algorithms.hpp`, then a rebuild of
-`go2_controller`. The rest of `node_controller` never changes:
+Mission behaviors run as ROS 2 nodes in the robot's namespace and expose a pair
+of start/stop services (`go2_msgs/srv/StartExploration` and
+`go2_msgs/srv/StopExploration`). `state_manager_node` maps `algorithm_id` names
+to those service pairs in
+`go2_state_manager/include/go2_state_manager/constants.hpp`:
 
 ```cpp
 inline const std::map<std::string, BehaviorDefinition> BEHAVIORS = {
@@ -242,15 +218,16 @@ To add a behavior:
    cancels any Nav2 goals and halts cleanly when `<name>/stop` is called, and
    publishes `go2_msgs/msg/ExplorationStatus` (`RUNNING`, `SUCCEEDED`,
    `CANCELED`, `FAILED`) on `exploration_status`.
-2. Launch the node inside `robot.launch.py` (or your dedicated bringup launch)
-   under the robot's namespace.
+2. Launch the node inside `robot.launch.py` (or `exploration.launch.py`) under
+   the robot's namespace.
 3. Register its service pair in `BEHAVIORS` above and pass its `algorithm_id` in
    `StartMission` (default `DEFAULT_ALGORITHM_ID = "frontier_exploration"` in
    `website/backend/constants/mission.py`).
 
 ## What rosbridge lets through
 
-Only what the backend uses (`sim.launch.py` and `exploration.launch.py`):
+Only what the backend uses (`sim.launch.py` and `exploration.launch.py`, checked
+automatically by `go2_bringup/test/test_launch_arguments.py`):
 
 - **Services (`services_glob`):** `/*/start_mission`, `/*/stop_mission`,
   `/*/identify`, `/spawn_obstacle`, `/remove_obstacle`, `/*/return_home`,

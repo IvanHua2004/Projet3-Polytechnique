@@ -7,8 +7,8 @@ flowchart TB
 
     subgraph FRONTEND["Interface Web, Angular 22, nginx 8080"]
       direction LR
-      PAGES["Pages<br/>accueil, missions, analyses,<br/>robot-stats, cartes"]
-      FSVC["Services<br/>robot-data, map-data, mission-history,<br/>geofence, trajectory, obstacle,<br/>safety-alert, command"]
+      PAGES["Pages<br/>accueil, missions, analyses,<br/>robot-stats, cartes, patrouille"]
+      FSVC["Services<br/>robot-data, map-data, mission-history,<br/>geofence, trajectory, patrol, obstacle,<br/>semantic-object, safety-alert, command"]
       FSOCK["robot-socket<br/>Socket.IO"]
       PAGES --> FSVC
       FSOCK --> FSVC
@@ -16,11 +16,11 @@ flowchart TB
 
     subgraph BACKEND["Serveur, Flask + Socket.IO 5050"]
       direction LR
-      API["Routes HTTP /api<br/>robots, mission, missions,<br/>geofence, obstacles, alerts,<br/>command, config"]
-      PLAN["Services métier<br/>fleet, path_planner (3 A*),<br/>nl_translator, command_executor"]
+      API["Routes HTTP /api<br/>robots, mission, missions, patrol,<br/>geofence, obstacles, semantic-objects,<br/>alerts, command, config"]
+      PLAN["Services métier<br/>fleet, path_planner (3 A*), map_image,<br/>patrol_snapshots, nl_translator,<br/>command_executor"]
       WS["Événements<br/>Socket.IO"]
-      RC["robot_client<br/>roslibpy"]
-      HIST["Persistance TinyDB<br/>missions, alertes,<br/>geofence, cartes"]
+      RC["robot_client<br/>roslibpy + heartbeat 1 Hz"]
+      HIST["Persistance TinyDB & JPEG<br/>missions, alertes, geofence,<br/>cartes, snapshots"]
       API --> PLAN
       API --> RC
       PLAN --> RC
@@ -39,24 +39,24 @@ flowchart TB
 
     subgraph PARROBOT["Par robot, sous go2_N/"]
       direction LR
-      MIS["État et mission<br/>state_manager,<br/>node_controller"]
-      COMP["Comportements<br/>frontier_explorer_node,<br/>trajectoires, identification"]
+      MIS["État, sécurité et repli<br/>state_manager (batterie, RTH,<br/>pentes, patrouille, fallback),<br/>node_controller"]
+      COMP["Comportements & sémantique<br/>frontier_explorer_node,<br/>semantic_detector_node,<br/>trajectoires, identification"]
       NAV["Navigation<br/>Nav2 (SmacPlanner2D, MPPI),<br/>slam_toolbox, GeofenceLayer,<br/>CliffLayer, Escape"]
-      PER["Perception et sécurité<br/>cliff_guard (D455), ground_filter,<br/>pointcloud_to_laserscan,<br/>robot_scan_filter, rko_lio, EKF"]
+      PER["Perception et odométrie<br/>cliff_guard (D455), ground_filter,<br/>pointcloud_to_laserscan,<br/>robot_scan_filter, rko_lio, EKF"]
     end
   end
 
   subgraph PLATEFORME["Plateforme, choisie au lancement"]
     direction LR
-    SIM["Simulation Gazebo Harmonic<br/>CHAMP, mondes aléatoires,<br/>deux robots ou plus"]
+    SIM["Simulation Gazebo Harmonic<br/>CHAMP, mondes aléatoires,<br/>objets d'intérêt, >= 2 robots"]
     REAL["Go2 X physiques<br/>SDK Unitree"]
   end
 
   OP -->|"navigateur"| FRONTEND
   FRONTEND -->|"HTTP /api"| BACKEND
-  BACKEND -->|"Socket.IO<br/>états, batterie, positions, carte,<br/>trajectoires, alertes, geofence"| FRONTEND
+  BACKEND -->|"Socket.IO<br/>états, batterie, positions, pentes, carte,<br/>trajectoires, clichés, objets, alertes"| FRONTEND
   BACKEND <-->|"WebSocket rosbridge<br/>services, topics filtrés, heartbeat (1 Hz)"| RB
   RB <--> SHARED
   RB <--> PARROBOT
   PARROBOT --> SHARED
-  PARROBOT <-->|"cmd_vel_safe, body_pose,<br/>capteurs, odométrie"| PLATEFORME
+  PARROBOT <-->|"cmd_vel_safe, body_pose,<br/>caméras, LiDAR, IMU, odométrie"| PLATEFORME

@@ -53,10 +53,9 @@ describe('PatrolGallery', () => {
   }
 
   it('should show each robot, in order, with the last photo of each of its checkpoints', () => {
-    expect([...page().querySelectorAll('.robot-gallery-title')].map((title) => title.textContent)).toEqual([
-      'go2_1',
-      'go2_2',
-    ]);
+    expect(
+      [...page().querySelectorAll('.robot-gallery-title')].map((title) => title.textContent),
+    ).toEqual(['go2_1', 'go2_2']);
     expect(shownIds()).toEqual(['Point 1/2 Tour 1', 'Point 1/2 Tour 2 | Point 2/2 Tour 1']);
   });
 
@@ -68,7 +67,9 @@ describe('PatrolGallery', () => {
   });
 
   it('should say when the camera sent no picture', () => {
-    expect(page().querySelector('.snapshot-missing')?.textContent).toBe('Aucune image de la caméra');
+    expect(page().querySelector('.snapshot-missing')?.textContent).toBe(
+      'Aucune image de la caméra',
+    );
   });
 
   it('should say when there is no photo yet', () => {

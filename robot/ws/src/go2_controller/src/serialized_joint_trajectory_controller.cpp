@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <mutex>
 #include <optional>
 
@@ -25,7 +26,9 @@ public:
   {
     static std::mutex update_mutex;
     const std::lock_guard<std::mutex> lock(update_mutex);
-    const auto period = rclcpp::Duration::from_seconds(1.0 / get_update_rate());
+    const unsigned int update_rate = get_update_rate();
+    const auto period = rclcpp::Duration::from_seconds(
+      update_rate > 0U ? 1.0 / static_cast<double>(update_rate) : 0.0);
     sim_time_ = sim_time_ ? *sim_time_ + period : time;
     return JointTrajectoryController::update(*sim_time_, period);
   }

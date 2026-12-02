@@ -9,25 +9,18 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <!-- Asked whether the joint controller is active before a mission is
-       allowed to start; driving before it is topples the robot. -->
-  <depend>controller_manager_msgs</depend>
   <depend>controller_interface</depend>
   <depend>geometry_msgs</depend>
   <depend>go2_msgs</depend>
   <depend>joint_trajectory_controller</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
-  <depend>rclcpp_action</depend>
   <depend>tf2_ros</depend>
 
-  <!-- The algorithms this node launches, and the `ros2 launch` verb it uses
-       to launch them. Both are runtime only: nothing here is imported. -->
-  <exec_depend>go2_self_exploration</exec_depend>
-  <exec_depend>ros2launch</exec_depend>
-
+  <test_depend>ament_cmake_cpplint</test_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_uncrustify</test_depend>
   <test_depend>ament_cmake_xmllint</test_depend>
 
   <export>

@@ -1,6 +1,7 @@
-#Socket.IO events the backend sends to the dashboard.
+"""Socket.IO events the backend sends to the dashboard."""
 
 import logging
+from typing import Any
 
 from flask_socketio import emit
 
@@ -21,14 +22,13 @@ from extensions import (
     snapshot_store,
     socketio,
 )
-from robot_client import RobotUnavailable
-
 from map_image import map_update
 from patrol_snapshots import snapshot_view, to_jpeg
+from robot_client import RobotUnavailable
 
 logger = logging.getLogger(__name__)
 
-latest_map = None
+latest_map: dict[str, Any] | None = None
 
 
 def emit_state_update(robot_id: str, state: RobotState) -> None:
@@ -42,12 +42,17 @@ def emit_state_update(robot_id: str, state: RobotState) -> None:
     socketio.emit(SocketEvent.STATE_UPDATE, {"id": robot_id, "state": state, **details})
 
 
-def emit_missions_update():
+def emit_missions_update() -> None:
     socketio.emit(SocketEvent.MISSIONS_UPDATE)
 
 
-def emit_safety_alert(robot_id, cause, distance, position=None):
-    """A robot stopped itself: keep the alert, put it in the running mission's log, tell the dashboard."""
+def emit_safety_alert(
+    robot_id: str,
+    cause: str,
+    distance: float,
+    position: dict[str, float] | None = None,
+) -> None:
+    """Record a robot safety stop, append it to the running mission, and notify the dashboard."""
     logger.warning("Safety alert from %s: %s, %.2f m away, at %s", robot_id, cause, distance, position)
     alert = alert_logger.log(robot_id, cause, distance, position)
     details = {} if position is None else {"position": position}
@@ -56,7 +61,7 @@ def emit_safety_alert(robot_id, cause, distance, position=None):
     socketio.emit(SocketEvent.SAFETY_ALERT, alert)
 
 
-def emit_map_update(grid):
+def emit_map_update(grid: dict[str, Any]) -> None:
     global latest_map
     path_planner.update_map(grid)
     latest_map = map_update(grid)
@@ -65,8 +70,8 @@ def emit_map_update(grid):
 
 
 @socketio.on("connect")
-def send_current_state():
-    """Updates are only sent on change, so a dashboard that (re)connects gets what is current."""
+def send_current_state() -> None:
+    """Send current state snapshot on (re)connect since live events only emit on change."""
     for robot in robot_client.robots():
         emit(SocketEvent.STATE_UPDATE, {"id": robot["id"], "state": robot["state"]})
         emit(SocketEvent.BATTERY_UPDATE, {"id": robot["id"], "battery": robot["battery"]})
@@ -81,21 +86,21 @@ def send_current_state():
         emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
-def emit_geofence_update():
+def emit_geofence_update() -> None:
     socketio.emit(SocketEvent.GEOFENCE_UPDATE, {"zone": geofence.zone})
 
 
 # Only a robot's newest resend keeps going.
-_resends = {}
+_resends: dict[str, int] = {}
 
 
-def resend_geofence(robot_id):
-    """Out of the rosbridge callback, which would wait on its own answer."""
+def resend_geofence(robot_id: str) -> None:
+    """Schedule geofence resend outside the rosbridge callback."""
     _resends[robot_id] = _resends.get(robot_id, 0) + 1
     socketio.start_background_task(send_geofence, robot_id, _resends[robot_id])
 
 
-def send_geofence(robot_id, resend=None):
+def send_geofence(robot_id: str, resend: int | None = None) -> None:
     message = ""
     for attempt in range(RESEND_ATTEMPTS):
         if attempt:
@@ -114,26 +119,26 @@ def send_geofence(robot_id, resend=None):
     logger.warning("%s did not take the fleet's safety zone: %s", robot_id, message)
 
 
-def emit_obstacles_update():
+def emit_obstacles_update() -> None:
     placed = list(obstacles.values())
     mission_logger.update_obstacles(placed)
     socketio.emit(SocketEvent.OBSTACLES_UPDATE, placed)
 
 
-def emit_semantic_objects_update(objects):
+def emit_semantic_objects_update(objects: list[dict[str, Any]]) -> None:
     mission_logger.update_semantic_objects(objects)
     socketio.emit(SocketEvent.SEMANTIC_OBJECTS_UPDATE, objects)
 
 
-def emit_trajectory_update(trajectory):
+def emit_trajectory_update(trajectory: dict[str, Any]) -> None:
     if (trajectory["status"] == TrajectoryStatus.BLOCKED and trajectory["patrol"]
             and mission_logger.log_blocked_patrol(trajectory["id"])):
         emit_missions_update()
     socketio.emit(SocketEvent.TRAJECTORY_UPDATE, trajectory)
 
 
-def emit_patrol_snapshot(robot_id, message):
-    """A patrolling robot photographed a checkpoint (R.F.29): keep the photo in its mission, show it."""
+def emit_patrol_snapshot(robot_id: str, message: dict[str, Any]) -> None:
+    """Persist and broadcast a checkpoint snapshot captured by a patrolling robot (R.F.29)."""
     jpeg = to_jpeg(message["image"]) if message.get("has_image") else None
     position = message.get("position") or {}
     stored = mission_logger.add_snapshot(
@@ -156,12 +161,12 @@ def emit_slope_update(robot_id: str, slope: Slope) -> None:
     socketio.emit(SocketEvent.SLOPE_UPDATE, {"id": robot_id, "slope": slope})
 
 
-def emit_battery_update(robot_id, battery):
+def emit_battery_update(robot_id: str, battery: float | None) -> None:
     logger.debug("Dashboard battery_update emitted for %s: %s", robot_id, battery)
     socketio.emit(SocketEvent.BATTERY_UPDATE, {"id": robot_id, "battery": battery})
 
 
-def watch_for_offline_robots():
+def watch_for_offline_robots() -> None:
     """Background task: tell the dashboard when a robot stops sending robot_state."""
     while True:
         for robot_id in robot_client.mark_silent_robots_offline():
@@ -170,13 +175,13 @@ def watch_for_offline_robots():
         socketio.sleep(OFFLINE_CHECK_PERIOD_SEC)
 
 
-def broadcast_robot_positions():
+def broadcast_robot_positions() -> None:
     while True:
         socketio.emit(SocketEvent.ROBOT_POSITIONS, robot_client.positions())
         socketio.sleep(POSITIONS_PERIOD_SEC)
 
 
-def broadcast_ground_station_heartbeats():
+def broadcast_ground_station_heartbeats() -> None:
     """Background task: periodically send heartbeats to all robots while ground station is alive."""
     while True:
         try:

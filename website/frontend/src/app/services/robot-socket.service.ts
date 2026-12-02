@@ -60,24 +60,34 @@ export class RobotSocketService {
       }
     });
     this.socket.on(SocketEvent.MapUpdate, (map: MapUpdate) => this.mapData.setMap(map));
-    this.socket.on(SocketEvent.RobotPositions, (positions: RobotPosition[]) => this.robotData.setPositions(positions));
+    this.socket.on(SocketEvent.RobotPositions, (positions: RobotPosition[]) =>
+      this.robotData.setPositions(positions),
+    );
 
     this.socket.on(SocketEvent.BatteryUpdate, (update: BatteryUpdate) => {
       this.robotData.setBattery(update.id, update.battery);
     });
-    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) => this.obstacleData.set(obstacles));
+    this.socket.on(SocketEvent.ObstaclesUpdate, (obstacles: Obstacle[]) =>
+      this.obstacleData.set(obstacles),
+    );
     // A patrol ends when its robots are all back to idle, which closes its mission.
     this.socket.on(SocketEvent.MissionsUpdate, () => {
       this.missionHistory.notifyChanged();
       this.patrolData.reload();
     });
-    this.socket.on(SocketEvent.PatrolSnapshot, (snapshot: PatrolSnapshot) => this.patrolData.addSnapshot(snapshot));
+    this.socket.on(SocketEvent.PatrolSnapshot, (snapshot: PatrolSnapshot) =>
+      this.patrolData.addSnapshot(snapshot),
+    );
     this.socket.on(SocketEvent.TrajectoryUpdate, (trajectory: TrajectoryUpdate) =>
       this.trajectoryData.update(trajectory),
     );
     this.socket.on(SocketEvent.SafetyAlert, (alert: SafetyAlert) => this.safetyAlerts.raise(alert));
-    this.socket.on(SocketEvent.CommandProgress, (progress: CommandProgress) => this.commandData.update(progress));
-    this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) => this.geofence.set(update.zone));
+    this.socket.on(SocketEvent.CommandProgress, (progress: CommandProgress) =>
+      this.commandData.update(progress),
+    );
+    this.socket.on(SocketEvent.GeofenceUpdate, (update: GeofenceUpdate) =>
+      this.geofence.set(update.zone),
+    );
     this.socket.on(SocketEvent.SlopeUpdate, (update: SlopeUpdate) =>
       this.robotData.setSlope(update.id, update.slope),
     );

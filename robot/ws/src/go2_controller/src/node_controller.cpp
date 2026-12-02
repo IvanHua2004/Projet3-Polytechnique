@@ -1,4 +1,10 @@
+// Copyright 2026 INF3995-102
 #include "go2_controller/node_controller.hpp"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
 
 namespace go2_controller
 {
@@ -8,6 +14,8 @@ namespace
 
 constexpr auto DEFAULT_ROBOT_ID = "go2_1";
 constexpr auto DEFAULT_ALGORITHM = "frontier_exploration";
+constexpr int DEFAULT_QOS_DEPTH = 10;
+constexpr auto SERVICE_WAIT_TIMEOUT = std::chrono::seconds(5);
 
 }  // namespace
 
@@ -16,11 +24,6 @@ NodeController::NodeController(const rclcpp::NodeOptions & options)
 {
   declare_parameters();
   create_ros_interfaces();
-}
-
-void NodeController::shutdown()
-{
-  // Mission cancellation and state management belong to the state manager.
 }
 
 void NodeController::declare_parameters()
@@ -40,9 +43,10 @@ void NodeController::create_ros_interfaces()
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
-  robot_state_publisher_ = create_publisher<RobotState>(mission_prefix + "robot_state", 10);
+  robot_state_publisher_ = create_publisher<RobotState>(
+    mission_prefix + "robot_state", DEFAULT_QOS_DEPTH);
   manager_state_subscription_ = create_subscription<RobotState>(
-    "state", 10,
+    "state", DEFAULT_QOS_DEPTH,
     [this](const RobotState & message) {relay_manager_state(message);});
 
   manager_start_client_ = create_client<StartMission>("mission_manager/start");
@@ -70,7 +74,7 @@ void NodeController::handle_start_mission(
 {
   const std::string algorithm_id =
     request->algorithm_id.empty() ? DEFAULT_ALGORITHM : request->algorithm_id;
-  const std::optional<std::string> refusal = refusal_reason(*request, algorithm_id);
+  const std::optional<std::string> refusal = refusal_reason(*request);
   if (refusal) {
     response->success = false;
     response->message = *refusal;
@@ -78,7 +82,7 @@ void NodeController::handle_start_mission(
   }
 
   if (!manager_start_client_->service_is_ready() &&
-    !manager_start_client_->wait_for_service(std::chrono::seconds(5)))
+    !manager_start_client_->wait_for_service(SERVICE_WAIT_TIMEOUT))
   {
     response->success = false;
     response->message = "Le gestionnaire de mission ne répond pas";
@@ -115,7 +119,7 @@ void NodeController::handle_stop_mission(
     return;
   }
   if (!manager_stop_client_->service_is_ready() &&
-    !manager_stop_client_->wait_for_service(std::chrono::seconds(5)))
+    !manager_stop_client_->wait_for_service(SERVICE_WAIT_TIMEOUT))
   {
     response->success = false;
     response->message = "Le gestionnaire de mission ne répond pas";
@@ -142,9 +146,8 @@ void NodeController::handle_stop_mission(
 }
 
 std::optional<std::string> NodeController::refusal_reason(
-  const StartMission::Request & request, const std::string & algorithm_id) const
+  const StartMission::Request & request) const
 {
-  (void)algorithm_id;
   if (!request.robot_id.empty() && request.robot_id != robot_id_) {
     return "Ce robot est " + robot_id_ + ", pas " + request.robot_id;
   }

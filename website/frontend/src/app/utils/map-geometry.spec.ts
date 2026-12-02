@@ -45,7 +45,10 @@ describe('map geometry', () => {
   });
 
   it('should place the far corner of the map at the top right corner', () => {
-    expect(toMapPercent(MAP, LEFT_M + WIDTH_M, BOTTOM_M + HEIGHT_M)).toEqual({ left: FULL_PERCENT, top: 0 });
+    expect(toMapPercent(MAP, LEFT_M + WIDTH_M, BOTTOM_M + HEIGHT_M)).toEqual({
+      left: FULL_PERCENT,
+      top: 0,
+    });
   });
 
   it('should place a point in the middle of the map at the middle', () => {
@@ -114,18 +117,31 @@ describe('map geometry', () => {
     const rect = zoneOnMap(MAP, ZONE);
 
     expect(rect.left).toBeCloseTo(((ZONE.min.x - LEFT_M) / WIDTH_M) * FULL_PERCENT, PRECISION);
-    expect(rect.top).toBeCloseTo(FULL_PERCENT - ((ZONE.max.y - BOTTOM_M) / HEIGHT_M) * FULL_PERCENT, PRECISION);
+    expect(rect.top).toBeCloseTo(
+      FULL_PERCENT - ((ZONE.max.y - BOTTOM_M) / HEIGHT_M) * FULL_PERCENT,
+      PRECISION,
+    );
     expect(rect.width).toBeCloseTo((ZONE_WIDTH_M / WIDTH_M) * FULL_PERCENT, PRECISION);
     expect(rect.height).toBeCloseTo((ZONE_HEIGHT_M / HEIGHT_M) * FULL_PERCENT, PRECISION);
   });
 
   it('should bring a point off the map back to its nearest edge', () => {
     expect(clampToMap({ left: -1, top: FULL_PERCENT + 1 })).toEqual({ left: 0, top: FULL_PERCENT });
-    expect(clampToMap({ left: FULL_PERCENT / HALF, top: 1 })).toEqual({ left: FULL_PERCENT / HALF, top: 1 });
+    expect(clampToMap({ left: FULL_PERCENT / HALF, top: 1 })).toEqual({
+      left: FULL_PERCENT / HALF,
+      top: 1,
+    });
   });
 
   it('should keep only the part of a rectangle that is on the map', () => {
-    expect(clampRectToMap({ left: -1, top: FULL_PERCENT / HALF, width: FULL_PERCENT, height: FULL_PERCENT })).toEqual({
+    expect(
+      clampRectToMap({
+        left: -1,
+        top: FULL_PERCENT / HALF,
+        width: FULL_PERCENT,
+        height: FULL_PERCENT,
+      }),
+    ).toEqual({
       left: 0,
       top: FULL_PERCENT / HALF,
       width: FULL_PERCENT - 1,

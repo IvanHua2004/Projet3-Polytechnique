@@ -146,7 +146,9 @@
   color: var(--text-muted);
   background: var(--surface);
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .command-toggle:hover,

@@ -31,6 +31,9 @@ if(BUILD_TESTING)
   ament_pep257(--add-ignore D213)
   ament_lint_cmake()
   ament_xmllint()
+
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_launch_arguments test/test_launch_arguments.py)
 endif()
 
 ament_package()

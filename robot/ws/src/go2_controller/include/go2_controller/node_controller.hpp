@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #pragma once
 
 #include <cstdint>
@@ -5,14 +6,17 @@
 #include <optional>
 #include <string>
 
-#include <geometry_msgs/msg/pose.hpp>
-#include <go2_msgs/msg/robot_state.hpp>
-#include <go2_msgs/srv/self_identify.hpp>
-#include <go2_msgs/srv/start_mission.hpp>
-#include <go2_msgs/srv/stop_mission.hpp>
-#include <rclcpp/rclcpp.hpp>
-#include <tf2_ros/buffer.hpp>
-#include <tf2_ros/transform_listener.hpp>
+#include "geometry_msgs/msg/pose.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_mission.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "tf2_ros/buffer.hpp"
+#include "tf2_ros/transform_listener.hpp"
+
+#ifndef NODE_CONTROLLER_INTERNALS
+#define NODE_CONTROLLER_INTERNALS private
+#endif
 
 namespace go2_controller
 {
@@ -22,12 +26,10 @@ class NodeController : public rclcpp::Node
 public:
   explicit NodeController(
     const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
-  void shutdown();
 
-private:
+NODE_CONTROLLER_INTERNALS:
   using Pose = geometry_msgs::msg::Pose;
   using RobotState = go2_msgs::msg::RobotState;
-  using SelfIdentify = go2_msgs::srv::SelfIdentify;
   using StartMission = go2_msgs::srv::StartMission;
   using StopMission = go2_msgs::srv::StopMission;
 
@@ -39,8 +41,7 @@ private:
   void handle_stop_mission(
     const std::shared_ptr<StopMission::Request> request,
     std::shared_ptr<StopMission::Response> response);
-  std::optional<std::string> refusal_reason(
-    const StartMission::Request & request, const std::string & algorithm_id) const;
+  std::optional<std::string> refusal_reason(const StartMission::Request & request) const;
   void relay_manager_state(const RobotState & message);
   bool read_pose(Pose & pose) const;
   bool mission_in_progress() const;

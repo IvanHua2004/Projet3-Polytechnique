@@ -6,11 +6,14 @@ const NICE_STEPS = [1, 2, HALF_DECADE, DECIMAL_BASE];
 export function niceTicks(min: number, max: number, target: number): number[] {
   const span = max > min ? max - min : 1;
   const magnitude = DECIMAL_BASE ** Math.floor(Math.log10(span / target));
-  const step = magnitude * (NICE_STEPS.find((nice) => nice * magnitude >= span / target) ?? DECIMAL_BASE);
+  const step =
+    magnitude * (NICE_STEPS.find((nice) => nice * magnitude >= span / target) ?? DECIMAL_BASE);
   const first = Math.floor(min / step);
   const last = Math.max(Math.ceil(max / step), first + 1);
   // Multiplying an integer avoids the drift of adding the step again and again.
-  return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(DECIMAL_BASE)));
+  return Array.from({ length: last - first + 1 }, (_, index) =>
+    Number(((first + index) * step).toPrecision(DECIMAL_BASE)),
+  );
 }
 
 // The value at `x` on the line through the points, or null outside of them. The points are sorted by x.

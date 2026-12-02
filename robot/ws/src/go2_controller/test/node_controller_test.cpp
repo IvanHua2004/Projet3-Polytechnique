@@ -1,15 +1,15 @@
+// Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
+#include <string>
 
-#include <go2_msgs/msg/robot_state.hpp>
-#include <go2_msgs/srv/start_mission.hpp>
-#include <go2_msgs/srv/stop_mission.hpp>
-#include <rclcpp/rclcpp.hpp>
-
-#define private public
-#include "../src/node_controller.cpp"
-#undef private
+#include "go2_controller/node_controller.hpp"
+#include "go2_msgs/msg/robot_state.hpp"
+#include "go2_msgs/srv/start_mission.hpp"
+#include "go2_msgs/srv/stop_mission.hpp"
+#include "rclcpp/rclcpp.hpp"
 
 using go2_controller::NodeController;
 

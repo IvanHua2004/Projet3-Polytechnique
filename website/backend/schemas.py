@@ -31,6 +31,7 @@ Checkpoints = Annotated[list[WaypointSchema], Field(min_length=MIN_CHECKPOINTS, 
 
 class PatrolSchema(BaseModel):
     """Each robot's checkpoints, in the order it walks them (R.F.29)."""
+
     model_config = ConfigDict(strict=True)
 
     robots: dict[str, Checkpoints] = Field(min_length=1)

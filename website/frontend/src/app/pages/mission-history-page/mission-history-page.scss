@@ -1,6 +1,6 @@
 :host {
-  --row-cols: minmax(8.5rem, 1.2fr) minmax(8rem, 1fr) minmax(9rem, 1.4fr) minmax(6rem, 0.8fr) minmax(6rem, 0.8fr)
-    minmax(7rem, 0.9fr) 1.25rem;
+  --row-cols: minmax(8.5rem, 1.2fr) minmax(8rem, 1fr) minmax(9rem, 1.4fr) minmax(6rem, 0.8fr)
+    minmax(6rem, 0.8fr) minmax(7rem, 0.9fr) 1.25rem;
   --row-gap: 1rem;
   --row-pad: 0.95rem clamp(1rem, 2.5vw, 1.5rem);
   --tint: 14%;
@@ -52,7 +52,10 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .limit-btn:hover {
@@ -97,12 +100,24 @@
   display: none;
 }
 
-.head-date { grid-column: 1; }
-.head-status { grid-column: 2; }
-.head-robots { grid-column: 3; }
-.head-duration { grid-column: 4; }
-.head-distance { grid-column: 5; }
-.head-events { grid-column: 6; }
+.head-date {
+  grid-column: 1;
+}
+.head-status {
+  grid-column: 2;
+}
+.head-robots {
+  grid-column: 3;
+}
+.head-duration {
+  grid-column: 4;
+}
+.head-distance {
+  grid-column: 5;
+}
+.head-events {
+  grid-column: 6;
+}
 
 .head-date,
 .head-status,
@@ -134,7 +149,9 @@
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
-  transition: color 0.2s ease, background 0.2s ease;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
 }
 
 .sort-btn:hover {
@@ -366,7 +383,9 @@
   border-right: 2px solid var(--text-muted);
   border-bottom: 2px solid var(--text-muted);
   transform: rotate(45deg) translate(-25%, -25%);
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .mission.open .chevron {
@@ -467,13 +486,29 @@
     row-gap: 0.7rem;
   }
 
-  .cell-date { grid-area: date; }
-  .cell-status { grid-area: status; justify-self: end; }
-  .cell-robots { grid-area: robots; }
-  .cell-duration { grid-area: duration; }
-  .cell-distance { grid-area: distance; }
-  .cell-events { grid-area: events; justify-self: end; }
-  .chevron { grid-area: chevron; }
+  .cell-date {
+    grid-area: date;
+  }
+  .cell-status {
+    grid-area: status;
+    justify-self: end;
+  }
+  .cell-robots {
+    grid-area: robots;
+  }
+  .cell-duration {
+    grid-area: duration;
+  }
+  .cell-distance {
+    grid-area: distance;
+  }
+  .cell-events {
+    grid-area: events;
+    justify-self: end;
+  }
+  .chevron {
+    grid-area: chevron;
+  }
 
   .cell-duration::before,
   .cell-distance::before {
@@ -514,7 +549,10 @@
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background 0.2s ease;
 }
 
 .page-btn:hover:not(:disabled) {

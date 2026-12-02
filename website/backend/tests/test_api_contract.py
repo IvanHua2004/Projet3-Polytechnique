@@ -491,6 +491,8 @@ def test_a_mission_map_can_be_exported_as_pgm_yaml_png_and_jpg(client, monkeypat
     assert jpg_response.mimetype == "image/jpeg"
     assert jpg_response.data.startswith(b"\xff\xd8\xff")
     assert "mission_1.jpg" in jpg_response.headers["Content-Disposition"]
+
+
 def test_return_to_base_accepted(client, monkeypatch):
     returned = []
 

@@ -129,6 +129,21 @@ def generate_launch_description():
                         "connects to it with roslibpy; see ROSBRIDGE_PORT in "
                         "website/backend/constants/server.py.",
         ),
+        DeclareLaunchArgument(
+            "fallback_behavior", default_value="return_to_base",
+            description="Fallback behavior on communication loss: "
+                        "return_to_base or safe_stop.",
+        ),
+        DeclareLaunchArgument(
+            "heartbeat_timeout_seconds", default_value="3.0",
+            description="Timeout in seconds before ground station "
+                        "communication is declared lost.",
+        ),
+        DeclareLaunchArgument(
+            "odom_timeout_seconds", default_value="2.0",
+            description="Timeout in seconds before robot odometry "
+                        "communication is declared lost.",
+        ),
     ]
 
     world = IncludeLaunchDescription(

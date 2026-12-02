@@ -1,8 +1,9 @@
 <section class="panel" aria-label="Zone de sécurité">
   <div class="panel-title">Zone de sécurité</div>
   <p class="hint">
-    Glissez sur la carte pour tracer un rectangle d'au moins {{ minArea }} m², de {{ decimal(minSide, 1) }} m de
-    côté au moins. Il vaut pour toute la flotte. Un robot qui se trouve dehors y entre aussitôt. Le retour à la base la supprime.
+    Glissez sur la carte pour tracer un rectangle d'au moins {{ minArea }} m², de
+    {{ decimal(minSide, 1) }} m de côté au moins. Il vaut pour toute la flotte. Un robot qui se
+    trouve dehors y entre aussitôt. Le retour à la base la supprime.
   </p>
 
   @if (draft(); as draft) {
@@ -32,7 +33,8 @@
   @if (current(); as zone) {
     <p class="coords">
       x de {{ decimal(zone.min.x, 2) }} à {{ decimal(zone.max.x, 2) }}, y de
-      {{ decimal(zone.min.y, 2) }} à {{ decimal(zone.max.y, 2) }} ({{ decimal(currentArea(), 2) }} m²)
+      {{ decimal(zone.min.y, 2) }} à {{ decimal(zone.max.y, 2) }}
+      <span>({{ decimal(currentArea(), 2) }} m²)</span>
     </p>
     <button type="button" class="remove" [disabled]="sending()" (click)="remove()">
       Supprimer la zone

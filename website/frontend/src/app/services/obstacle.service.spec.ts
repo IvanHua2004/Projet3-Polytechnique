@@ -63,7 +63,10 @@ describe('ObstacleService', () => {
 
     const request = http.expectOne(URL);
     expect(request.request.body).toEqual({ model: 'construction_cone', force: false, x: 1, y: 2 });
-    request.flush({ obstacle: { ...BOX, model: 'construction_cone' }, message: 'spawned obstacle_1' });
+    request.flush({
+      obstacle: { ...BOX, model: 'construction_cone' },
+      message: 'spawned obstacle_1',
+    });
   });
 
   it("should report the robot's reason when a drop is refused", () => {

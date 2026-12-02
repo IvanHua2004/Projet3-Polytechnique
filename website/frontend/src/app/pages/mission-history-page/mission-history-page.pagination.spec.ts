@@ -15,7 +15,11 @@ const MISSIONS_URL = `${environment.apiUrl}${ApiEndpoint.Missions}`;
 const DEFAULT_LIMIT = '10';
 const TOTAL = 25;
 
-function listUrl(limit = DEFAULT_LIMIT, sort = MissionSort.Date, order = SortOrder.Descending): string {
+function listUrl(
+  limit = DEFAULT_LIMIT,
+  sort = MissionSort.Date,
+  order = SortOrder.Descending,
+): string {
   return `${MISSIONS_URL}?limit=${limit}&sort=${sort}&order=${order}`;
 }
 
@@ -100,7 +104,9 @@ describe('MissionHistoryPage pagination', () => {
 
     await click(requiredButton('.delete-all'));
     await click(requiredButton('.delete-tools .danger-btn:not(.outline)'));
-    http.expectOne({ method: 'DELETE', url: MISSIONS_URL }).flush({ message: 'Missions supprimées' });
+    http
+      .expectOne({ method: 'DELETE', url: MISSIONS_URL })
+      .flush({ message: 'Missions supprimées' });
     TestBed.tick();
 
     await answer(listUrl(), { missions: MISSIONS, total: 10 });
