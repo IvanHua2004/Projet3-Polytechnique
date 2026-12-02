@@ -1,6 +1,6 @@
 # Directives de Contribution
 
-Ce document définit les règles de gestion de versions, de nommage des commits, de demandes de fusion (*Merge Requests*) et de revue de code pour le projet **INF3995-102**. Pour les conventions de style par langage (C++, Python, TypeScript/Angular — R.Q.1), consultez le [`README.md`](README.md#6-conventions-de-codage-et-qualité-logicielle-rq1).
+Ce document définit les règles de gestion de versions, de nommage des commits, de demandes de fusion (*Merge Requests*) et de revue de code pour le projet **INF3995-102**. Pour les conventions de style par langage (C++, Python, TypeScript/Angular — R.Q.1), consultez le [`README.md`](README.md#9-conventions-de-codage-rq1).
 
 ## 1. Gestion des Branches
 

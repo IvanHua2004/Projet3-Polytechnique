@@ -1,88 +1,39 @@
 # INF3995 — Équipe 102 (Homble)
 
-Système d'exploration autonome, de cartographie collaborative et de supervision multi-robots pour quadrupèdes **Unitree Go2**, réunissant une **station au sol Web** (Angular 22 + Flask/Socket.IO + Ollama) et une **couche d'autonomie ROS 2 Jazzy** simulée sous **Gazebo Harmonic**.
+Une flotte de robots quadrupèdes **Unitree Go2** simulés qui explorent un environnement inconnu, en dressent la carte ensemble et rentrent à leur base, le tout supervisé depuis une **interface Web** accessible sur ordinateur, tablette ou téléphone.
 
 ---
 
 ## Table des matières
 
-1. [Vue d'ensemble et architecture](#1-vue-densemble-et-architecture)
-2. [Structure du dépôt](#2-structure-du-dépôt)
-3. [Démarrage rapide (tout le système en une commande — R.C.2)](#3-démarrage-rapide-tout-le-système-en-une-commande--rc2)
-4. [Fonctionnalités principales](#4-fonctionnalités-principales)
-5. [Documentation détaillée par sous-système](#5-documentation-détaillée-par-sous-système)
-6. [Conventions de codage et qualité logicielle (R.Q.1)](#6-conventions-de-codage-et-qualité-logicielle-rq1)
-7. [Heuristiques d'utilisabilité de Nielsen (R.C.4)](#7-heuristiques-dutilisabilité-de-nielsen-rc4)
-8. [Stratégie de tests et intégration continue (R.Q.2)](#8-stratégie-de-tests-et-intégration-continue-rq2)
+1. [Avant de commencer](#1-avant-de-commencer)
+2. [Installation (une seule fois)](#2-installation-une-seule-fois)
+3. [Lancer le système](#3-lancer-le-système)
+4. [Utiliser l'interface](#4-utiliser-linterface)
+5. [États des robots](#5-états-des-robots)
+6. [Compiler](#6-compiler)
+7. [Lancer les tests](#7-lancer-les-tests)
+8. [Vidéos de démonstration](#8-vidéos-de-démonstration)
+9. [Conventions de codage (R.Q.1)](#9-conventions-de-codage-rq1)
+10. [Heuristiques d'utilisabilité de Nielsen (R.C.4)](#10-heuristiques-dutilisabilité-de-nielsen-rc4)
+11. [Stratégie de tests (R.Q.2)](#11-stratégie-de-tests-rq2)
+12. [Comment le système est organisé](#12-comment-le-système-est-organisé)
 
 ---
 
-## 1. Vue d'ensemble et architecture
+## 1. Avant de commencer
 
-Le système est divisé en deux piles conteneurisées indépendantes communiquant exclusivement par WebSocket via `rosbridge_server` (port `9090`, protégé par liste blanche) :
+Il vous faut :
 
-- **Station au sol (`website/`)** :
-  - **Frontend Angular 22** servi par Nginx sur le port `8080` : contrôle de flotte, suivi temps réel ($\ge$ 1 Hz), carte interactive (fusion SLAM, zone de sécurité R.F.19, planification de trajectoires manuelles R.F.13 et choix parmi 3 chemins A* R.F.14, injection d'obstacles simulés R.F.18), historique et rejeu de missions (R.F.12, R.F.17, R.C.1), analyses comparatives multi-missions (R.F.16) et boîte de commandes en langage naturel (R.F.21).
-  - **Backend Python Flask + Flask-SocketIO** sur le port `5050` : API REST `/api/*`, diffusion temps réel Socket.IO vers tous les navigateurs connectés, client ROS `roslibpy`, planificateur de variantes A* (`path_planner.py`), persistance TinyDB (`missions.json`, `alerts.json`, `geofence.json`) et traducteur langage naturel (`nl_translator.py`, `command_executor.py`).
-  - **Modèle de langage local Ollama** sur le port `11434` (`qwen2.5:3b`) : traduction locale hors ligne d'instructions en français ou en anglais vers un plan d'actions validé par schéma et confirmé par l'opérateur avant exécution.
-- **Couche d'autonomie et simulation (`robot/`)** :
-  - **ROS 2 Jazzy Jalisco** sous Ubuntu 24.04 avec **Gazebo Harmonic (`gz sim 8`)** et le contrôleur de locomotion quadrupède **CHAMP**.
-  - Chaque robot (`go2_1`, `go2_2`, …) dispose de son espace de noms isolé : gestionnaire d'états et de batterie (`go2_state_manager`), passerelle de mission (`go2_controller`), exploration par frontières coordonnée (`go2_self_exploration`), odométrie lidar-inertielle (`rko_lio` + EKF), cartographie `slam_toolbox`, navigation **Nav2** (`SmacPlanner2D` A* + `MPPIController`) enrichie de couches de sécurité (`CliffLayer`, `GeofenceLayer`, `Escape`), garde anti-chute caméra de profondeur D455 (`cliff_guard`) et fusion de cartes multi-robots (`map_merger` sur `/map`).
+- un ordinateur sous **Linux** avec un bureau graphique (les fenêtres de simulation s'y ouvrent) ;
+- **Docker** et **Docker Compose v2** ([guide d'installation](https://docs.docker.com/engine/install/)). Vérifiez avec `docker compose version` ;
+- environ **20 Go** d'espace disque et une connexion Internet pour le premier lancement.
 
-Le diagramme source de l'architecture globale se trouve dans [`architecture.mmd`](architecture.mmd) (et ses déclinaisons détaillées dans [`robot/docs/architecture/`](robot/docs/architecture/) et [`website/docs/architecture/`](website/docs/architecture/)).
+Rien d'autre n'est à installer : tout le reste (ROS 2, Gazebo, Node.js, Python, le modèle de langage) tourne dans Docker.
 
----
+## 2. Installation (une seule fois)
 
-## 2. Structure du dépôt
-
-```text
-INF3995-102/
-├── README.md                        # Vue d'ensemble, démarrage, R.Q.1, R.C.4, R.Q.2
-├── CONTRIBUTING.md                  # Gestion des branches, Conventional Commits, revues et MR
-├── DEMOS.md                         # Liens vers les vidéos de démonstration des requis
-├── architecture.mmd                 # Diagramme Mermaid global du système
-├── docker-compose.yml               # Lancement unifié station au sol + simulation multi-robots
-├── docker-compose.gpu.yml           # Surcharge d'accélération matérielle OpenGL (DRI)
-├── .gitlab-ci.yml                   # Pipeline CI/CD GitLab (quality, verify, package)
-├── robot/                           # Pile ROS 2 Jazzy + Gazebo Harmonic
-│   ├── README.md                    # Guide complet simulation, lancement et outils d'essai
-│   ├── docs/                        # Guides techniques (navigation, SLAM, pont Web, etc.)
-│   │   └── architecture/            # Sources Mermaid (.mmd) global / autonomie / simulation
-│   └── ws/src/                      # Espace de travail colcon (paquets ROS 2)
-│       ├── go2_bringup/             # Fichiers de lancement unifiés (sim, slam, nav, exploration)
-│       ├── go2_controller/          # Passerelle node_controller et contrôleur d'articulations sérialisé
-│       ├── go2_msgs/                # Messages (.msg) et services (.srv) personnalisés
-│       ├── go2_nav/                 # Configuration Nav2/SLAM, fusion de cartes, falaises, geofence, escape
-│       ├── go2_self_exploration/    # Exploration autonome par frontières multi-robots
-│       ├── go2_sim_tools/           # Pont d'obstacles dynamiques, relais d'horloge et bancs d'essai
-│       ├── go2_sim_world/           # Mondes SDF (arena, tunnels) et générateur procédural (R.C.3)
-│       ├── go2_state_manager/       # Machine à états, batterie, retour base, trajectoires, identification
-│       └── unitree_go2_ros2/        # Code amont vendored (URDF Go2, CHAMP, configuration Gazebo)
-└── website/                         # Station au sol Web
-    ├── README.md                    # Guide d'utilisation et d'architecture de la station au sol
-    ├── LINTING.md                   # Commandes de vérification statique frontend et backend
-    ├── docker-compose.yml           # Conteneurs frontend (8080), backend (5050) et ollama (11434)
-    ├── docker-compose.nvidia.yml    # Accélération GPU NVIDIA optionnelle pour Ollama
-    ├── backend/                     # Serveur Python Flask + Socket.IO + roslibpy + TinyDB
-    ├── frontend/                    # Application Web opérateur Angular 22 + TypeScript + Vitest
-    └── docs/                        # Contrat d'API (api-contract.md) et diagrammes (.mmd)
-```
-
----
-
-## 3. Démarrage rapide (tout le système en une commande — R.C.2)
-
-### Prérequis hôte
-
-- **Linux avec serveur graphique X11** (pour l'ouverture des fenêtres Gazebo et RViz)
-- **Docker** avec le greffon **Docker Compose v2**
-- Pilote GPU fonctionnel recommandé (`/dev/dri/renderD128` pour OpenGL matériel dans Gazebo ; NVIDIA Container Toolkit optionnel pour accélérer Ollama)
-
-Aucune installation locale de ROS 2, Gazebo, Node.js ou Python n'est requise sur la machine hôte.
-
-### Configuration initiale unique (`.env`)
-
-Générez une seule fois les fichiers `robot/.env` et `.env` à la racine afin d'associer votre `UID`/`GID` et vos groupes graphiques (`render`, `video`, et GPU NVIDIA le cas échéant) :
+Récupérez le dépôt, puis, **depuis le dossier du dépôt**, copiez-collez ce bloc tel quel dans un terminal. Il crée deux petits fichiers de configuration (`robot/.env` et `.env`) adaptés à votre ordinateur (utilisateur, carte graphique) :
 
 ```bash
 cd robot
@@ -103,140 +54,202 @@ fi
 cd ..
 ```
 
-### Lancement complet
+## 3. Lancer le système
 
-Depuis la racine du dépôt :
+Depuis le dossier du dépôt :
 
 ```bash
 docker compose up
 ```
 
-Cette commande unique compile et démarre :
-1. **Ollama (`:11434`)** et télécharge automatiquement le modèle local `qwen2.5:3b` lors du premier lancement (mis en cache dans un volume Docker) ;
-2. **Backend Flask (`http://localhost:5050`)** connecté à `rosbridge` et à Ollama ;
-3. **Frontend Angular (`http://localhost:8080`)** accessible depuis tout appareil du réseau local (ordinateur, tablette, téléphone — R.F.10) ;
-4. **Simulation ROS 2 / Gazebo (`go2_robot`)** compilant l'espace `colcon` puis lançant deux robots (`go2_1`, `go2_2`) dans un monde généré aléatoirement (R.C.3), avec SLAM, Nav2, fusion de cartes et `rosbridge` (`:9090`).
+Puis ouvrez **<http://localhost:8080>** dans un navigateur. Depuis un autre appareil du même réseau (tablette, téléphone), ouvrez `http://<adresse-IP-de-l-ordinateur>:8080`.
 
-Variantes utiles :
+Ce qui se passe :
+
+- la simulation démarre avec **deux robots** dans un monde généré au hasard, et la fenêtre Gazebo s'ouvre ;
+- l'interface Web devient disponible ;
+- **le premier lancement est long** (plusieurs dizaines de minutes selon la connexion) : Docker télécharge et compile tout, puis télécharge une seule fois le modèle de langage (environ 1,9 Go). L'interface n'apparaît qu'une fois ce modèle téléchargé. Les lancements suivants sont bien plus rapides.
+
+Pour **arrêter**, faites `Ctrl+C` dans le terminal, puis :
 
 ```bash
-# Un seul robot
-LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
-
-# Mode sans interface graphique Gazebo/RViz (serveur ou CI)
-LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d
-
-# Monde de galeries et pentes du cours (tunnels.sdf)
-LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d
-
-# Réinitialiser uniquement la simulation sans couper les conteneurs
-docker compose run --rm reset
-
-# Arrêter proprement l'ensemble du système
 docker compose down
 ```
 
----
+Autres façons de lancer :
 
-## 4. Fonctionnalités principales
-
-| Domaine | Capacités implémentées |
+| Pour… | Commande |
 |---|---|
-| **Contrôle de flotte et états (R.F.1–R.F.3)** | Identification physique par roulis du tronc 3 s (`IDENTIFYING`), lancement et arrêt d'urgence en $< 1\text{ s}$, télémétrie d'état/batterie/position diffusée en temps réel ($\ge 1\text{ Hz}$). |
-| **Exploration et cartographie (R.F.4, R.F.5, R.F.8)** | Exploration autonome par frontières sans collision, coordination inter-robots (`/exploration_goals`, `/exploration_drops`), filtrage mutuel des scans (`robot_scan_filter`) et fusion de cartes en direct (`map_merger` sur `/map`). |
-| **Retour à la base et batterie (R.F.6, R.F.7)** | Retour automatique ou manuel à moins de $1\text{ m}$ du point de départ ; seuil de batterie configurable (défaut $30\,\%$) entraînant le retour coordonné de toute la flotte. |
-| **Interface multi-appareils et historique (R.F.10, R.F.12, R.F.16, R.F.17, R.C.1)** | Interface Web responsive ; historique persistant triable (date, durée, robots, distance), rejeu des cartes enregistrées, journaux de débogage sur demande et page **Analyses** comparant vitesse d'exploration ($\text{m}^2/\text{min}$) et autonomie énergétique ($\text{m}/\%$). |
-| **Planification interactive et sécurité (R.F.13, R.F.14, R.F.18, R.F.19)** | Trajectoires par points de passage, génération et sélection parmi 3 chemins candidats A* distincts, zone de sécurité rectangulaire de flotte (*geofencing*), ajout/retrait d'obstacles en direct et arrêt réflexe devant les vides (`cliff_guard`) ou après chute IMU (`SafetyAlert`). |
-| **Commandes en langage naturel (R.F.21)** | Saisie libre FR/EN traduite localement par Ollama (`qwen2.5:3b`) en séquences d'actions (`start_mission`, `stop_mission`, `return_to_base`, `identify`, `wait`, `open_page`) soumises à validation explicite de l'opérateur. |
-| **Mondes aléatoires (R.C.3)** | Générateur procédural `generate_world.py` garantissant $\ge 3$ murs intérieurs, $100\,\%$ d'espace atteignable par inondation et reproductibilité exacte par graine (`seed`). |
+| un seul robot | `LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up` |
+| ne pas ouvrir les fenêtres Gazebo et RViz | `LAUNCH_ARGS="gui:=false rviz:=false" docker compose up` |
+| le monde de tunnels et de pentes du cours | `LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up` |
+| relancer la simulation sur un nouveau monde | bouton **Réinitialiser la simulation** de la page **Robots**, ou `docker compose run --rm reset` |
 
----
+En cas de problème au lancement, voir [`robot/docs/troubleshooting.md`](robot/docs/troubleshooting.md).
 
-## 5. Documentation détaillée par sous-système
+## 4. Utiliser l'interface
 
-- **Contributions et flux Git** : [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- **Démonstrations vidéo** : [`DEMOS.md`](DEMOS.md)
-- **Robotique et simulation (`robot/`)** :
-  - [`robot/README.md`](robot/README.md) — Installation, lancement, téléopération et outils de test (`go_to`, `map_world`, `compare_maps`, `obstacle_trial`, `obstacle_drop`)
-  - [`robot/docs/development.md`](robot/docs/development.md) — Architecture des paquets ROS 2, compilation `colcon`, conventions C++/Python, linters, tests unitaires et patchs amont
-  - [`robot/docs/navigation.md`](robot/docs/navigation.md) — Navigation A*/MPPI, exploration autonome, garde anti-falaise (`cliff_guard`), zone de sécurité (`GeofenceLayer`), recouvrement `Escape` et évitement d'obstacles dynamiques
-  - [`robot/docs/nav2-settings.md`](robot/docs/nav2-settings.md) — Justification expérimentale de chaque paramètre de `nav2_params.yaml`
-  - [`robot/docs/mapping.md`](robot/docs/mapping.md) — Fonctionnement de `slam_toolbox`, fermeture de boucles, odométrie lidar `rko_lio`, fusion `map_merger` et sauvegarde de cartes
-  - [`robot/docs/multi-robot.md`](robot/docs/multi-robot.md) — Isolation par espaces de noms `go2_N`, arbre TF partagé, filtrage laser inter-robots et `SerializedJointTrajectoryController`
-  - [`robot/docs/random-worlds.md`](robot/docs/random-worlds.md) — Génération procédurale de mondes de test et garanties géométriques (R.C.3)
-  - [`robot/docs/web-bridge.md`](robot/docs/web-bridge.md) — Pont WebSocket `rosbridge`, rôles de `state_manager` et `node_controller`, identification et ajout de comportements
-  - [`robot/docs/troubleshooting.md`](robot/docs/troubleshooting.md) — Diagnostic des pannes courantes (Gazebo, DDS Fast-RTPS, rendu OpenGL, Nav2, AppArmor)
-- **Station au sol Web (`website/`)** :
-  - [`website/README.md`](website/README.md) — Architecture, démarrage et tests de la station au sol (Angular, Flask, Ollama)
-  - [`website/docs/api-contract.md`](website/docs/api-contract.md) — Contrat complet REST HTTP, événements temps réel Socket.IO et services/topics ROS 2 `rosbridge`
-  - [`website/LINTING.md`](website/LINTING.md) — Vérification du style et du formatage frontend et backend
-  - [`website/frontend/README.md`](website/frontend/README.md) — Développement, scripts et tests unitaires Angular / Vitest
+L'interface compte cinq pages, accessibles depuis l'en-tête :
 
----
+| Page | Ce qu'on y fait |
+|---|---|
+| **Robots** | Voir l'état, la batterie et la position de chaque robot. **Lancer la mission** (exploration), **Terminer la mission**, **Retour à la base**, **Identifier** un robot (il se dandine 3 s), **Récupérer** un robot en erreur. Régler le **seuil de batterie** sous lequel les robots rentrent seuls (curseur ou valeurs rapides, puis **Appliquer** ; 30 % par défaut). |
+| **Cartes** | Suivre la carte construite en direct et la position des robots. Tracer une zone de sécurité, envoyer un robot vers des points précis ou vers une destination (avec un choix de 3 chemins), et ajouter ou retirer des obstacles dans la simulation. |
+| **Missions** | Retrouver les missions passées, les trier, revoir leur carte et leur journal d'événements, les supprimer. |
+| **Analyses** | Comparer les missions terminées : vitesse d'exploration et autonomie de la batterie. |
+| **Patrouille** | Choisir des points de contrôle par robot, lancer une patrouille et voir les photos prises à chaque point. |
 
-## 6. Conventions de codage et qualité logicielle (R.Q.1)
+Le champ de commande de l'en-tête accepte aussi des instructions en français ou en anglais (« lance une mission puis ramène les robots à la base ») ; l'interface montre le plan et attend votre confirmation avant de l'exécuter.
 
-L'ensemble du code suit exclusivement des conventions de codage reconnues et vérifiées automatiquement par des outils d'analyse statique :
+## 5. États des robots
 
-### 1. ROS 2 — C++17 (`robot/ws/src/`)
+Chaque robot est toujours dans un seul de ces états, affiché sur la page **Robots** :
 
-- **Guide de style officiel :** [ROS 2 C++ Style Guide](https://docs.ros.org/en/rolling/The-ROS2-Project/Contributing/Code-Style-Language-Versions.html) (dérivé du [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)).
-- **Outils de vérification :** `ament_cpplint`, `ament_uncrustify`, `ament_lint_cmake`, `ament_xmllint` (exécutés via `colcon test`).
-- **Règles clés :**
-  - Indentation à 2 espaces, largeur maximale de 100 colonnes, accolades ouvrantes des fonctions/classes sur leur propre ligne ;
-  - `PascalCase` pour les classes/structures/énumérations, `snake_case` pour les fichiers, fonctions, méthodes et variables, `snake_case_` (suffixe `_`) pour les attributs privés, `CAPITALS_WITH_UNDERSCORES` pour les constantes ;
-  - Aucun `using namespace std;` dans les fichiers d'en-tête ;
-  - Garde d'en-tête normalisée sur `#pragma once` dans les paquets du projet (voir [`robot/docs/development.md`](robot/docs/development.md#naming-conventions)).
-
-### 2. ROS 2 (lancement/outils) et Backend Flask — Python (`robot/ws/src/`, `website/backend/`)
-
-- **Guides de style officiels :** [PEP 8 — Style Guide for Python Code](https://peps.python.org/pep-0008/) et [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) (notamment pour les docstrings et annotations de types).
-- **Outils de vérification :**
-  - Backend Flask : [`ruff`](https://docs.astral.sh/ruff/) (`python -m ruff check .`, configuré dans [`website/backend/pyproject.toml`](website/backend/pyproject.toml)) ;
-  - Paquets ROS 2 Python : `ament_flake8` (avec [`robot/ws/src/ament_flake8.ini`](robot/ws/src/ament_flake8.ini)) et `ament_pep257`.
-- **Exceptions documentées des linters ROS 2 :**
-  - `Q000` dans `ament_flake8.ini` : autorise les guillemets doubles standards en Python sans conflit avec `flake8-quotes` ;
-  - `--add-ignore D213` pour `ament_pep257` : résout l'exclusion mutuelle entre `D212` et `D213` en conservant le résumé de docstring sur la première ligne (`D212`).
-
-### 3. Frontend Web — Angular 22 / TypeScript (`website/frontend/`)
-
-- **Guides de style officiels :** [Angular Style Guide](https://angular.dev/style-guide) et [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html).
-- **Outils de vérification :** `eslint` avec `@angular-eslint` et `typescript-eslint` (`npm run lint`, zéro avertissement toléré — [`website/frontend/eslint.config.js`](website/frontend/eslint.config.js)) et `prettier` ([`website/frontend/.prettierrc`](website/frontend/.prettierrc)).
-- **Règles clés :**
-  - Composants autonomes (*standalone*), signaux Angular (`signal`, `computed`), un composant/service par fichier, nommage Angular 20+ sans suffixe redondant pour les pages/composants (`carte-page.ts`, `dashboard-header.ts`) et suffixes explicites pour les rôles transversaux (`*.service.ts`, `*.interface.ts`, `*.const.ts`, `*.type.ts`, `*.spec.ts`) ;
-  - Interdiction des nombres magiques (`@typescript-eslint/no-magic-numbers`) et typage explicite des contrats HTTP et Socket.IO dans `src/app/constants/`.
-
-### Prévention des anti-patrons logiciels
-
-Le développement applique systématiquement la prévention des anti-patrons répertoriés sur [SourceMaking AntiPatterns](https://sourcemaking.com/antipatterns) : séparation entre nœuds ROS 2 et bibliothèques algorithmiques pures testables hors simulateur (`FrontierExplorer`, `CliffDetector`, `Geofence`, `BatteryModel`, `EscapePlan`, `MapMerge`), séparation entre services Angular réactifs et vues, et externalisation des constantes métier et seuils dans des fichiers dédiés (`constants/` et YAML ROS 2).
-
----
-
-## 7. Heuristiques d'utilisabilité de Nielsen (R.C.4)
-
-L'interface opérateur Angular et les réponses du serveur Flask ont été conçues selon les [10 heuristiques d'utilisabilité de Jakob Nielsen](https://www.nngroup.com/articles/ten-usability-heuristics/) :
-
-1. **Visibilité de l'état du système :** Diffusion temps réel par Socket.IO (`state_update`, `battery_update`, `robot_positions`, `map_update`, `trajectory_update`, `command_progress`) affichant l'état de chaque robot ($\ge 1\text{ Hz}$), son pourcentage de batterie, sa distance à la base, sa pose sur la carte et le badge permanent **EN DIRECT / HORS LIGNE** dans l'en-tête (`DashboardHeader`).
-2. **Correspondance entre le système et le monde réel :** Terminologie métier entièrement en français compréhensible par un opérateur (« Lancer la mission », « Terminer la mission », « Retour à la base », « Identifier », « Zone de sécurité », « En exploration », « Pas prêt ») sans jamais exposer les topics ou services ROS 2 bruts (`/go2_1/cmd_vel`, `NavigateToPose`).
-3. **Contrôle et liberté de l'utilisateur :** Bouton d'arrêt immédiat (« Terminer la mission ») accessible à tout moment et prioritaire sur les plans en langage naturel, annulation directe du tracé de trajectoire ou de zone de sécurité, retrait unitaire ou global des obstacles simulés et étape de confirmation explicite avant toute exécution d'une commande traduite par le LLM.
-4. **Cohérence et standards :** Palette sémantique uniforme sur toutes les pages (vert = connecté/en mission, ambre/orange = retour à la base/avertissement, rouge = erreur/arrêt/alerte de sécurité), en-tête de navigation constant (`DashboardHeader`) et composants partagés (`PageShell`, badges d'état).
-5. **Prévention des erreurs :** Désactivation dynamique (`[disabled]`) des boutons selon la machine à états des robots (impossible d'identifier un robot en exploration ou de lancer un robot `NOT_READY`/`OFFLINE`), validation des bornes côté client et côté serveur (seuil de batterie $0\text{–}100\,\%$, aire minimale de zone de sécurité $\ge 4\text{ m}^2$ et côtés $\ge 1,5\text{ m}$), validation atomique sur toute la flotte (`validate_only`) et confirmation modale avant suppression d'historique.
-6. **Reconnaissance plutôt que rappel :** Légende permanente sur la page Cartes, repères distincts pour chaque robot et sa base, affichage visuel des 3 variantes A* avec leur longueur en mètres, préréglages rapides du seuil de batterie et exemples de commandes en langage naturel dans le champ de saisie.
-7. **Flexibilité et efficacité d'utilisation :** Mise en page adaptative (*responsive*) pour ordinateur, tablette et téléphone (R.F.10), sélection rapide d'un robot ou de toute la flotte, préréglages en un clic et boîte de commandes en langage naturel (FR/EN) permettant d'enchaîner plusieurs actions ou de changer d'onglet rapidement.
-8. **Design esthétique et minimaliste :** Hiérarchisation visuelle centrée sur la carte temps réel et les cartes d'état des robots ; les journaux détaillés d'événements de débogage (R.C.1) restent masqués par défaut et ne sont chargés qu'à la demande dans le panneau de détail d'une mission (`MissionDetail`).
-9. **Aide à la reconnaissance, au diagnostic et à la récupération des erreurs :** Aucune trace d'exécution Python ou code interne Nav2 brut n'est renvoyé à l'opérateur ; Flask et `go2_state_manager` retournent des messages structurés en français précisant le robot concerné et la cause exacte (ex. *« Le robot est tombé »*, *« La destination est hors de la zone de sécurité »*), accompagnés de bannières d'alerte fermables (`SafetyAlert`, `TrajectoryAlert`) et d'un bouton **Réessayer** en cas de perte serveur.
-10. **Aide et documentation :** Descriptions explicites sur les cartes d'accueil (`MainPage`), indications contextuelles d'utilisation pour les outils de carte (points de passage, destination A*, tracé de zone de sécurité, palette d'obstacles) et exemples intégrés dans l'interface de commande vocale/textuelle.
-
----
-
-## 8. Stratégie de tests et intégration continue (R.Q.2)
-
-Chaque couche logicielle possède sa suite de tests automatisés exécutée systématiquement dans le pipeline GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) :
-
-| Couche | Cadriciel | Commande locale | Couverture principale |
+| Affiché dans l'interface | État interne | Ce que ça veut dire | Ce qu'on peut faire |
 |---|---|---|---|
-| **ROS 2 (C++ / Python)** | `GTest` (`ament_cmake_gtest`) & `pytest` (`ament_cmake_pytest`) | `docker compose exec robot bash -lc "cd /home/ws && colcon build && colcon test && colcon test-result --verbose"` | Machine à états, batterie, retour base, trajectoires, identification, détection de chute, frontières, détection/couche falaise, géométrie/couche geofence, fusion de cartes, filtre de sol/scan, recouvrement `Escape`, générateur de mondes et linters `ament_*`. |
-| **Backend Flask** | `pytest` (`app.test_client()`) | `cd website && docker compose run --rm backend python3 -m pytest` | Contrat REST complet, exécution et traduction des commandes NL, gestion de flotte, geofence atomique, planification des 3 chemins A*, obstacles, alertes de sécurité, journalisation/suppression et analyses de missions, événements Socket.IO et `RobotClient`. |
-| **Frontend Angular** | `Vitest` (`ng test`) | `cd website && docker compose run --rm frontend npm test -- --watch=false` | Services (`RobotDataService`, `CommandService`, `GeofenceService`, `ObstacleService`, `SafetyAlertService`, `TrajectoryService`), pages (`AnalysisPage`, `MissionHistoryPage`, `DashboardHeader`) et utilitaires géométriques/graphiques. |
+| **Pas prêt** | `NOT_READY` | Le robot démarre : ses pattes ou sa navigation ne sont pas encore prêtes. | Attendre (moins d'une minute en général). |
+| **En ligne** | `IDLE` | Le robot est prêt et attend une commande. | Lancer une mission, une patrouille, l'identifier, l'envoyer quelque part. |
+| **Démarrage de la mission** | `STARTING` | La mission a été demandée ; le robot lance l'exploration. | Terminer la mission (annule le démarrage). |
+| **En mission** | `EXPLORING` | Le robot explore seul et construit la carte. | Terminer la mission, le renvoyer à la base. |
+| **En mission** | `NAVIGATING` | Le robot suit un trajet ou une patrouille choisis par l'opérateur. | Terminer la mission, le renvoyer à la base. |
+| **En identification** | `IDENTIFYING` | Le robot se dandine 3 s pour qu'on le reconnaisse. | Attendre ; il revient à son état précédent. |
+| **Retour à la base** | `RETURNING` | Le robot rentre à son point de départ (sur demande, ou parce que sa batterie est passée sous le seuil). | Attendre ; il passe à **En ligne** une fois arrivé à moins de 1 m. |
+| **Maintenance** | `ERROR` | Le robot s'est arrêté sur un problème (chute, retour impossible…) ; la raison est affichée. | **Récupérer**, ou relancer la simulation s'il est tombé. |
+| **Hors ligne** | `OFFLINE` | L'interface ne reçoit plus de nouvelles du robot. | Vérifier que la simulation tourne toujours. |
 
-Les procédures reproductibles de tests manuels (locomotion Gazebo, évitement temps réel, essais physiques et multi-appareils) sont consignées dans [`Tests.pdf`](Tests.pdf).
+## 6. Compiler
+
+**Il n'y a rien à compiler à la main** : `docker compose up` compile l'interface Web, le serveur et les robots à chaque lancement.
+
+Si vous modifiez le code pendant que le système tourne :
+
+| Partie modifiée | Pour la recompiler |
+|---|---|
+| Robots (`robot/ws/src/`) | `docker compose exec robot bash -ic "colcon build --symlink-install"`, puis relancer la simulation (bouton **Réinitialiser la simulation**) |
+| Interface Web ou serveur (`website/`) | `docker compose up --build` |
+
+Les détails (compiler un seul paquet, déboguer) sont dans [`robot/docs/development.md`](robot/docs/development.md) et [`website/README.md`](website/README.md).
+
+## 7. Lancer les tests
+
+Toutes les commandes se lancent **depuis le dossier du dépôt**, après l'[installation](#2-installation-une-seule-fois). La première exécution compile les images Docker et peut prendre plusieurs minutes.
+
+**Serveur (backend)** :
+
+```bash
+docker compose run --rm --no-deps backend python3 -m pytest
+```
+
+Réussi si la dernière ligne indique `passed` sans `failed` (par exemple `397 passed, 19 skipped`).
+
+**Interface Web (frontend)** :
+
+```bash
+docker compose run --rm --no-deps frontend npm test -- --watch=false
+```
+
+Réussi si les lignes `Test Files` et `Tests` n'indiquent que `passed`.
+
+**Robots** (le plus long : plusieurs minutes). Arrêtez d'abord le système (`docker compose down`), car ces tests recompilent les robots :
+
+```bash
+docker compose run --rm --no-deps robot bash -c "colcon build && colcon test && colcon test-result --verbose"
+```
+
+Réussi si la dernière ligne indique `0 errors, 0 failures`. Ces tests incluent aussi la vérification du style du code (voir la section 9).
+
+**Style du code de l'interface Web et du serveur** :
+
+```bash
+docker compose run --rm --no-deps frontend npm run lint
+docker compose run --rm --no-deps backend python3 -m ruff check .
+```
+
+Réussi si aucune erreur n'est affichée.
+
+Les tests manuels (marche dans Gazebo, évitement d'obstacles, plusieurs appareils) sont décrits dans [`Tests.pdf`](Tests.pdf).
+
+## 8. Vidéos de démonstration
+
+Les vidéos de l'interface et de chaque requis sont listées dans [`DEMOS.md`](DEMOS.md).
+
+---
+
+## 9. Conventions de codage (R.Q.1)
+
+Chaque langage suit **une** convention reconnue, vérifiée automatiquement par des outils lancés avec les tests (section 7) et dans l'intégration continue GitLab :
+
+| Langage | Où | Convention suivie | Vérifiée par |
+|---|---|---|---|
+| C++ | robots (`robot/ws/src/`) | [ROS 2 Code Style — C++](https://docs.ros.org/en/jazzy/The-ROS2-Project/Contributing/Code-Style-Language-Versions.html#c) | `ament_cpplint`, `ament_uncrustify` |
+| Python | robots et serveur (`robot/ws/src/`, `website/backend/`) | [PEP 8](https://peps.python.org/pep-0008/), et [PEP 257](https://peps.python.org/pep-0257/) pour les docstrings | `ament_flake8`, `ament_pep257`, `ruff` |
+| TypeScript / Angular | interface Web (`website/frontend/`) | [Angular Style Guide](https://angular.dev/style-guide) | `eslint` (avec `angular-eslint`), `prettier` |
+| Messages de commit | tout le dépôt | [Conventional Commits](https://www.conventionalcommits.org/fr/v1.0.0/) | revue des demandes de fusion ([`CONTRIBUTING.md`](CONTRIBUTING.md)) |
+
+En résumé, pour le nommage :
+
+- **C++** : `PascalCase` pour les classes, `snake_case` pour les fichiers, fonctions et variables, `snake_case_` pour les attributs, `#pragma once` dans les en-têtes, 100 colonnes au plus ;
+- **Python** : `snake_case` pour les fichiers, fonctions et variables, `PascalCase` pour les classes, `MAJUSCULES` pour les constantes ;
+- **TypeScript** : `PascalCase` pour les classes et types, `camelCase` pour les fonctions et variables, fichiers en `kebab-case` (`robot-data.service.ts`), aucun nombre magique.
+
+Les quelques exceptions aux outils (et leur raison) sont dans [`robot/docs/development.md`](robot/docs/development.md) et [`website/LINTING.md`](website/LINTING.md). Le code évite aussi les [anti-patrons de SourceMaking](https://sourcemaking.com/antipatterns) : les calculs sont séparés des nœuds ROS 2 et des pages Web pour être testés seuls, et les seuils et constantes sont regroupés dans des fichiers dédiés.
+
+## 10. Heuristiques d'utilisabilité de Nielsen (R.C.4)
+
+L'interface suit les [10 heuristiques de Jakob Nielsen](https://www.nngroup.com/articles/ten-usability-heuristics/) :
+
+1. **Visibilité de l'état du système** : l'état, la batterie, la position et la distance à la base de chaque robot sont mis à jour au moins une fois par seconde, et l'en-tête indique en permanence **EN DIRECT** ou **HORS LIGNE**.
+2. **Correspondance avec le monde réel** : tout est en français, avec les mots de l'opérateur (« Lancer la mission », « Retour à la base », « Zone de sécurité »), jamais les noms techniques de ROS 2.
+3. **Contrôle et liberté** : « Terminer la mission » est toujours disponible et passe avant tout ; un trajet, une zone ou un obstacle se retire en un clic ; une commande en langage naturel n'est exécutée qu'après confirmation.
+4. **Cohérence** : mêmes couleurs partout (vert = en mission, orange = retour ou avertissement, rouge = erreur ou alerte), même en-tête et mêmes badges d'état sur toutes les pages.
+5. **Prévention des erreurs** : les boutons impossibles sont désactivés selon l'état du robot (pas d'identification en exploration, pas de lancement d'un robot **Pas prêt**), les valeurs sont vérifiées avant l'envoi (seuil de batterie, taille de la zone de sécurité) et une suppression d'historique demande confirmation.
+6. **Reconnaître plutôt que se souvenir** : légende permanente sur la carte, un repère distinct par robot et par base, longueur affichée pour chacun des 3 chemins proposés, valeurs rapides pour le seuil de batterie, exemples dans le champ de commande.
+7. **Flexibilité et efficacité** : l'interface s'adapte à l'ordinateur, à la tablette et au téléphone ; on agit sur un robot ou toute la flotte en un clic, et la commande en langage naturel enchaîne plusieurs actions.
+8. **Design minimaliste** : la carte et l'état des robots sont au premier plan ; les journaux détaillés d'une mission ne s'ouvrent qu'à la demande.
+9. **Aider à comprendre et corriger les erreurs** : les messages d'erreur disent en français quel robot est touché et pourquoi (« Le robot est tombé », « La destination est hors de la zone de sécurité »), et un bouton **Réessayer** apparaît si le serveur ne répond plus.
+10. **Aide et documentation** : chaque page d'accueil décrit son rôle, et les outils de la carte expliquent comment s'en servir.
+
+## 11. Stratégie de tests (R.Q.2)
+
+Chaque partie a ses tests automatisés, lancés à chaque envoi de code dans GitLab ([`.gitlab-ci.yml`](.gitlab-ci.yml)) et en local avec les commandes de la section 7 :
+
+| Partie | Outil | Ce qui est testé |
+|---|---|---|
+| Robots | GTest et pytest (via `colcon test`) | machine à états, batterie, retour à la base, trajets et patrouilles, identification, détection de chute, exploration par frontières, détection des vides, zone de sécurité, fusion de cartes, générateur de mondes, et style du code |
+| Serveur | pytest | toutes les routes de l'API, commandes en langage naturel, gestion de la flotte, zone de sécurité, calcul des 3 chemins, obstacles, alertes, historique et analyses des missions |
+| Interface Web | Vitest | services (données des robots, commandes, zone de sécurité, obstacles, alertes, trajets), pages (analyses, historique des missions, en-tête) et calculs géométriques |
+
+Les procédures de tests manuels sont dans [`Tests.pdf`](Tests.pdf).
+
+## 12. Comment le système est organisé
+
+Le système a deux grandes parties, qui communiquent par le réseau :
+
+- **la station au sol** ([`website/`](website/README.md)) : l'interface Web (Angular, port `8080`), le serveur (Flask, port `5050`) qui relaie les commandes et garde l'historique, et un modèle de langage local (Ollama) pour les commandes en langage naturel ;
+- **les robots** ([`robot/`](robot/README.md)) : la simulation Gazebo et, pour chaque robot, ROS 2 avec la cartographie, la navigation, l'exploration autonome et un gestionnaire d'états.
+
+```text
+INF3995-102/
+├── README.md             # Ce fichier
+├── CONTRIBUTING.md       # Branches, commits, demandes de fusion et revues
+├── DEMOS.md              # Liens vers les vidéos de démonstration
+├── Tests.pdf             # Procédures de tests manuels
+├── docker-compose.yml    # Lancement de tout le système
+├── robot/                # Simulation et logiciel des robots (ROS 2 Jazzy, Gazebo Harmonic)
+│   ├── README.md         # Utilisation détaillée de la simulation et des outils d'essai
+│   ├── docs/             # Guides techniques
+│   └── ws/src/           # Paquets ROS 2
+└── website/              # Station au sol
+    ├── README.md         # Utilisation détaillée de la station au sol
+    ├── backend/          # Serveur Flask
+    ├── frontend/         # Interface Angular
+    └── docs/             # Contrat d'API et diagrammes
+```
+
+Pour aller plus loin :
+
+- [`robot/README.md`](robot/README.md) : utilisation détaillée de la simulation, conduite manuelle et outils d'essai ;
+- [`robot/docs/development.md`](robot/docs/development.md) : paquets ROS 2, compilation, linters et tests ;
+- [`robot/docs/navigation.md`](robot/docs/navigation.md), [`mapping.md`](robot/docs/mapping.md), [`multi-robot.md`](robot/docs/multi-robot.md), [`random-worlds.md`](robot/docs/random-worlds.md), [`web-bridge.md`](robot/docs/web-bridge.md), [`semantic-map.md`](robot/docs/semantic-map.md) : fonctionnement de chaque sous-système ;
+- [`website/docs/api-contract.md`](website/docs/api-contract.md) : tous les échanges entre l'interface, le serveur et les robots ;
+- [`architecture.mmd`](architecture.mmd), [`robot/docs/architecture/`](robot/docs/architecture/) et [`website/docs/architecture/`](website/docs/architecture/) : diagrammes d'architecture.
