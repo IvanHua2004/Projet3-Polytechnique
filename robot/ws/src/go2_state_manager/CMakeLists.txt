@@ -43,25 +43,26 @@ set(STATE_MANAGER_DEPENDENCIES
 set(SLAM_TOOLBOX_SERVICES slam_toolbox::slam_toolbox__rosidl_typesupport_cpp)
 
 set(STATE_MANAGER_SOURCES
-  src/battery.cpp
-  src/fall.cpp
   src/fallback_service.cpp
-  src/geofence.cpp
-  src/identify.cpp
-  src/imu.cpp
-  src/mapping.cpp
-  src/mission.cpp
-  src/odometry.cpp
+  src/geofence_guard.cpp
+  src/identify_gesture_player.cpp
+  src/mapping_pauser.cpp
+  src/mission_runner.cpp
   src/patrol.cpp
+  src/readiness_monitor.cpp
   src/return_home.cpp
-  src/slope.cpp
+  src/robot_base.cpp
+  src/state_machine.cpp
   src/state_manager.cpp
-  src/trajectory.cpp
+  src/state_manager_rules.cpp
+  src/state_manager_services.cpp
+  src/trajectory_follower.cpp
 )
 
 add_library(state_manager_math STATIC
   src/battery_model.cpp
   src/battery_monitor.cpp
+  src/fall_detector.cpp
   src/geofence_policy.cpp
   src/home_pose_tracker.cpp
   src/identify_gesture.cpp
@@ -134,6 +135,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_state_manager_math
     test/test_battery_model.cpp
     test/test_battery_monitor.cpp
+    test/test_fall_detector.cpp
     test/test_geofence_policy.cpp
     test/test_home_pose_tracker.cpp
     test/test_identify_gesture.cpp

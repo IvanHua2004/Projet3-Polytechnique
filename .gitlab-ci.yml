@@ -69,6 +69,7 @@ frontend:lint:
     - cd website/frontend
     - npm ci --prefer-offline --no-audit --no-fund
     - npm run lint
+    - npx prettier --check "src/**/*.{ts,html,scss}"
 
 backend:lint:
   extends: .backend_cache

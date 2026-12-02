@@ -430,7 +430,7 @@ dashboard --PUT /api/geofence--> backend --/{id}/set_geofence--> state_manager
                       both costmaps' geofence_layer       frontier_explorer_node
 ```
 
-`state_manager` (`go2_state_manager`, `src/geofence.cpp`) owns the zone. It
+`state_manager` (`go2_state_manager`, `GeofenceGuard` and `GeofencePolicy`) owns the zone. It
 refuses a zone that is not a convex polygon, covers less than 4 m², leaves no
 point 0.7 m from every side, or crosses `operating_area` (below). The zone may
 be anywhere else, away from the robots and their bases. `validate_only` checks a zone

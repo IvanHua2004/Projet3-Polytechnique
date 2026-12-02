@@ -55,7 +55,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -63,7 +63,8 @@ body {
 /* Notched phones in landscape: keep content clear of the camera cutout and
    rounded corners (pairs with viewport-fit=cover in index.html). */
 body {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 
 app-root {
@@ -120,29 +121,87 @@ router-outlet + *::-webkit-scrollbar-thumb:hover {
 
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
-.status-not-ready { --status-color: var(--yellow); color: var(--status-color); }
-.status-online { --status-color: var(--green); color: var(--status-color); }
-.status-starting { --status-color: var(--violet); color: var(--status-color); }
-.status-mission { --status-color: var(--blue); color: var(--status-color); }
-.status-returning { --status-color: var(--purple); color: var(--status-color); }
-.status-moving { --status-color: var(--teal); color: var(--status-color); }
-.status-maintenance { --status-color: var(--amber); color: var(--status-color); }
-.status-offline { --status-color: var(--red); color: var(--status-color); }
-.status-identifying { --status-color: var(--pink); color: var(--status-color); }
-.status-error { --status-color: var(--orange); color: var(--status-color); }
+.status-not-ready {
+  --status-color: var(--yellow);
+  color: var(--status-color);
+}
+.status-online {
+  --status-color: var(--green);
+  color: var(--status-color);
+}
+.status-starting {
+  --status-color: var(--violet);
+  color: var(--status-color);
+}
+.status-mission {
+  --status-color: var(--blue);
+  color: var(--status-color);
+}
+.status-returning {
+  --status-color: var(--purple);
+  color: var(--status-color);
+}
+.status-moving {
+  --status-color: var(--teal);
+  color: var(--status-color);
+}
+.status-maintenance {
+  --status-color: var(--amber);
+  color: var(--status-color);
+}
+.status-offline {
+  --status-color: var(--red);
+  color: var(--status-color);
+}
+.status-identifying {
+  --status-color: var(--pink);
+  color: var(--status-color);
+}
+.status-error {
+  --status-color: var(--orange);
+  color: var(--status-color);
+}
 
-.status-inProgress { color: var(--cyan); }
-.status-finished { color: var(--green); }
-.status-failed { color: var(--red); }
-.status-interrupted { color: var(--amber); }
+.status-inProgress {
+  color: var(--cyan);
+}
+.status-finished {
+  color: var(--green);
+}
+.status-failed {
+  color: var(--red);
+}
+.status-interrupted {
+  color: var(--amber);
+}
 
-.status-not-ready-bg { background: var(--yellow); }
-.status-online-bg { background: var(--green); }
-.status-starting-bg { background: var(--violet); }
-.status-mission-bg { background: var(--blue); }
-.status-returning-bg { background: var(--purple); }
-.status-moving-bg { background: var(--teal); }
-.status-maintenance-bg { background: var(--amber); }
-.status-offline-bg { background: var(--red); }
-.status-identifying-bg { background: var(--pink); }
-.status-error-bg { background: var(--orange); }
+.status-not-ready-bg {
+  background: var(--yellow);
+}
+.status-online-bg {
+  background: var(--green);
+}
+.status-starting-bg {
+  background: var(--violet);
+}
+.status-mission-bg {
+  background: var(--blue);
+}
+.status-returning-bg {
+  background: var(--purple);
+}
+.status-moving-bg {
+  background: var(--teal);
+}
+.status-maintenance-bg {
+  background: var(--amber);
+}
+.status-offline-bg {
+  background: var(--red);
+}
+.status-identifying-bg {
+  background: var(--pink);
+}
+.status-error-bg {
+  background: var(--orange);
+}

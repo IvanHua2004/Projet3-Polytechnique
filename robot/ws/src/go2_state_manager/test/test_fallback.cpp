@@ -35,14 +35,14 @@ TEST_F(StateManagerTest, HeartbeatUpdatesTimestampAndPreservesActiveMission)
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   manager->fallback_service_->on_heartbeat();
   EXPECT_TRUE(manager->fallback_service_->heartbeat_received_);
   EXPECT_FALSE(manager->fallback_service_->is_ground_station_lost());
 
   manager->fallback_service_->check_health();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 }
 
 TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersReturnToBaseFallback)
@@ -54,7 +54,7 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersReturnToBaseF
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   odom->pose.pose.position.x = 4.0;
   manager->odom_callback(odom);
@@ -66,7 +66,7 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersReturnToBaseF
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 }
 
 TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersSafeStopWhenConfigured)
@@ -76,7 +76,7 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersSafeStopWhenC
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   manager->fallback_service_->set_fallback_behavior("safe_stop");
   manager->fallback_service_->heartbeat_received_ = true;
@@ -86,12 +86,12 @@ TEST_F(StateManagerTest, GroundStationLossDuringExplorationTriggersSafeStopWhenC
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, GroundStationLossWhileIdleDoesNotTriggerFallback)
 {
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   manager->fallback_service_->heartbeat_received_ = true;
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
@@ -100,7 +100,7 @@ TEST_F(StateManagerTest, GroundStationLossWhileIdleDoesNotTriggerFallback)
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, GroundStationLossWhileIdleTriggersFallbackOnceTrajectoryStarts)
@@ -116,17 +116,16 @@ TEST_F(StateManagerTest, GroundStationLossWhileIdleTriggersFallbackOnceTrajector
 
   manager->fallback_service_->check_health();
   ASSERT_TRUE(manager->fallback_service_->is_ground_station_lost());
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
-  manager->start_trajectory(
-    {make_waypoint(2.0, 0.0), make_waypoint(2.0, 2.0)}, "Patrol", false, true);
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+  manager->trajectory_->start({make_waypoint(2.0, 0.0), make_waypoint(2.0, 2.0)}, "Patrol");
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::NAVIGATING);
 
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, AlreadyAtBaseAndSafeStopClearFallbackInProgressForLaterPatrols)
@@ -138,7 +137,7 @@ TEST_F(StateManagerTest, AlreadyAtBaseAndSafeStopClearFallbackInProgressForLater
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   // Robot is already within 1 m of home, so return_to_base finishes immediately in IDLE.
   manager->fallback_service_->set_fallback_behavior("return_to_base");
@@ -146,20 +145,19 @@ TEST_F(StateManagerTest, AlreadyAtBaseAndSafeStopClearFallbackInProgressForLater
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
   manager->fallback_service_->check_health();
 
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
 
   // Starting a patrol later must still be protected by the fallback watchdog.
   odom->pose.pose.position.x = 5.0;
   manager->odom_callback(odom);
-  manager->start_trajectory(
-    {make_waypoint(6.0, 0.0), make_waypoint(6.0, 2.0)}, "Patrol", false, true);
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::NAVIGATING);
+  manager->trajectory_->start({make_waypoint(6.0, 0.0), make_waypoint(6.0, 2.0)}, "Patrol");
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::NAVIGATING);
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
 
   manager->fallback_service_->check_health();
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
 }
 
@@ -174,7 +172,7 @@ TEST_F(StateManagerTest, GroundStationLossWhileAlreadyReturningContinuesSafely)
   odom->pose.pose.position.x = 2.0;
   manager->odom_callback(odom);
   EXPECT_TRUE(manager->return_home());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
   manager->fallback_service_->heartbeat_received_ = true;
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
@@ -182,10 +180,10 @@ TEST_F(StateManagerTest, GroundStationLossWhileAlreadyReturningContinuesSafely)
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
 
-  manager->complete_return_home();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  manager->return_home_->complete();
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
 }
 
@@ -193,7 +191,7 @@ TEST_F(StateManagerTest, GroundStationLossFallsBackToSafeStopIfReturnHomeNotPoss
 {
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   manager->home_tracker_.set_has_home_pose(false);
   manager->fallback_service_->set_fallback_behavior("return_to_base");
@@ -204,7 +202,7 @@ TEST_F(StateManagerTest, GroundStationLossFallsBackToSafeStopIfReturnHomeNotPoss
 
   EXPECT_TRUE(manager->fallback_service_->is_ground_station_lost());
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, GroundStationReconnectionClearsLostFlag)
@@ -227,7 +225,7 @@ TEST_F(StateManagerTest, SensorTimeoutTransitionsDirectlyToErrorWithoutPublishin
 
   ASSERT_TRUE(manager->start_mission("frontier_exploration"));
   spin_nodes();
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::EXPLORING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::EXPLORING);
 
   std::vector<uint8_t> published_states;
   auto state_sub = exploration_node->create_subscription<go2_msgs::msg::RobotState>(
@@ -254,7 +252,7 @@ TEST_F(StateManagerTest, SensorTimeoutTransitionsDirectlyToErrorWithoutPublishin
   }
 
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->ready());
   ASSERT_FALSE(published_states.empty());
   EXPECT_EQ(
@@ -336,12 +334,12 @@ TEST_F(StateManagerTest, ReturnToBaseFallbackNav2FailureHaltsRobotInError)
   manager->fallback_service_->last_heartbeat_ = std::chrono::steady_clock::now() - 10s;
   manager->fallback_service_->check_health();
 
-  ASSERT_EQ(manager->state_, go2_msgs::msg::RobotState::RETURNING);
+  ASSERT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::RETURNING);
   EXPECT_TRUE(manager->fallback_service_->is_fallback_in_progress());
 
-  manager->abort_return_home("Nav2 failed during fallback");
+  manager->return_home_->abort("Nav2 failed during fallback");
 
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
   EXPECT_FALSE(manager->fallback_service_->is_fallback_in_progress());
 }
 

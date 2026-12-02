@@ -45,7 +45,9 @@ export function lengthOnMap(map: MapUpdate, lengthM: number): { width: number; h
 }
 
 export function isInsideMap(point: MapPoint): boolean {
-  return point.left >= 0 && point.left <= FULL_PERCENT && point.top >= 0 && point.top <= FULL_PERCENT;
+  return (
+    point.left >= 0 && point.left <= FULL_PERCENT && point.top >= 0 && point.top <= FULL_PERCENT
+  );
 }
 
 export function clampToMap(point: MapPoint): MapPoint {
@@ -81,7 +83,11 @@ export function isInsideZone(zone: Geofence, point: Waypoint, margin = 0): boole
 export function clampRectToMap(rect: MapRect): MapRect {
   const topLeft = clampToMap(rect);
   const bottomRight = clampToMap({ left: rect.left + rect.width, top: rect.top + rect.height });
-  return { ...topLeft, width: bottomRight.left - topLeft.left, height: bottomRight.top - topLeft.top };
+  return {
+    ...topLeft,
+    width: bottomRight.left - topLeft.left,
+    height: bottomRight.top - topLeft.top,
+  };
 }
 
 export function zoneOnMap(map: MapUpdate, zone: Geofence): MapRect {
@@ -107,7 +113,11 @@ export function gridLines(map: MapUpdate, spacingM: number): GridLines {
   const right = map.origin.x + map.width * map.resolution;
   const top = map.origin.y + map.height * map.resolution;
   return {
-    columns: multiplesBetween(map.origin.x, right, spacingM).map((x) => toMapPercent(map, x, map.origin.y).left),
-    rows: multiplesBetween(map.origin.y, top, spacingM).map((y) => toMapPercent(map, map.origin.x, y).top),
+    columns: multiplesBetween(map.origin.x, right, spacingM).map(
+      (x) => toMapPercent(map, x, map.origin.y).left,
+    ),
+    rows: multiplesBetween(map.origin.y, top, spacingM).map(
+      (y) => toMapPercent(map, map.origin.x, y).top,
+    ),
   };
 }

@@ -44,7 +44,9 @@
                 <li>
                   {{ describe(step) }}
                   @if (statuses()[$index]; as stepStatus) {
-                    <span class="step-status" [attr.data-status]="stepStatus">{{ stepStatusLabel[stepStatus] }}</span>
+                    <span class="step-status" [attr.data-status]="stepStatus">{{
+                      stepStatusLabel[stepStatus]
+                    }}</span>
                   }
                 </li>
               }
@@ -54,7 +56,9 @@
             @if (status(); as planStatus) {
               <span class="plan-status">{{ planStatusLabel[planStatus] }}</span>
             } @else if (current.understood) {
-              <button type="button" class="command-btn" [disabled]="sending()" (click)="confirm()">Confirmer</button>
+              <button type="button" class="command-btn" [disabled]="sending()" (click)="confirm()">
+                Confirmer
+              </button>
             }
             <button type="button" class="command-btn secondary" (click)="dismiss()">
               {{ status() === null ? 'Annuler' : 'Fermer' }}

@@ -17,7 +17,9 @@ describe('SimulationService', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     service = TestBed.inject(SimulationService);
     http = TestBed.inject(HttpTestingController);
     http.expectOne(`${environment.apiUrl}${ApiEndpoint.Robots}`).flush({ robots: [] });
@@ -40,7 +42,9 @@ describe('SimulationService', () => {
 
   it('should say why a reset was refused', () => {
     service.reset();
-    http.expectOne(URL).flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
+    http
+      .expectOne(URL)
+      .flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
 
     expect(service.lastResult()).toEqual({ ok: false, message: 'Refusé : déjà en cours' });
   });
@@ -59,8 +63,15 @@ describe('SimulationService', () => {
     const geofence = TestBed.inject(GeofenceService);
     map.setMap({ image: '', width: 1, height: 1, resolution: 1, origin: { x: 0, y: 0 } });
     trajectory.update({
-      id: 'go2_1', status: TrajectoryStatus.Running, mode: TrajectoryMode.Waypoints, waypointIndex: 0,
-      waypointCount: 1, waypoints: [{ x: 1, y: 1 }], message: '', patrol: false, lap: 0,
+      id: 'go2_1',
+      status: TrajectoryStatus.Running,
+      mode: TrajectoryMode.Waypoints,
+      waypointIndex: 0,
+      waypointCount: 1,
+      waypoints: [{ x: 1, y: 1 }],
+      message: '',
+      patrol: false,
+      lap: 0,
     });
     trajectory.setPlanning(true);
     patrol.selectRobot('go2_1');

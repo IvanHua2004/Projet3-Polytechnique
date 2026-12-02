@@ -16,7 +16,9 @@ describe('ObstaclePalette', () => {
     )[0];
 
   beforeEach(async () => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
     obstacles = TestBed.inject(ObstacleService);
     fixture = TestBed.createComponent(ObstaclePalette);
     await fixture.whenStable();

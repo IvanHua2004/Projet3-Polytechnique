@@ -7,7 +7,11 @@ import {
   PLAN_STATUS_LABEL,
   STEP_STATUS_LABEL,
 } from '@app/constants/const/command.const';
-import { CommandAction, CommandStatus, CommandStep } from '@app/constants/interfaces/command.interface';
+import {
+  CommandAction,
+  CommandStatus,
+  CommandStep,
+} from '@app/constants/interfaces/command.interface';
 import { CommandService } from '@app/services/command.service';
 
 @Component({

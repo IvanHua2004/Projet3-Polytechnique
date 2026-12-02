@@ -149,8 +149,8 @@ inactive, or its controller spawner fail: relaunch, as in
 ## Identify (R.F.1)
 
 The dashboard's **Identifier** button makes the robot wiggle its body side to
-side for 3 s while standing in place. `state_manager_node` (`src/identify.cpp`
-and `src/identify_gesture.cpp`) publishes a smooth roll offset on `body_pose` at
+side for 3 s while standing in place. `state_manager_node`
+(`src/identify_gesture_player.cpp` and `src/identify_gesture.cpp`) publishes a smooth roll offset on `body_pose` at
 50 Hz (`IDENTIFY_FRAME_PERIOD = 20 ms`), which CHAMP's `quadruped_controller`
 turns into a trunk roll while all four feet stay planted. The roll fades in and
 out smoothly so the body never jerks, and finishes on the neutral pose.
@@ -173,16 +173,9 @@ locomotion firmware rather than CHAMP:
 - **Go2 AIR/PRO** only exposes the mobile app's WebRTC protocol.
 
 When wiring physical hardware, add the SDK call behind a platform parameter in
-`StateManager::play_identify` (`go2_state_manager/src/identify.cpp`); the ROS
+`IdentifyGesturePlayer::play` (`go2_state_manager/src/identify_gesture_player.cpp`); the ROS
 service, backend and Angular UI stay unchanged.
 
-## Adding a mission behavior
-
-Mission behaviors run as ROS 2 nodes in the robot's namespace and expose a pair
-of start/stop services (`go2_msgs/srv/StartExploration` and
-`go2_msgs/srv/StopExploration`). `state_manager_node` maps `algorithm_id` names
-to those service pairs in
-`go2_state_manager/include/go2_state_manager/constants.hpp`:
 ## Patrol (R.F.29)
 
 The dashboard's "Patrouille" tool, on the map page, gives each robot an ordered
@@ -224,11 +217,13 @@ state manager listens, during the pauses. `exploration.launch.py` keeps the
 camera since it is needed here; `disable_camera:=true` leaves it out to spare
 Gazebo, and the patrol then goes on with photos marked as missing.
 
-## Adding an algorithm
+## Adding a mission behavior
 
-An algorithm is a package with a launch file, plus one line in
-`go2_controller/include/go2_controller/algorithms.hpp`, then a rebuild of
-`go2_controller`. The rest of `node_controller` never changes:
+Mission behaviors run as ROS 2 nodes in the robot's namespace and expose a pair
+of start/stop services (`go2_msgs/srv/StartExploration` and
+`go2_msgs/srv/StopExploration`). `state_manager_node` maps `algorithm_id` names
+to those service pairs in
+`go2_state_manager/include/go2_state_manager/constants.hpp`:
 
 ```cpp
 inline const std::map<std::string, BehaviorDefinition> BEHAVIORS = {
@@ -253,9 +248,10 @@ To add a behavior:
 Only what the backend uses (`sim.launch.py` and `exploration.launch.py`):
 
 - **Services (`services_glob`):** `/*/start_mission`, `/*/stop_mission`,
-  `/*/identify`, `/spawn_obstacle`, `/remove_obstacle`, `/*/return_home`,
-  `/*/set_battery_threshold`, `/*/follow_trajectory`, `/*/set_geofence`,
-  `/*/start_patrol`
+  `/*/identify`, `/*/return_home`, `/*/set_battery_threshold`,
+  `/*/follow_trajectory`, `/*/set_geofence`, `/*/start_patrol`,
+  `/spawn_obstacle`, `/remove_obstacle`, and `/reset_simulation`
+  (`exploration.launch.py` only)
 - **Subscribed topics (`topics_sub_glob`):** `/*/robot_state`,
   `/*/trajectory_status`, `/*/safety_alert`, `/*/patrol_snapshot`,
   `/*/semantic_objects`, `/map`

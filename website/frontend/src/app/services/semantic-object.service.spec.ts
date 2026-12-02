@@ -15,7 +15,14 @@ describe('SemanticObjectService', () => {
 
   it('stores semantic objects from socket updates', () => {
     const sample: SemanticObject[] = [
-      { id: 'go2_1:hazard:1', category: 'hazard', x: -4.0, y: 3.5, confidence: 0.9, detectedBy: 'go2_1' },
+      {
+        id: 'go2_1:hazard:1',
+        category: 'hazard',
+        x: -4.0,
+        y: 3.5,
+        confidence: 0.9,
+        detectedBy: 'go2_1',
+      },
     ];
     service.set(sample);
     expect(service.all()).toEqual(sample);

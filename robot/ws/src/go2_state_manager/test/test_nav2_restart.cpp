@@ -38,7 +38,7 @@ protected:
     options.append_parameter_override("nav2_restart_delay", delay);
     options.append_parameter_override("nav2_restart_limit", limit);
     manager = std::make_shared<go2_state_manager::StateManager>(options);
-    manager->nav2_timer_->cancel();
+    manager->readiness_->nav2_timer_->cancel();
 
     rclcpp::NodeOptions nav2_options;
     nav2_options.arguments(arguments);
@@ -59,8 +59,8 @@ protected:
       });
     executor.add_node(manager);
     executor.add_node(nav2);
-    ASSERT_TRUE(manager->nav2_active_client_->wait_for_service(5s));
-    ASSERT_TRUE(manager->nav2_manage_client_->wait_for_service(5s));
+    ASSERT_TRUE(manager->readiness_->nav2_active_client_->wait_for_service(5s));
+    ASSERT_TRUE(manager->readiness_->nav2_manage_client_->wait_for_service(5s));
   }
 
   void spin()
@@ -73,7 +73,7 @@ protected:
 
   void check()
   {
-    manager->check_nav2_active();
+    manager->readiness_->check_nav2_active();
     spin();
   }
 
@@ -116,7 +116,7 @@ TEST_F(Nav2RestartTest, LeavesNav2AloneWhenItComesUpByItself)
 
   check();
 
-  EXPECT_TRUE(manager->ready());
+  EXPECT_TRUE(manager->readiness_->ready());
   EXPECT_TRUE(commands.empty());
 }
 
@@ -129,7 +129,7 @@ TEST_F(Nav2RestartTest, GivesUpAfterTheLimit)
   }
 
   EXPECT_EQ(commands.size(), 2u);
-  EXPECT_FALSE(manager->ready());
+  EXPECT_FALSE(manager->readiness_->ready());
 }
 
 TEST_F(Nav2RestartTest, ALimitOfZeroNeverRestartsNav2)
@@ -150,7 +150,7 @@ TEST_F(Nav2RestartTest, IsReadyOnceARestartHasBroughtNav2Up)
   check();
 
   EXPECT_EQ(commands.size(), 1u);
-  EXPECT_TRUE(manager->ready());
+  EXPECT_TRUE(manager->readiness_->ready());
 }
 
 TEST_F(Nav2RestartTest, AStartupLeftUnansweredDoesNotBlockTheNextCheck)
@@ -158,13 +158,13 @@ TEST_F(Nav2RestartTest, AStartupLeftUnansweredDoesNotBlockTheNextCheck)
   start(0.0, 5, "restart_unanswered");
   check();
   executor.remove_node(nav2);
-  manager->restart_nav2_if_still_inactive();
-  ASSERT_TRUE(manager->nav2_restart_pending_);
+  manager->readiness_->restart_nav2_if_still_inactive();
+  ASSERT_TRUE(manager->readiness_->nav2_restart_pending_);
   check();
-  EXPECT_TRUE(manager->nav2_restart_pending_);
+  EXPECT_TRUE(manager->readiness_->nav2_restart_pending_);
 
-  manager->nav2_restart_sent_ -= go2_state_manager::timing::NAV2_RESTART_TIMEOUT + 1s;
+  manager->readiness_->nav2_restart_sent_ -= go2_state_manager::timing::NAV2_RESTART_TIMEOUT + 1s;
   check();
 
-  EXPECT_FALSE(manager->nav2_restart_pending_);
+  EXPECT_FALSE(manager->readiness_->nav2_restart_pending_);
 }

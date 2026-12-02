@@ -30,12 +30,16 @@
       <select [value]="model" (change)="setModel($event)">
         <optgroup label="Objets d'intérêt">
           @for (choice of modelsOfInterest; track choice.model) {
-            <option [value]="choice.model" [selected]="choice.model === model">{{ choice.label }}</option>
+            <option [value]="choice.model" [selected]="choice.model === model">
+              {{ choice.label }}
+            </option>
           }
         </optgroup>
         <optgroup label="Distracteurs (à ne pas détecter)">
           @for (choice of lookAlikes; track choice.model) {
-            <option [value]="choice.model" [selected]="choice.model === model">{{ choice.label }}</option>
+            <option [value]="choice.model" [selected]="choice.model === model">
+              {{ choice.label }}
+            </option>
           }
         </optgroup>
       </select>

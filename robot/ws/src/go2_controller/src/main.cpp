@@ -1,3 +1,4 @@
+// Copyright 2026 INF3995-102
 #include <chrono>
 #include <csignal>
 #include <memory>
@@ -13,7 +14,7 @@ constexpr auto SPIN_PERIOD = std::chrono::milliseconds(100);
 
 volatile std::sig_atomic_t g_stop_requested = 0;
 
-void request_stop(int)
+void request_stop([[maybe_unused]] int signal_number)
 {
   g_stop_requested = 1;
 }

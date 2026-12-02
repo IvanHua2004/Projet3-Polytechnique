@@ -83,7 +83,6 @@
           } @else if (zoneSuspended()) {
             <p class="map-hint">Zone de sécurité indisponible pendant le retour à la base.</p>
           }
-
         </div>
 
         <div class="map-stage">
@@ -91,7 +90,9 @@
             <div
               #frame
               class="map-frame"
-              [class.editing]="editing() || canPlaceWaypoints() || canPlaceCheckpoints() || drawingZone()"
+              [class.editing]="
+                editing() || canPlaceWaypoints() || canPlaceCheckpoints() || drawingZone()
+              "
               [class.drawing]="drawingZone()"
               [style.aspect-ratio]="map.width + ' / ' + map.height"
               [style.width]="'min(100cqw, 100cqh * ' + map.width + ' / ' + map.height + ')'"
@@ -257,7 +258,12 @@
                     [class.blocked]="point.unexplored"
                     [style.left.%]="point.left"
                     [style.top.%]="point.top"
-                    [title]="draft.id + ' : point ' + ($index + 1) + (point.unexplored ? ' (zone non explorée)' : '')"
+                    [title]="
+                      draft.id +
+                      ' : point ' +
+                      ($index + 1) +
+                      (point.unexplored ? ' (zone non explorée)' : '')
+                    "
                     >{{ $index + 1 }}</span
                   >
                 }
@@ -349,7 +355,9 @@
           <div class="legend-items">
             @for (entry of semanticCategories; track entry.category) {
               <div class="legend-item">
-                <span class="semantic-legend-badge" [style.background]="entry.color">{{ entry.badge }}</span>
+                <span class="semantic-legend-badge" [style.background]="entry.color">{{
+                  entry.badge
+                }}</span>
                 <span>{{ entry.label }}</span>
               </div>
             }

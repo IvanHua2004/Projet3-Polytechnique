@@ -25,20 +25,21 @@ sensor_msgs::msg::Imu::SharedPtr imu(double roll, double seconds)
 TEST_F(StateManagerTest, FallingOverEntersLatchedErrorWithItsReason)
 {
   manager->imu_callback(imu(0.0, 10.0));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   // Tilted 69 degrees, but only for an instant: a stumble.
   manager->imu_callback(imu(1.2, 10.1));
   manager->imu_callback(imu(1.2, 10.3));
   manager->imu_callback(imu(0.0, 10.4));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 
   // Tilted for half a second: fallen.
   manager->imu_callback(imu(1.2, 11.0));
   manager->imu_callback(imu(1.2, 11.6));
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::ERROR);
-  EXPECT_NE(manager->error_reason_.find("tombé"), std::string::npos) << manager->error_reason_;
-  EXPECT_TRUE(manager->fall_reported_);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::ERROR);
+  EXPECT_NE(manager->state_machine_.error_reason_.find("tombé"),
+    std::string::npos) << manager->state_machine_.error_reason_;
+  EXPECT_TRUE(manager->fall_detector_.reported());
 }
 
 // odom comes from a 2D filter: its orientation says nothing about a fall.
@@ -48,5 +49,5 @@ TEST_F(StateManagerTest, OdometryAloneNeverReportsAFall)
   odom->pose.pose.orientation.x = std::sin(1.2 / 2.0);
   odom->pose.pose.orientation.w = std::cos(1.2 / 2.0);
   manager->odom_callback(odom);
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }

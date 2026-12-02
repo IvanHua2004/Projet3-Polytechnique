@@ -23,7 +23,7 @@ def start(steps, actions):
     """Run the plan in the background; False if another plan is still running.
 
     actions maps each robot action to a function of the robot ids (None for every
-    robot) that answers like api_routes._send_to_robots.
+    robot) that answers like fleet.send_to_robots.
     """
     if not _running.acquire(blocking=False):
         return False

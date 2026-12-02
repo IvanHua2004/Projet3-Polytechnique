@@ -42,7 +42,10 @@ export class SimulationService {
         map(({ message }): SimulationResult => ({ ok: true, message })),
         catchError((error: HttpErrorResponse) => {
           const reason = (error.error as { message?: string } | null)?.message;
-          return of({ ok: false, message: reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas' });
+          return of({
+            ok: false,
+            message: reason ? `Refusé : ${reason}` : 'Le serveur ne répond pas',
+          });
         }),
       )
       .subscribe((result) => {

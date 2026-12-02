@@ -9,22 +9,22 @@ using namespace std::chrono_literals;
 
 TEST_F(StateManagerTest, SelfIdentificationRestoresPreviousState)
 {
-  ASSERT_TRUE(manager->self_identify());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
-  ASSERT_NE(manager->identify_timer_, nullptr);
+  ASSERT_TRUE(manager->identify_->start());
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDENTIFYING);
+  ASSERT_NE(manager->identify_->timer_, nullptr);
 
-  manager->identify_started_ = std::chrono::steady_clock::now() - 4s;
-  manager->play_identify();
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  manager->identify_->started_ = std::chrono::steady_clock::now() - 4s;
+  manager->identify_->play();
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, StopMissionCancelsIdentification)
 {
-  ASSERT_TRUE(manager->self_identify());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDENTIFYING);
+  ASSERT_TRUE(manager->identify_->start());
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDENTIFYING);
 
   EXPECT_TRUE(manager->stop_mission());
-  EXPECT_EQ(manager->state_, go2_msgs::msg::RobotState::IDLE);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::IDLE);
 }
 
 TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentifying)
@@ -32,7 +32,7 @@ TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentify
   auto request = std::make_shared<go2_msgs::srv::SelfIdentify::Request>();
   auto response = std::make_shared<go2_msgs::srv::SelfIdentify::Response>();
 
-  ASSERT_TRUE(manager->self_identify());
+  ASSERT_TRUE(manager->identify_->start());
   manager->self_identify_callback(request, response);
   EXPECT_FALSE(response->success);
   EXPECT_EQ(response->message, "Identification déjà en cours");
@@ -44,7 +44,7 @@ TEST_F(StateManagerTest, SelfIdentifyServiceCallbackRejectsWhenRunningOrIdentify
   EXPECT_FALSE(response->success);
 
   request->robot_id = "";
-  manager->transition_to(go2_msgs::msg::RobotState::ERROR);
+  manager->state_machine_.transition_to(go2_msgs::msg::RobotState::ERROR);
   manager->self_identify_callback(request, response);
   EXPECT_FALSE(response->success);
   EXPECT_EQ(response->message, "Le robot est en erreur");

@@ -139,63 +139,6 @@ Coordinates are expressed in metres in the shared `map` frame:
 ```
 
 ### Fleet Mission Control & Mission History
-### Patrol (R.F.29)
-
-Each robot walks its own ordered list of checkpoints, in the shared map frame, and
-starts over after the last one until the operator stops the patrol. At each
-checkpoint it stands still for `patrol_dwell_seconds` (3 s, never under 2 s) and
-photographs it with its mono camera. Its map stays as it was until the patrol ends:
-a patrolling robot does not map. The robots of one start are one mission, of
-kind `PATROL`, which keeps their checkpoints and the photos' details; the pictures
-are JPEG files under `data/snapshots/<missionId>/<snapshotId>.jpg`.
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/api/patrol` | The running patrol, or the last one, with its checkpoints and photos |
-| GET | `/api/patrol/checkpoints` | The checkpoints of the configuration file, `config/patrol.json` (or `PATROL_CONFIG_PATH`) |
-| POST | `/api/patrol/start` | Start a patrol, one loop per robot; 409 while a mission runs |
-| POST | `/api/patrol/stop` | Stop it |
-
-```jsonc
-// POST patrol/start: 2 to 50 checkpoints per robot. 400 bad body, and 400 before any
-// robot is asked when no map has arrived yet or a checkpoint is off the latest map or
-// on one of its unknown cells (a detected obstacle is explored): { "status": "error",
-// "message": "go2_2 : point(s) de contrôle 2, 3 dans une zone non explorée de la carte" }.
-// Otherwise the status and results of POST /api/mission/start: 200 if at least one robot accepted,
-// and the patrol goes on with those; 409 none accepted (robot not IDLE, Nav2 not
-// ready, battery low); 503 none reachable.
-{ "robots": { "go2_1": [{ "x": 1.0, "y": 1.5 }, { "x": -1.0, "y": 1.5 }],
-              "go2_2": [{ "x": 3.5, "y": 1.5 }, { "x": 5.5, "y": 1.5 }, { "x": 5.5, "y": -1.5 }] } }
-// → 200 { "status": "moving", "robots": ["go2_1", "go2_2"], "missionId": 7,
-//         "results": { "go2_1": { "accepted": true, "message": "Patrouille de 2 point(s) de contrôle" }, ... } }
-
-// POST patrol/stop: { "robots": [...] }, or no body for the robots of the running
-// patrol; 409 when there is none. Same answer as POST /api/mission/stop. The mission
-// ends when its robots are all IDLE: finished, or failed if one found no checkpoint
-// it could reach (a TRAJECTORY_BLOCKED event).
-
-// GET patrol/checkpoints: robots missing from ROBOT_IDS are left out. 404 no file,
-// 500 a file that does not hold 2 to 50 checkpoints per robot.
-// → 200 { "robots": { "go2_1": [{ "x": 1.0, "y": 1.5 }, ...] } }
-
-// GET patrol: null before the first patrol.
-// → 200 { "patrol": { "id": 7, "startedAt": "...", "running": true, "robots": ["go2_1", "go2_2"],
-//                     "checkpoints": { "go2_1": [...], "go2_2": [...] }, "snapshots": [snapshot, ...] } }
-
-// GET missions/7/snapshots: in the order they were taken; 404 no such mission.
-// checkpoint counts from 0, lap from 1; at is when the backend received it. image is
-// null when the camera sent nothing during the pause (camera left out of the launch).
-// → 200 { "snapshots": [{ "id": 1, "missionId": 7, "robot": "go2_1", "checkpoint": 0,
-//         "checkpointCount": 2, "lap": 1, "at": "2026-11-25T17:02:11+00:00",
-//         "position": { "x": 1.0, "y": 1.5 }, "hasImage": true,
-//         "image": "/api/missions/7/snapshots/1/image" }] }
-```
-
-### Obstacles (simulation)
-
-The map page's edit mode drops obstacles into the simulated world: the backend
-forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
-`/remove_obstacle`), whose placement rules may refuse a spot unless `force`.
 
 | Method | Path | Description |
 |---|---|---|
@@ -250,11 +193,12 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
   "total": 37
 }
 
-// GET /api/missions/3/logs
+// GET /api/missions/3/logs: kind is EXPLORATION or PATROL
 // → 200
 {
   "id": 3,
   "startedAt": "2026-10-30T18:02:11+00:00",
+  "kind": "EXPLORATION",
   "events": [{ "robot": "go2_1", "event": "EXPLORING", "at": "2026-10-30T18:02:15+00:00" }],
   "distances": { "go2_1": 12.35, "go2_2": 7.5 },
   "duration": 125,
@@ -288,6 +232,58 @@ forwards each request to the robot's `obstacle_bridge` (`/spawn_obstacle`,
     }
   ]
 }
+```
+
+### Patrol (R.F.29)
+
+Each robot walks its own ordered list of checkpoints, in the shared map frame, and
+starts over after the last one until the operator stops the patrol. At each
+checkpoint it stands still for `patrol_dwell_seconds` (3 s, never under 2 s) and
+photographs it with its mono camera. Its map stays as it was until the patrol ends:
+a patrolling robot does not map. The robots of one start are one mission, of
+kind `PATROL`, which keeps their checkpoints and the photos' details; the pictures
+are JPEG files under `data/snapshots/<missionId>/<snapshotId>.jpg`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/patrol` | The running patrol, or the last one, with its checkpoints and photos |
+| GET | `/api/patrol/checkpoints` | The checkpoints of the configuration file, `config/patrol.json` (or `PATROL_CONFIG_PATH`) |
+| POST | `/api/patrol/start` | Start a patrol, one loop per robot; 409 while a mission runs |
+| POST | `/api/patrol/stop` | Stop it |
+
+```jsonc
+// POST patrol/start: 2 to 50 checkpoints per robot. 400 bad body, and 400 before any
+// robot is asked when no map has arrived yet or a checkpoint is off the latest map or
+// on one of its unknown cells (a detected obstacle is explored): { "status": "error",
+// "message": "go2_2 : point(s) de contrôle 2, 3 dans une zone non explorée de la carte" }.
+// Otherwise the status and results of POST /api/mission/start: 200 if at least one robot accepted,
+// and the patrol goes on with those; 409 none accepted (robot not IDLE, Nav2 not
+// ready, battery low); 503 none reachable.
+{ "robots": { "go2_1": [{ "x": 1.0, "y": 1.5 }, { "x": -1.0, "y": 1.5 }],
+              "go2_2": [{ "x": 3.5, "y": 1.5 }, { "x": 5.5, "y": 1.5 }, { "x": 5.5, "y": -1.5 }] } }
+// → 200 { "status": "moving", "robots": ["go2_1", "go2_2"], "missionId": 7,
+//         "results": { "go2_1": { "accepted": true, "message": "Patrouille de 2 point(s) de contrôle" }, ... } }
+
+// POST patrol/stop: { "robots": [...] }, or no body for the robots of the running
+// patrol; 409 when there is none. Same answer as POST /api/mission/stop. The mission
+// ends when its robots are all IDLE: finished, or failed if one found no checkpoint
+// it could reach (a TRAJECTORY_BLOCKED event).
+
+// GET patrol/checkpoints: robots missing from ROBOT_IDS are left out. 404 no file,
+// 500 a file that does not hold 2 to 50 checkpoints per robot.
+// → 200 { "robots": { "go2_1": [{ "x": 1.0, "y": 1.5 }, ...] } }
+
+// GET patrol: null before the first patrol.
+// → 200 { "patrol": { "id": 7, "startedAt": "...", "running": true, "robots": ["go2_1", "go2_2"],
+//                     "checkpoints": { "go2_1": [...], "go2_2": [...] }, "snapshots": [snapshot, ...] } }
+
+// GET missions/7/snapshots: in the order they were taken; 404 no such mission.
+// checkpoint counts from 0, lap from 1; at is when the backend received it. image is
+// null when the camera sent nothing during the pause (camera left out of the launch).
+// → 200 { "snapshots": [{ "id": 1, "missionId": 7, "robot": "go2_1", "checkpoint": 0,
+//         "checkpointCount": 2, "lap": 1, "at": "2026-11-25T17:02:11+00:00",
+//         "position": { "x": 1.0, "y": 1.5 }, "hasImage": true,
+//         "image": "/api/missions/7/snapshots/1/image" }] }
 ```
 
 ### Safety Zone / Geofence (R.F.19)
@@ -407,7 +403,7 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 | `battery_update` | `{ id, battery }` | Whenever battery changes by $\ge 0.1\,\%$, `null` when `OFFLINE`, and on connect |
 | `robot_positions` | `[{ id, x, y, yaw, distanceToHome }, …]` | Broadcast periodically (`POSITIONS_PERIOD_SEC = 0.5 s`, 2 Hz) |
 | `map_update` | `{ image, width, height, resolution, origin: { x, y } }` | Whenever `/map` updates (throttled to 1 Hz, encoded as `data:image/png;base64,...`) |
-| `trajectory_update` | `{ id, status, mode, waypointIndex, waypointCount, waypoints, message }` | On change and on connect (`status`: `RUNNING` \| `SUCCEEDED` \| `BLOCKED` \| `CANCELED`) |
+| `trajectory_update` | `{ id, status, mode, waypointIndex, waypointCount, waypoints, message, patrol, lap }` | On change and on connect (`status`: `RUNNING` \| `SUCCEEDED` \| `BLOCKED` \| `CANCELED`) |
 | `safety_alert` | `{ id, robot, cause, at, distance, position }` | Once per safety stop or fall (not replayed on connect; fetched via `GET /api/alerts`) |
 | `geofence_update` | `{ zone }` | On set/delete (including auto-removal on RTH) and on connect |
 | `obstacles_update` | `[obstacle, …]` | On add/remove and on connect |
@@ -476,6 +472,12 @@ One shared map per mission (not per-robot).
 | `/{robot_id}/patrol_snapshot` | `go2_msgs/msg/PatrolSnapshot` | R.F.29. `checkpoint`, `checkpoint_count`, `lap`, `position`, `stamp`, `has_image`, `image` (`sensor_msgs/Image`, `rgb8` from Gazebo). One per checkpoint reached, at the end of the pause | Implemented |
 | `/{robot_id}/map` | — | This robot's contribution; backend merges and republishes on `/ws/map` | To define |
 
+### Topics (Backend → Robot)
+
+| Topic | ROS 2 Type | Consumed by | Purpose |
+|---|---|---|---|
+| `/{robot_id}/heartbeat` | `std_msgs/msg/Empty` | `state_manager` (`fallback_service.cpp`) | Ground-station liveness at 1 Hz; once seen, silence during a mission triggers the fallback (return home or safe stop) |
+
 ---
 
 ## Persistence & Comparative Analyses (R.F.12, R.F.16, R.F.17)
@@ -515,7 +517,7 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
-| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance, has_position, x, y }` | `cliff_guard_node.cpp`, `go2_state_manager/src/fall.cpp` → `robot_client.py` |
+| robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance, has_position, x, y }` | `cliff_guard_node.cpp`, `go2_state_manager/src/state_manager_rules.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance, position }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `GET /api/alerts?limit=` | none → `{ alerts, total }` | `api_routes.py` |
 | backend → robot | rosbridge service | `/{robot_id}/start_mission` | `go2_msgs/srv/StartMission` `{ robot_id, algorithm_id }` → `{ success, message }` | `robot_client.py` → `node_controller.cpp` |
@@ -525,16 +527,16 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → frontend | Socket.IO | `state_update` | `{ id, state, reason? }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `POST`, `DELETE /api/robots/:id/trajectory` | see Robots above | `api_routes.py` |
 | frontend → backend | HTTP | `GET`, `PUT`, `DELETE /api/geofence` | see Safety zone above | `api_routes.py` |
-| backend → robot | rosbridge service | `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/geofence.cpp` |
+| backend → robot | rosbridge service | `/{robot_id}/set_geofence` | `go2_msgs/srv/SetGeofence` `{ robot_id, vertices, validate_only }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/state_manager_services.cpp` |
 | backend → frontend | Socket.IO | `geofence_update` | `{ zone }` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `slope_update` | `{ id, slope }` | `socket_events.py` → `robot-socket.service.ts` |
-| backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
-| robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
+| backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/state_manager_services.cpp` |
+| robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `go2_state_manager/src/trajectory_follower.cpp` → `robot_client.py` |
 | backend → robot | rosbridge topic | `/{robot_id}/heartbeat` | `std_msgs/msg/Empty`, 1 Hz | `robot_client.py` → `go2_state_manager/src/fallback_service.cpp` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message, patrol, lap, mode }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED`; `patrol` and `lap` (from 1) during a patrol | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `GET /api/patrol`, `GET /api/patrol/checkpoints`, `POST /api/patrol/start`, `POST /api/patrol/stop` | see Patrol above | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/snapshots`, `GET /api/missions/:id/snapshots/:snapshotId/image` | see Patrol above | `api_routes.py` |
-| backend → robot | rosbridge service | `/{robot_id}/start_patrol` | `go2_msgs/srv/StartPatrol` `{ robot_id, checkpoints }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/patrol.cpp` |
+| backend → robot | rosbridge service | `/{robot_id}/start_patrol` | `go2_msgs/srv/StartPatrol` `{ robot_id, checkpoints }` → `{ success, message }` | `robot_client.py` → `go2_state_manager/src/state_manager_services.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/patrol_snapshot` | `go2_msgs/msg/PatrolSnapshot` | `go2_state_manager/src/patrol.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `patrol_snapshot` | `snapshot`, see Patrol above | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `POST /api/command/interpret`, `POST /api/command/execute` | see Natural-language commands above | `api_routes.py` |
@@ -560,7 +562,7 @@ which then answers `409`.
 `algorithmId` names which algorithm the robot launches. It is not in the target
 contract above because the dashboard does not choose one yet; the backend sets
 it from `DEFAULT_ALGORITHM_ID` in `constants/mission.py`, and the robot resolves
-it through `go2_controller/algorithms.hpp`.
+it through `BEHAVIORS` in `go2_state_manager/constants.hpp`.
 
 `state` uses the `RobotState` values from Conventions.
 

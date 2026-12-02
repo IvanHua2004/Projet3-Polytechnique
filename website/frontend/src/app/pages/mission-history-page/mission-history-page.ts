@@ -61,8 +61,14 @@ export class MissionHistoryPage {
   protected readonly deleteResult = signal<MissionCommandResult | null>(null);
 
   protected readonly missionList = rxResource({
-    params: () => ({ limit: this.limit(), sort: this.sort(), order: this.order(), page: this.page() }),
-    stream: ({ params }) => this.missionHistory.list(params.limit, params.sort, params.order, params.page),
+    params: () => ({
+      limit: this.limit(),
+      sort: this.sort(),
+      order: this.order(),
+      page: this.page(),
+    }),
+    stream: ({ params }) =>
+      this.missionHistory.list(params.limit, params.sort, params.order, params.page),
   });
 
   protected readonly totalPages = computed(() => {

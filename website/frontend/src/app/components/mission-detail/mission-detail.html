@@ -27,7 +27,10 @@
             <li>
               <span class="event-robot">{{ distance.key }}</span>
               <span class="distance-bar" aria-hidden="true">
-                <span class="distance-fill" [style.width.%]="distanceShare(entry.distances, distance.value)"></span>
+                <span
+                  class="distance-fill"
+                  [style.width.%]="distanceShare(entry.distances, distance.value)"
+                ></span>
               </span>
               <span class="distance-value">{{ distance.value | number: distanceFormat }} m</span>
             </li>
@@ -40,10 +43,13 @@
         <ul class="semantic-list">
           @for (item of semanticEntries(); track item.object.id) {
             <li>
-              <span class="semantic-badge" [style.background]="item.meta.color">{{ item.meta.badge }}</span>
+              <span class="semantic-badge" [style.background]="item.meta.color">{{
+                item.meta.badge
+              }}</span>
               <span class="semantic-name">{{ item.meta.label }}</span>
               <span class="semantic-position">
-                {{ item.object.x | number: distanceFormat }}, {{ item.object.y | number: distanceFormat }} m
+                {{ item.object.x | number: distanceFormat }},
+                {{ item.object.y | number: distanceFormat }} m
               </span>
               <span class="semantic-robots">{{ item.object.detectedBy }}</span>
             </li>
@@ -66,8 +72,12 @@
                     [class.is-current]="last"
                     [class.is-live]="last && isRunning(entry.status)"
                   >
-                    <time class="event-time" [attr.datetime]="event.at">{{ event.at | date: eventTimeFormat }}</time>
-                    <span [class]="'event-state ' + eventClass(event.event)">{{ eventLabel(event.event) | uppercase }}</span>
+                    <time class="event-time" [attr.datetime]="event.at">{{
+                      event.at | date: eventTimeFormat
+                    }}</time>
+                    <span [class]="'event-state ' + eventClass(event.event)">{{
+                      eventLabel(event.event) | uppercase
+                    }}</span>
                     @if (eventDetail(event); as detail) {
                       <span class="event-detail">{{ detail | uppercase }}</span>
                     }
@@ -109,16 +119,32 @@
       @if (savedMap(); as savedMap) {
         @if (entry(); as entry) {
           <div class="map-actions">
-            <a class="export-btn" [href]="pngUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.png'">
+            <a
+              class="export-btn"
+              [href]="pngUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.png'"
+            >
               Exporter .png
             </a>
-            <a class="export-btn" [href]="jpgUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.jpg'">
+            <a
+              class="export-btn"
+              [href]="jpgUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.jpg'"
+            >
               Exporter .jpg
             </a>
-            <a class="export-btn" [href]="pgmUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.pgm'">
+            <a
+              class="export-btn"
+              [href]="pgmUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.pgm'"
+            >
               Exporter .pgm
             </a>
-            <a class="export-btn" [href]="yamlUrl(entry.id)" [attr.download]="'mission_' + entry.id + '.yaml'">
+            <a
+              class="export-btn"
+              [href]="yamlUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.yaml'"
+            >
               Exporter .yaml
             </a>
           </div>
@@ -127,8 +153,14 @@
     </div>
     @if (map().hasValue()) {
       @if (savedMap(); as savedMap) {
-        <img class="mission-map-image" [src]="savedMap.image" alt="Carte des zones explorées à la fin de la mission" />
-        <p class="map-meta">{{ savedMap.width }} × {{ savedMap.height }} px · {{ savedMap.resolution }} m/px</p>
+        <img
+          class="mission-map-image"
+          [src]="savedMap.image"
+          alt="Carte des zones explorées à la fin de la mission"
+        />
+        <p class="map-meta">
+          {{ savedMap.width }} × {{ savedMap.height }} px · {{ savedMap.resolution }} m/px
+        </p>
       } @else {
         <p class="message map-empty">Aucune carte enregistrée pour cette mission.</p>
       }

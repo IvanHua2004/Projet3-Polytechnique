@@ -4,8 +4,9 @@
   <div class="toolbar">
     @if (missionList.hasValue() && missionList.value().total > 0) {
       <span class="mission-total">
-        {{ missionList.value().missions.length }} sur {{ missionList.value().total }}
-        mission{{ missionList.value().total > 1 ? 's' : '' }}
+        {{ missionList.value().missions.length }} sur {{ missionList.value().total }} mission{{
+          missionList.value().total > 1 ? 's' : ''
+        }}
       </span>
     }
     <div class="delete-tools">
@@ -14,16 +15,24 @@
           Supprimer {{ selection().length }} mission{{ selection().length > 1 ? 's' : '' }} et
           {{ selection().length > 1 ? 'leurs journaux' : 'son journal' }} ?
         </span>
-        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">
+          Supprimer
+        </button>
         <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
       } @else if (selection().length > 0) {
-        <button class="danger-btn outline delete-selection" [disabled]="deleting()" (click)="askDeleteSelection()">
+        <button
+          class="danger-btn outline delete-selection"
+          [disabled]="deleting()"
+          (click)="askDeleteSelection()"
+        >
           Supprimer la sélection ({{ selection().length }})
         </button>
       }
       @if (confirmingAll()) {
         <span class="confirm-text">Supprimer toutes les missions terminées ?</span>
-        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+        <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">
+          Supprimer
+        </button>
         <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
       } @else {
         <button
@@ -36,7 +45,9 @@
       }
     </div>
     @if (deleteResult(); as result) {
-      <p class="delete-result" [class.error]="!result.accepted" role="status">{{ result.message }}</p>
+      <p class="delete-result" [class.error]="!result.accepted" role="status">
+        {{ result.message }}
+      </p>
     }
     <div class="segmented" role="group" aria-label="Nombre de missions à afficher">
       <span class="segmented-label">Afficher</span>
@@ -90,7 +101,11 @@
     @if (missionList.hasValue()) {
       <ul class="missions" [class.refreshing]="missionList.isLoading()">
         @for (mission of missionList.value().missions; track mission.id) {
-          <li class="mission" [class.open]="openedId() === mission.id" [class]="'mission is-' + mission.status">
+          <li
+            class="mission"
+            [class.open]="openedId() === mission.id"
+            [class]="'mission is-' + mission.status"
+          >
             <input
               type="checkbox"
               class="mission-select"
@@ -100,14 +115,20 @@
               [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
               (change)="toggleSelected(mission.id)"
             />
-            <button class="mission-row" [attr.aria-expanded]="openedId() === mission.id" (click)="toggle(mission.id)">
+            <button
+              class="mission-row"
+              [attr.aria-expanded]="openedId() === mission.id"
+              (click)="toggle(mission.id)"
+            >
               <span class="cell cell-date">
                 <span class="mission-day">{{ mission.startedAt | date: dayFormat }}</span>
                 <span class="mission-time">{{ mission.startedAt | date: timeFormat }}</span>
                 <span class="mission-kind">{{ kindLabel[mission.kind] }}</span>
               </span>
               <span class="cell cell-status">
-                <span [class]="'mission-status status-' + mission.status">{{ statusLabel[mission.status] }}</span>
+                <span [class]="'mission-status status-' + mission.status">{{
+                  statusLabel[mission.status]
+                }}</span>
               </span>
               <span class="cell cell-robots">
                 <span class="mission-robots">
@@ -125,29 +146,41 @@
               </span>
               <span class="cell cell-distance" data-label="Distance">
                 @if (mission.distance !== null) {
-                  <span class="mission-distance">{{ mission.distance | number: distanceFormat }} m</span>
+                  <span class="mission-distance"
+                    >{{ mission.distance | number: distanceFormat }} m</span
+                  >
                 } @else {
                   <span class="placeholder">—</span>
                 }
               </span>
               <span class="cell cell-events">
-                <span class="mission-count">{{ mission.eventCount }} événement{{ mission.eventCount > 1 ? 's' : '' }}</span>
+                <span class="mission-count"
+                  >{{ mission.eventCount }} événement{{ mission.eventCount > 1 ? 's' : '' }}</span
+                >
               </span>
               <span class="chevron" aria-hidden="true"></span>
             </button>
 
             @if (openedId() === mission.id) {
-              <app-mission-detail [log]="openedLog" [map]="openedMap" [snapshots]="openedSnapshots" />
+              <app-mission-detail
+                [log]="openedLog"
+                [map]="openedMap"
+                [snapshots]="openedSnapshots"
+              />
               <div class="mission-actions">
                 @if (confirmingId() === mission.id) {
                   <span class="confirm-text">Supprimer cette mission et son journal ?</span>
-                  <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">Supprimer</button>
+                  <button class="danger-btn" [disabled]="deleting()" (click)="confirmDelete()">
+                    Supprimer
+                  </button>
                   <button class="secondary-btn" (click)="cancelDelete()">Annuler</button>
                 } @else {
                   <button
                     class="danger-btn outline delete-one"
                     [disabled]="deleting() || isRunning(mission.status)"
-                    [title]="isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''"
+                    [title]="
+                      isRunning(mission.status) ? 'Terminez la mission avant de la supprimer' : ''
+                    "
                     (click)="askDelete(mission.id)"
                   >
                     Supprimer cette mission
@@ -164,7 +197,9 @@
         <nav class="pagination" aria-label="Pagination des missions">
           <button class="page-btn" [disabled]="page() <= 1" (click)="prevPage()">Précédent</button>
           <span class="page-info">Page {{ page() }} sur {{ totalPages() }}</span>
-          <button class="page-btn" [disabled]="page() >= totalPages()" (click)="nextPage()">Suivant</button>
+          <button class="page-btn" [disabled]="page() >= totalPages()" (click)="nextPage()">
+            Suivant
+          </button>
         </nav>
       }
     } @else if (missionList.error()) {

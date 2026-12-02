@@ -59,7 +59,9 @@ describe('RobotStatsPage simulation reset', () => {
     await open('IDLE');
 
     const box = page().querySelector('.mission-action-buttons');
-    expect(box?.querySelector('.reset-btn')?.textContent?.trim()).toBe('Réinitialiser la simulation');
+    expect(box?.querySelector('.reset-btn')?.textContent?.trim()).toBe(
+      'Réinitialiser la simulation',
+    );
     expect(box?.querySelector('.start-mission-btn')).not.toBeNull();
     expect(page().querySelector('app-dashboard-header .reset-btn')).toBeNull();
   });
@@ -102,7 +104,9 @@ describe('RobotStatsPage simulation reset', () => {
     await open('IDLE');
     await click('.reset-btn');
     await click('.reset-confirm-btn');
-    http.expectOne(RESET_URL).flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
+    http
+      .expectOne(RESET_URL)
+      .flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
     await fixture.whenStable();
 
     expect(text('.reset-result.error')).toContain('Refusé : déjà en cours');

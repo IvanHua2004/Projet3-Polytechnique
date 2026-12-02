@@ -36,6 +36,52 @@
   text-decoration: none;
 }
 
+.robot-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.robot-choice button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.robot-choice button.chosen {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.robot-choice button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.robot-name {
+  font-weight: 700;
+}
+
+.draft-size {
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.18);
+  color: var(--cyan);
+  font-size: 0.68rem;
+}
+
+.robot-choice .robot-status {
+  margin-left: auto;
+}
+
 .stop:disabled {
   cursor: not-allowed;
   opacity: 0.45;
