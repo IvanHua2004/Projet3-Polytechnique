@@ -521,6 +521,7 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | backend → frontend | Socket.IO | `slope_update` | `{ id, slope }` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → robot | rosbridge service | `/{robot_id}/follow_trajectory` | `go2_msgs/srv/FollowTrajectory` `{ robot_id, waypoints }` → `{ success, message }` | `robot_client.py` → `state_manager_node.cpp` |
 | robot → backend | rosbridge topic | `/{robot_id}/trajectory_status` | `go2_msgs/msg/TrajectoryStatus`, 2 Hz | `state_manager_node.cpp` → `robot_client.py` |
+| backend → robot | rosbridge topic | `/{robot_id}/heartbeat` | `std_msgs/msg/Empty`, 1 Hz | `robot_client.py` → `go2_state_manager/src/fallback_service.cpp` |
 | backend → frontend | Socket.IO | `trajectory_update` | `{ id, status, waypointIndex, waypointCount, waypoints, message, patrol, lap, mode }`, on change; `status` is `RUNNING`, `SUCCEEDED`, `BLOCKED` or `CANCELED`; `patrol` and `lap` (from 1) during a patrol | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `GET /api/patrol`, `GET /api/patrol/checkpoints`, `POST /api/patrol/start`, `POST /api/patrol/stop` | see Patrol above | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/snapshots`, `GET /api/missions/:id/snapshots/:snapshotId/image` | see Patrol above | `api_routes.py` |

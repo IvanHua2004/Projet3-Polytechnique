@@ -27,6 +27,9 @@ inline constexpr const char * FALLBACK_ROBOT_ID = "go2";
 inline constexpr const char * MAP_FRAME = "map";
 inline constexpr const char * SLAM_NODE = "slam_toolbox";
 inline constexpr const char * SLAM_PAUSED_PARAMETER = "paused_new_measurements";
+inline constexpr const char * FALLBACK_RETURN_TO_BASE = "return_to_base";
+inline constexpr const char * FALLBACK_RETURN_HOME = "return_home";
+inline constexpr const char * FALLBACK_SAFE_STOP = "safe_stop";
 
 namespace topics
 {
@@ -34,7 +37,9 @@ inline constexpr const char * STATE = "state";
 inline constexpr const char * BODY_POSE = "body_pose";
 inline constexpr const char * CMD_VEL = "cmd_vel";
 inline constexpr const char * ODOM = "odom";
+inline constexpr const char * RAW_ODOM = "odom/raw";
 inline constexpr const char * IMU = "imu/data";
+inline constexpr const char * HEARTBEAT = "heartbeat";
 inline constexpr const char * SAFETY_ALERT = "safety_alert";
 inline constexpr const char * CLIFF_STOP = "cliff_stop";
 inline constexpr const char * NAV_STATUS = "navigate_to_pose/_action/status";
@@ -65,6 +70,7 @@ inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_
 inline constexpr const char * PAUSE_MAPPING = "slam_toolbox/pause_new_measurements";
 inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
+inline constexpr const char * TRIGGER_FALLBACK = "trigger_fallback";
 }  // namespace services
 
 namespace actions
@@ -79,7 +85,10 @@ inline constexpr bool LOCK_BATTERY_PERCENT = false;
 inline constexpr double IDLE_DRAIN_PERCENT_PER_SECOND = 0.0138;
 inline constexpr double MOVING_DRAIN_PERCENT_PER_SECOND = 0.0277;
 inline constexpr double MOVING_SPEED_THRESHOLD = 0.02;
+inline constexpr double HEARTBEAT_TIMEOUT_SECONDS = 3.0;
 inline constexpr double ODOM_TIMEOUT_SECONDS = 2.0;
+inline constexpr const char * FALLBACK_BEHAVIOR = "return_to_base";
+inline constexpr bool ENABLE_HEARTBEAT_CHECK = true;
 inline constexpr int NAV_ABORT_LIMIT = 3;
 inline constexpr double IDENTIFY_DURATION = 3.0;
 inline constexpr double IDENTIFY_AMPLITUDE = 0.25;

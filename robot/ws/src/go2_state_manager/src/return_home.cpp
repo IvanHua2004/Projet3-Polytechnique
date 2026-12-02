@@ -41,6 +41,9 @@ void StateManager::complete_return_home()
   if (state_ != RobotState::RETURNING) {
     return;
   }
+  if (fallback_service_) {
+    fallback_service_->notify_return_home_finished();
+  }
   reset_return_home();
   navigation_active_ = false;
   stop_robot();
@@ -52,6 +55,9 @@ void StateManager::abort_return_home(const std::string & reason)
 {
   if (state_ != RobotState::RETURNING) {
     return;
+  }
+  if (fallback_service_) {
+    fallback_service_->notify_return_home_finished();
   }
   reset_return_home();
   navigation_active_ = false;
@@ -96,7 +102,7 @@ bool StateManager::rth_arrived() const
   return home_tracker_.is_within_tolerance(distance_to_home());
 }
 
-bool StateManager::return_home()
+bool StateManager::return_home(const std::string & reason)
 {
   if (state_ == RobotState::ERROR || state_ == RobotState::RETURNING ||
     !home_tracker_.has_home_pose() || !ready())
@@ -117,6 +123,9 @@ bool StateManager::return_home()
   rth_progress_ = Progress{};
 
   if (rth_arrived()) {
+    if (fallback_service_) {
+      fallback_service_->notify_return_home_finished();
+    }
     stop_active_behavior();
     navigation_active_ = false;
     stop_robot();
@@ -125,7 +134,7 @@ bool StateManager::return_home()
     return true;
   }
 
-  transition_to(RobotState::RETURNING, "RTH command received, navigating to starting point");
+  transition_to(RobotState::RETURNING, reason);
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions

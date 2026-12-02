@@ -13,6 +13,12 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     return false;
   }
 
+  if (fallback_service_ && !fallback_service_->can_start_mission()) {
+    RCLCPP_WARN(
+      get_logger(),
+      "Cannot start mission: communication with robot is lost (odometry timeout)");
+    return false;
+  }
   if (is_battery_low()) {
     RCLCPP_WARN(
       get_logger(),
@@ -40,12 +46,18 @@ bool StateManager::start_mission(const std::string & algorithm_id)
   active_algorithm_ = algorithm_id;
   mission_distance_ = 0.0;
   mission_start_pending_ = true;
+  if (fallback_service_) {
+    fallback_service_->notify_mission_started();
+  }
   transition_to(RobotState::STARTING, "Mission start requested for " + algorithm_id);
   behavior->second.start->async_send_request(
     request,
     [this](rclcpp::Client<go2_msgs::srv::StartExploration>::SharedFuture future) {
       mission_start_pending_ = false;
       const auto response = future.get();
+      if (state_ != RobotState::STARTING) {
+        return;
+      }
       if (!response->success) {
         RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", response->message.c_str());
         active_algorithm_.clear();
@@ -92,6 +104,9 @@ bool StateManager::can_recover_from_error() const
 
 bool StateManager::stop_mission()
 {
+  if (fallback_service_) {
+    fallback_service_->notify_mission_stopped();
+  }
   if (mission_start_pending_ || mission_stop_pending_) {
     return false;
   }
@@ -198,6 +213,12 @@ void StateManager::start_mission_callback(
   if (!valid_robot(request->robot_id)) {
     response->success = false;
     response->message = wrong_robot_message(request->robot_id);
+    return;
+  }
+  if (fallback_service_ && !fallback_service_->can_start_mission()) {
+    response->success = false;
+    response->message =
+      "Cannot start mission: communication with robot is lost (odometry timeout)";
     return;
   }
   if (is_battery_low()) {

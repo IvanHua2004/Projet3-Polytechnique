@@ -21,8 +21,7 @@ using std::placeholders::_2;
 
 StateManager::StateManager(const rclcpp::NodeOptions & options)
 : Node(NODE_NAME, options),
-  battery_monitor_(std::chrono::steady_clock::now()),
-  last_odom_(this->get_clock()->now())
+  battery_monitor_(std::chrono::steady_clock::now())
 {
   declare_parameters();
   create_interfaces();
@@ -52,7 +51,7 @@ void StateManager::declare_parameters()
     "moving_drain_percent_per_second", defaults::MOVING_DRAIN_PERCENT_PER_SECOND);
   moving_speed_threshold_ =
     declare_parameter<double>("moving_speed_threshold", defaults::MOVING_SPEED_THRESHOLD);
-  odom_timeout_ = declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
+  declare_parameter<double>("odom_timeout_seconds", defaults::ODOM_TIMEOUT_SECONDS);
   abort_limit_ = declare_parameter<int>("nav_abort_limit", defaults::NAV_ABORT_LIMIT);
   identify_gesture_.duration =
     declare_parameter<double>("identify_duration", defaults::IDENTIFY_DURATION);
@@ -179,11 +178,15 @@ void StateManager::create_interfaces()
   robot_frame_ = frame_prefix.empty() ? "base_footprint" : frame_prefix + "/base_footprint";
   tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, this, true);
+  fallback_service_ = std::make_unique<FallbackService>(*this, robot_id_, *this);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(
     timing::STATE_PUBLISH_PERIOD, [this]() {
       publish_state(true);
+      if (fallback_service_) {
+        fallback_service_->check_health();
+      }
       // Here, not in publish_state: a transition publishes too, and starting a return home in
       // the middle of one would leave its caller thinking the robot is where it put it.
       return_home_on_low_battery();
@@ -217,7 +220,58 @@ void StateManager::create_interfaces()
 
 bool StateManager::ready() const
 {
-  return (!wait_for_nav2_ || nav2_active_) && (wait_for_controller_.empty() || controller_active_);
+  return (!wait_for_nav2_ || nav2_active_) &&
+         (wait_for_controller_.empty() || controller_active_) &&
+         (!fallback_service_ || !fallback_service_->is_robot_communication_lost());
+}
+
+bool StateManager::execute_return_home(const std::string & reason)
+{
+  return return_home(reason);
+}
+
+void StateManager::execute_safe_stop(const std::string & reason)
+{
+  perform_safe_stop(reason);
+}
+
+void StateManager::report_communication_error(const std::string & reason)
+{
+  halt_motion();
+  transition_to(RobotState::ERROR, reason);
+}
+
+bool StateManager::has_initial_pose() const
+{
+  return home_tracker_.has_home_pose();
+}
+
+bool StateManager::is_ready() const
+{
+  return ready();
+}
+
+uint8_t StateManager::current_state() const
+{
+  return state_;
+}
+
+void StateManager::halt_motion()
+{
+  navigation_active_ = false;
+  reset_return_home();
+  if (trajectory_goal_handle_ && nav_client_) {
+    nav_client_->async_cancel_goal(trajectory_goal_handle_);
+    trajectory_goal_handle_.reset();
+  }
+  stop_active_behavior();
+  stop_robot();
+}
+
+void StateManager::perform_safe_stop(const std::string & reason)
+{
+  halt_motion();
+  transition_to(RobotState::IDLE, reason);
 }
 
 void StateManager::check_controller_active()

@@ -55,7 +55,7 @@ flowchart TB
   OP -->|"navigateur"| FRONTEND
   FRONTEND -->|"HTTP /api"| BACKEND
   BACKEND -->|"Socket.IO<br/>états, batterie, positions, carte,<br/>trajectoires, alertes, geofence"| FRONTEND
-  BACKEND <-->|"WebSocket rosbridge<br/>services et topics filtrés"| RB
+  BACKEND <-->|"WebSocket rosbridge<br/>services, topics filtrés, heartbeat (1 Hz)"| RB
   RB <--> SHARED
   RB <--> PARROBOT
   PARROBOT --> SHARED

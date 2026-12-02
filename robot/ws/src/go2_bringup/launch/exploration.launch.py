@@ -28,6 +28,9 @@ ROBOT_ARGUMENTS = (
     "disable_velodyne_lidar",
     "initial_battery_percent",
     "lock_battery_percent",
+    "fallback_behavior",
+    "heartbeat_timeout_seconds",
+    "odom_timeout_seconds",
 )
 
 
@@ -314,6 +317,18 @@ def generate_launch_description():
             description="Start one rosbridge and per-robot mission controllers.",
         ),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
+        DeclareLaunchArgument(
+            "fallback_behavior", default_value="return_to_base",
+            description="Fallback behavior on communication loss: return_to_base or safe_stop.",
+        ),
+        DeclareLaunchArgument(
+            "heartbeat_timeout_seconds", default_value="3.0",
+            description="Timeout in seconds before ground station communication is declared lost.",
+        ),
+        DeclareLaunchArgument(
+            "odom_timeout_seconds", default_value="2.0",
+            description="Timeout in seconds before robot odometry communication is declared lost.",
+        ),
     ]
 
     rosbridge = IncludeLaunchDescription(
@@ -332,7 +347,7 @@ def generate_launch_description():
                              "/*/start_patrol]'",
             "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
                                "/*/patrol_snapshot, /*/semantic_objects, /map]'",
-            "topics_pub_glob": "'[]'",
+            "topics_pub_glob": "'[/*/heartbeat]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",
         }.items(),

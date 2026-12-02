@@ -37,6 +37,7 @@
 #include "go2_state_manager/battery_model.hpp"
 #include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
+#include "go2_state_manager/fallback_service.hpp"
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
 #include "go2_state_manager/identify_gesture.hpp"
@@ -52,6 +53,7 @@
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "slam_toolbox/srv/pause.hpp"
+#include "std_msgs/msg/empty.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
@@ -69,16 +71,27 @@ using RobotState = go2_msgs::msg::RobotState;
 using TrajectoryStatus = go2_msgs::msg::TrajectoryStatus;
 using PatrolSnapshot = go2_msgs::msg::PatrolSnapshot;
 
-class StateManager final : public rclcpp::Node
+class StateManager final : public rclcpp::Node, public IFallbackHandler
 {
 public:
   explicit StateManager(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+  FallbackService & fallback_service() {return *fallback_service_;}
+  const FallbackService & fallback_service() const {return *fallback_service_;}
 
 STATE_MANAGER_INTERNALS:
   void declare_parameters();
   void create_interfaces();
 
   bool ready() const;
+  bool execute_return_home(const std::string & reason) override;
+  void execute_safe_stop(const std::string & reason) override;
+  void report_communication_error(const std::string & reason) override;
+  bool has_initial_pose() const override;
+  bool is_ready() const override;
+  uint8_t current_state() const override;
+  void halt_motion();
+  void perform_safe_stop(const std::string & reason);
   void check_nav2_active();
   void restart_nav2_if_still_inactive();
   void check_controller_active();
@@ -120,7 +133,8 @@ STATE_MANAGER_INTERNALS:
   std::optional<double> distance_to_home() const;
   bool rth_arrived() const;
   std::optional<geometry_msgs::msg::Pose> current_pose_in_home_frame() const;
-  bool return_home();
+  bool return_home(
+    const std::string & reason = "RTH command received, navigating to starting point");
   void send_return_home_goal();
   void rth_goal_response_callback(GoalHandleNavigateToPose::SharedPtr goal_handle);
   void rth_result_callback(const GoalHandleNavigateToPose::WrappedResult & result);
@@ -221,7 +235,6 @@ STATE_MANAGER_INTERNALS:
   GeofencePolicy geofence_policy_;
 
   double moving_speed_threshold_{defaults::MOVING_SPEED_THRESHOLD};
-  double odom_timeout_{defaults::ODOM_TIMEOUT_SECONDS};
   int abort_limit_{defaults::NAV_ABORT_LIMIT};
   double linear_speed_{0.0};
   PlanarVector velocity_{0.0, 0.0};
@@ -237,7 +250,6 @@ STATE_MANAGER_INTERNALS:
   std::string error_reason_;
   int consecutive_aborts_{0};
   geometry_msgs::msg::Pose pose_;
-  rclcpp::Time last_odom_;
   std::map<std::string, uint8_t> goal_statuses_;
   bool ready_logged_{false};
   bool wait_for_nav2_{defaults::WAIT_FOR_NAV2};
@@ -347,6 +359,7 @@ STATE_MANAGER_INTERNALS:
   rclcpp::TimerBase::SharedPtr controller_timer_;
   rclcpp::TimerBase::SharedPtr identify_timer_;
   rclcpp::TimerBase::SharedPtr dwell_timer_;
+  std::unique_ptr<FallbackService> fallback_service_;
 };
 
 }  // namespace go2_state_manager

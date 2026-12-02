@@ -19,6 +19,7 @@ from constants.server import (  # noqa: E402
 from extensions import mission_logger, robot_client, socketio  # noqa: E402
 from fleet import on_state  # noqa: E402
 from socket_events import (  # noqa: E402
+    broadcast_ground_station_heartbeats,
     broadcast_robot_positions,
     emit_battery_update,
     emit_map_update,
@@ -50,5 +51,6 @@ if __name__ == "__main__":
                          on_semantic_objects=emit_semantic_objects_update)
     socketio.start_background_task(watch_for_offline_robots)
     socketio.start_background_task(broadcast_robot_positions)
+    socketio.start_background_task(broadcast_ground_station_heartbeats)
     logger.info("Starting backend on %s:%s", HOST, PORT)
     socketio.run(app, host=HOST, port=PORT)

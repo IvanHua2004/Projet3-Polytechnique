@@ -69,6 +69,9 @@ void StateManager::start_trajectory(
   trajectory_message_ =
     geofence_policy_.entering() ?
     "Entrée dans la zone de sécurité" : "En route vers le " + checkpoint_label();
+  if (fallback_service_) {
+    fallback_service_->notify_mission_started();
+  }
   transition_to(RobotState::NAVIGATING, reason);
   navigation_active_ = true;
   send_trajectory_goal();

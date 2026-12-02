@@ -17,6 +17,7 @@ find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(slam_toolbox REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -32,6 +33,7 @@ set(STATE_MANAGER_DEPENDENCIES
   rclcpp_action
   rclcpp_components
   sensor_msgs
+  std_msgs
   std_srvs
   tf2
   tf2_ros
@@ -43,6 +45,7 @@ set(SLAM_TOOLBOX_SERVICES slam_toolbox::slam_toolbox__rosidl_typesupport_cpp)
 set(STATE_MANAGER_SOURCES
   src/battery.cpp
   src/fall.cpp
+  src/fallback_service.cpp
   src/geofence.cpp
   src/identify.cpp
   src/imu.cpp
@@ -110,6 +113,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_state_manager
     test/test_battery.cpp
     test/test_fall.cpp
+    test/test_fallback.cpp
     test/test_geofence.cpp
     test/test_identify.cpp
     test/test_mission.cpp
@@ -120,7 +124,7 @@ if(BUILD_TESTING)
     test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
-    TIMEOUT 180
+    TIMEOUT 300
   )
   target_link_libraries(test_state_manager state_manager_testable)
 

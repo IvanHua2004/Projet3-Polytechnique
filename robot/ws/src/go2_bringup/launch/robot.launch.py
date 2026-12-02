@@ -219,7 +219,10 @@ def launch_setup(context, *args, **kwargs):
                      "wait_for_controller": "joint_group_effort_controller",
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
-                     "home_y": LaunchConfiguration("home_y"), }],
+                     "home_y": LaunchConfiguration("home_y"),
+                     "fallback_behavior": LaunchConfiguration("fallback_behavior"),
+                     "heartbeat_timeout_seconds": LaunchConfiguration("heartbeat_timeout_seconds"),
+                     "odom_timeout_seconds": LaunchConfiguration("odom_timeout_seconds"), }],
     )
 
     exploration_node = Node(
@@ -460,6 +463,18 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
+        ),
+        DeclareLaunchArgument(
+            "fallback_behavior", default_value="return_to_base",
+            description="Fallback behavior on communication loss: return_to_base or safe_stop.",
+        ),
+        DeclareLaunchArgument(
+            "heartbeat_timeout_seconds", default_value="3.0",
+            description="Timeout in seconds before ground station communication is declared lost.",
+        ),
+        DeclareLaunchArgument(
+            "odom_timeout_seconds", default_value="2.0",
+            description="Timeout in seconds before robot odometry communication is declared lost.",
         ),
     ]
 
