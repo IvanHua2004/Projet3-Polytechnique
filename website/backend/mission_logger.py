@@ -120,6 +120,13 @@ class MissionLogger:
                         self._record(entry, distance)
             return mission_id
 
+    def interrupt(self) -> None:
+        """Close every running mission, as its robots are about to be gone."""
+        with self._lock:
+            for mission_id in list(self._open_missions):
+                self._close(mission_id)
+            self._odometers = {}
+
     def running_robots(self):
         """The robots still in a mission running, whatever its kind; empty when none is."""
         with self._lock:

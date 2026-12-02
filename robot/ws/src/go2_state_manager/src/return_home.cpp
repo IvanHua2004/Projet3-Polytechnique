@@ -159,7 +159,7 @@ void ReturnHome::record_initial_pose(const nav_msgs::msg::Odometry & message)
     home.position.x, home.position.y, home.position.z, home_tracker_.frame_id().c_str());
 }
 
-void ReturnHome::start(const StopBehavior & stop_behavior)
+void ReturnHome::start(const StopBehavior & stop_behavior, const std::string & reason)
 {
   reset();
   progress_ = Progress{};
@@ -172,8 +172,7 @@ void ReturnHome::start(const StopBehavior & stop_behavior)
     return;
   }
 
-  state_machine_.transition_to(
-    RobotState::RETURNING, "RTH command received, navigating to starting point");
+  state_machine_.transition_to(RobotState::RETURNING, reason);
 
   // Await response of StopExploration before dispatching return home goal
   // to avoid Nav2 race conditions

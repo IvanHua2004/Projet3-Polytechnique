@@ -179,11 +179,13 @@ void StateManager::create_interfaces()
     robot_prefix + services::START_PATROL,
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
   mapping_ = std::make_unique<MappingPauser>(*this, [this]() {return patrol_->running();});
+  fallback_service_ = std::make_unique<FallbackService>(*this, robot_id_, *this);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
   timer_ = create_wall_timer(
     timing::STATE_PUBLISH_PERIOD, [this]() {
       publish_state(true);
+      fallback_service_->check_health();
       // Here, not in publish_state: a transition publishes too, and starting a return home in
       // the middle of one would leave its caller thinking the robot is where it put it.
       return_home_on_low_battery();
@@ -196,8 +198,56 @@ void StateManager::create_interfaces()
     std::bind(&StateManager::exploration_status_callback, this, _1));
 }
 
+bool StateManager::ready() const
+{
+  return readiness_->ready() &&
+         !(fallback_service_ && fallback_service_->is_robot_communication_lost());
+}
+
+bool StateManager::execute_return_home(const std::string & reason)
+{
+  return return_home(reason);
+}
+
+void StateManager::execute_safe_stop(const std::string & reason)
+{
+  halt_motion();
+  state_machine_.transition_to(RobotState::IDLE, reason);
+}
+
+void StateManager::report_communication_error(const std::string & reason)
+{
+  halt_motion();
+  state_machine_.transition_to(RobotState::ERROR, reason);
+}
+
+bool StateManager::has_initial_pose() const
+{
+  return home_tracker_.has_home_pose();
+}
+
+bool StateManager::is_ready() const
+{
+  return ready();
+}
+
+uint8_t StateManager::current_state() const
+{
+  return state_machine_.state();
+}
+
+void StateManager::halt_motion()
+{
+  return_home_->reset();
+  missions_->stop_active();
+  base_->halt();
+}
+
 void StateManager::on_leaving_state(uint8_t state, const std::string & reason)
 {
+  if (state == RobotState::RETURNING && fallback_service_) {
+    fallback_service_->notify_return_home_finished();
+  }
   if (state == RobotState::NAVIGATING && trajectory_->running()) {
     trajectory_->abandon(TrajectoryStatus::CANCELED, reason);
   }
@@ -229,7 +279,7 @@ void StateManager::publish_state(bool from_timer)
     }
   }
 
-  if (!ready_logged_ && base_->has_odom() && readiness_->ready() &&
+  if (!ready_logged_ && base_->has_odom() && ready() &&
     readiness_->nav2_server_ready())
   {
     ready_logged_ = true;
@@ -240,7 +290,7 @@ void StateManager::publish_state(bool from_timer)
   // use the topic frequency itself as a liveness signal.
   RobotState message;
   message.robot_id = robot_id_;
-  const bool not_ready = state_machine_.is(RobotState::IDLE) && !readiness_->ready();
+  const bool not_ready = state_machine_.is(RobotState::IDLE) && !ready();
   message.state = not_ready ? RobotState::NOT_READY : state_machine_.state();
   message.battery_percent = static_cast<float>(battery_monitor_.percent());
   message.pose = base_->pose();

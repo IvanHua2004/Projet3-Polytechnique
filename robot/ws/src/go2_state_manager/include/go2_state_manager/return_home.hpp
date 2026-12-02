@@ -36,7 +36,7 @@ public:
     rclcpp::Node & node, StateMachine & state_machine, RobotBase & base,
     HomePoseTracker & home_tracker, NavClient nav_client, const Config & config);
 
-  void start(const StopBehavior & stop_behavior);
+  void start(const StopBehavior & stop_behavior, const std::string & reason);
   void complete();
   void cancel();
   void reset();

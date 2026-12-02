@@ -49,6 +49,14 @@ describe('MissionHistoryPage pagination', () => {
     return page().querySelector(selector)?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
   }
 
+  function requiredButton(selector: string): HTMLButtonElement {
+    const button = page().querySelector<HTMLButtonElement>(selector);
+    if (button === null) {
+      throw new Error(`Expected button matching selector: ${selector}`);
+    }
+    return button;
+  }
+
   async function answer(url: string, body: object): Promise<void> {
     http.expectOne(url).flush(body);
     await fixture.whenStable();
@@ -82,5 +90,23 @@ describe('MissionHistoryPage pagination', () => {
       total: TOTAL,
     });
     expect(text('.page-info')).toBe('Page 1 sur 3');
+  });
+
+  it('should return to the first page after deleting the last page of missions', async () => {
+    await answer(listUrl(), { missions: MISSIONS, total: 11 });
+
+    await click(requiredButton('.page-btn:last-child'));
+    await answer(`${listUrl()}&page=2`, { missions: [MISSIONS[0]], total: 11 });
+
+    await click(requiredButton('.delete-all'));
+    await click(requiredButton('.delete-tools .danger-btn:not(.outline)'));
+    http.expectOne({ method: 'DELETE', url: MISSIONS_URL }).flush({ message: 'Missions supprimées' });
+    TestBed.tick();
+
+    await answer(listUrl(), { missions: MISSIONS, total: 10 });
+    expect(text('.page-info')).toBe('');
+    expect(text('.mission-total')).toBe('2 sur 10 missions');
+    expect(page().querySelectorAll('.mission-row').length).toBe(2);
+    expect(text('.message')).not.toContain('Aucune mission enregistrée');
   });
 });

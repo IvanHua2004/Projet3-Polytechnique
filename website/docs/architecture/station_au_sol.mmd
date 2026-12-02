@@ -33,7 +33,7 @@ flowchart TB
   SERV -- "HTTP REST /api/*" --> API
   SERV <-- "Socket.IO temps réel<br/>à tous les navigateurs" --> SOCK
   DOM <-->|"HTTP /api/chat"| MOD
-  RC <-->|"WebSocket rosbridge<br/>↓ services filtrés (mission, RTH, identify, trajectory, geofence, obstacles)<br/>↑ topics robot_state, trajectory_status, safety_alert, /map"| RB
+  RC <-->|"WebSocket rosbridge<br/>↓ services filtrés (mission, RTH, identify, trajectory, geofence, obstacles), topic heartbeat (1 Hz)<br/>↑ topics robot_state, trajectory_status, safety_alert, /map"| RB
 
   classDef outside fill:#bdbdbd,stroke:#333333,color:#111111
   class NAV,RB outside

@@ -24,6 +24,7 @@
 #include "go2_state_manager/battery_monitor.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/fall_detector.hpp"
+#include "go2_state_manager/fallback_service.hpp"
 #include "go2_state_manager/geofence_guard.hpp"
 #include "go2_state_manager/geofence_policy.hpp"
 #include "go2_state_manager/home_pose_tracker.hpp"
@@ -48,15 +49,26 @@
 namespace go2_state_manager
 {
 
-class StateManager final : public rclcpp::Node
+class StateManager final : public rclcpp::Node, public IFallbackHandler
 {
 public:
   explicit StateManager(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+  FallbackService & fallback_service() {return *fallback_service_;}
+  const FallbackService & fallback_service() const {return *fallback_service_;}
 
 STATE_MANAGER_INTERNALS:
   void declare_parameters();
   void create_interfaces();
 
+  bool ready() const;
+  bool execute_return_home(const std::string & reason) override;
+  void execute_safe_stop(const std::string & reason) override;
+  void report_communication_error(const std::string & reason) override;
+  bool has_initial_pose() const override;
+  bool is_ready() const override;
+  uint8_t current_state() const override;
+  void halt_motion();
   bool valid_robot(const std::string & requested_robot_id) const;
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
   void on_leaving_state(uint8_t state, const std::string & reason);
@@ -82,7 +94,8 @@ STATE_MANAGER_INTERNALS:
     std::shared_ptr<go2_msgs::srv::StopMission::Response> response);
   void exploration_status_callback(const go2_msgs::msg::ExplorationStatus::SharedPtr message);
 
-  bool return_home();
+  bool return_home(
+    const std::string & reason = "RTH command received, navigating to starting point");
   void return_home_callback(
     const std::shared_ptr<go2_msgs::srv::ReturnHome::Request> request,
     std::shared_ptr<go2_msgs::srv::ReturnHome::Response> response);
@@ -133,6 +146,7 @@ STATE_MANAGER_INTERNALS:
   std::unique_ptr<Patrol> patrol_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
   std::unique_ptr<MappingPauser> mapping_;
+  std::unique_ptr<FallbackService> fallback_service_;
 
   ReadinessMonitor::Config readiness_config_;
   ReturnHome::Config return_home_config_;

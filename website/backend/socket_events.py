@@ -7,7 +7,7 @@ from flask_socketio import emit
 from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
-from constants.server import OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.server import HEARTBEAT_PERIOD_SEC, OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
 from constants.slope import Slope
 from constants.socket_event import SocketEvent
 from constants.trajectory import TrajectoryStatus
@@ -62,6 +62,13 @@ def emit_map_update(grid):
     latest_map = map_update(grid)
     mission_logger.update_map(latest_map)
     socketio.emit(SocketEvent.MAP_UPDATE, latest_map)
+
+
+def forget_map() -> None:
+    global latest_map
+    latest_map = None
+    path_planner.update_map(None)
+    mission_logger.update_map(None)
 
 
 @socketio.on("connect")
@@ -174,3 +181,13 @@ def broadcast_robot_positions():
     while True:
         socketio.emit(SocketEvent.ROBOT_POSITIONS, robot_client.positions())
         socketio.sleep(POSITIONS_PERIOD_SEC)
+
+
+def broadcast_ground_station_heartbeats():
+    """Background task: periodically send heartbeats to all robots while ground station is alive."""
+    while True:
+        try:
+            robot_client.send_heartbeats()
+        except Exception as error:
+            logger.debug("Error broadcasting ground station heartbeats: %s", error)
+        socketio.sleep(HEARTBEAT_PERIOD_SEC)

@@ -2,7 +2,12 @@
 # Run by the `reset` service, which shares the robot container's PID namespace.
 # Keeps PID 1 (docker-init), the container's main process (its oldest child;
 # killing it stops the container) and shells, so open `exec` terminals survive.
+# The dashboard's button runs it inside the container, with --random to relaunch
+# on a new random world.
 set -u
+
+relaunch=USR2
+[ "${1:-}" = --random ] && relaunch=RTMIN
 
 main=$(ps -o pid= --ppid 1 --sort=start_time | head -n 1 | tr -d ' ')
 
@@ -47,7 +52,7 @@ fi
 echo "reset: gz sim processes left: $(pgrep -c -f 'gz sim' || true)"
 
 if [ "$supervised" = 1 ]; then
-  kill -USR2 "$main"
+  kill -"$relaunch" "$main"
   echo "reset: relaunching, follow it with: docker compose logs -f robot"
 else
   echo "reset: dev container, relaunch by hand in terminal 1"

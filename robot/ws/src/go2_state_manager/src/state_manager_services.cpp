@@ -28,12 +28,18 @@ void StateManager::start_mission_callback(
     response->message = wrong_robot_message(request->robot_id);
     return;
   }
+  if (!fallback_service_->can_start_mission()) {
+    response->success = false;
+    response->message =
+      "Cannot start mission: communication with robot is lost (odometry timeout)";
+    return;
+  }
   if (is_battery_low()) {
     response->success = false;
     response->message = "Batterie trop faible pour lancer une mission";
     return;
   }
-  if (!readiness_->ready()) {
+  if (!ready()) {
     response->success = false;
     response->message = "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
     return;

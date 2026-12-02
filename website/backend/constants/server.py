@@ -54,3 +54,5 @@ RECONNECT_MAX_DELAY_SEC = 5.0
 OFFLINE_TIMEOUT_SEC = 3.0
 OFFLINE_CHECK_PERIOD_SEC = 1.0
 POSITIONS_PERIOD_SEC = 1.0
+# The ground station sends a heartbeat every second to each robot
+HEARTBEAT_PERIOD_SEC = 1.0

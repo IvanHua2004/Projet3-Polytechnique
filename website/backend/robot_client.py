@@ -38,6 +38,7 @@ from constants.trajectory import (
     TrajectoryMode,
     TrajectoryStatus,
 )
+from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE
 from constants.slope import SLOPE_NAMES, Slope
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
@@ -84,6 +85,7 @@ class _RobotInterface(NamedTuple):
     set_geofence: roslibpy.Service
     state: roslibpy.Topic
     trajectory: roslibpy.Topic
+    heartbeat: roslibpy.Topic
     alert: roslibpy.Topic
     snapshot: roslibpy.Topic
     semantic_objects: roslibpy.Topic
@@ -118,7 +120,7 @@ class RobotClient:
         # Last state and battery each robot reported. OFFLINE until its first message.
         self._status = {
             robot_id: {"state": RobotState.OFFLINE, "battery": None, "distanceToHome": None}
-                        for robot_id in robot_ids}
+            for robot_id in robot_ids}
         self._last_seen = {}
         self._positions = {}
         self._mission_distances = {}
@@ -133,6 +135,7 @@ class RobotClient:
                                          throttle_rate=MAP_THROTTLE_MS, queue_length=1)
         self._spawn_obstacle = roslibpy.Service(self._ros, SPAWN_OBSTACLE_SERVICE, SPAWN_OBSTACLE_TYPE)
         self._remove_obstacle = roslibpy.Service(self._ros, REMOVE_OBSTACLE_SERVICE, REMOVE_OBSTACLE_TYPE)
+        self._reset_simulation = roslibpy.Service(self._ros, RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE)
 
     @property
     def robot_ids(self):
@@ -154,10 +157,16 @@ class RobotClient:
     def mission_distance(self, robot_id):
         with self._status_lock:
             return self._mission_distances.get(robot_id)
+
     def trajectories(self):
         with self._status_lock:
             return [trajectory for trajectory in self._trajectories.values()
                     if trajectory["status"] != TrajectoryStatus.IDLE]
+
+    def clear_trajectories(self) -> None:
+        with self._status_lock:
+            self._trajectories = {}
+            self._trajectory_modes = {}
 
     def semantic_objects(self):
         with self._status_lock:
@@ -329,7 +338,8 @@ class RobotClient:
                 on_battery(robot_id, battery)
 
     def connect(self, on_state, on_map=None, on_battery=None, on_telemetry=None, on_trajectory=None,
-                on_alert=None, on_snapshot=None, on_online=None, on_slope=None, on_semantic_objects=None):
+                on_alert=None, on_snapshot=None, on_online=None, on_slope=None, on_semantic_objects=None,
+                on_disconnect=None):
         def on_message(robot_id, message):
             # Before the state: the message that ends a mission still counts in it.
             if on_telemetry is not None:
@@ -347,6 +357,8 @@ class RobotClient:
         self._subscribe_robots(on_message, on_trajectory, on_alert, on_snapshot, on_semantic_objects)
         if on_map is not None:
             self._map_topic.subscribe(on_map)
+        if on_disconnect is not None:
+            self._ros.on("close", lambda _: on_disconnect())
         try:
             self._ros.run(timeout=CONNECT_TIMEOUT_SEC)
             logger.info("Connected to the robots' rosbridge at %s:%s", self._host, self._port)
@@ -410,6 +422,27 @@ class RobotClient:
                            "validate_only": validate_only},
                           SERVICE_TIMEOUT_SEC)
 
+    def send_heartbeat(self, robot_id):
+        """Send a liveness heartbeat to the robot's autonomy layer."""
+        if not self._ros.is_connected:
+            return False
+        try:
+            self._robot(robot_id).heartbeat.publish(roslibpy.Message({}))
+            return True
+        except Exception as error:
+            logger.debug("Failed to send heartbeat to %s: %s", robot_id, error)
+            return False
+
+    def send_heartbeats(self):
+        """Send a liveness heartbeat to all configured robots."""
+        if not self._ros.is_connected:
+            return []
+        sent = []
+        for robot_id in self.robot_ids:
+            if self.send_heartbeat(robot_id):
+                sent.append(robot_id)
+        return sent
+
     @staticmethod
     def zone_vertices(zone):
         """The rectangle's corners, counter-clockwise, as geometry_msgs/Point."""
@@ -439,6 +472,9 @@ class RobotClient:
         response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
         return response["success"], response["message"]
 
+    def reset_simulation(self) -> tuple[bool, str]:
+        return self._call(self._reset_simulation, {}, SERVICE_TIMEOUT_SEC)
+
     def _interface(self, robot_id):
         return _RobotInterface(
             start=roslibpy.Service(
@@ -461,6 +497,8 @@ class RobotClient:
                 self._ros, f"/{robot_id}/robot_state", "go2_msgs/msg/RobotState"),
             trajectory=roslibpy.Topic(
                 self._ros, f"/{robot_id}/trajectory_status", TRAJECTORY_STATUS_TYPE),
+            heartbeat=roslibpy.Topic(
+                self._ros, f"/{robot_id}/heartbeat", "std_msgs/msg/Empty"),
             alert=roslibpy.Topic(
                 self._ros, f"/{robot_id}/{ALERT_TOPIC}", ALERT_MESSAGE_TYPE),
             snapshot=_ReliableTopic(

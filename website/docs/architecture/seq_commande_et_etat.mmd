@@ -28,6 +28,8 @@ sequenceDiagram
   end
   API-->>UI: 200, 409 ou 503 (un résultat par robot)
 
+  SOCK->>RC: send_heartbeats (1 Hz)
+  RC-)RB: /go2_N/heartbeat (1 Hz)
   RB-)RC: /go2_N/robot_state (2 Hz), /map, /go2_N/safety_alert, /go2_N/trajectory_status
   RC->>RC: mémorise état, batterie, position, distance et alertes
   SOCK-)UI: state_update, battery_update, robot_positions, map_update, safety_alert, trajectory_update

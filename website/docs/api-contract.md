@@ -331,6 +331,14 @@ Forwards obstacle placement and removal to `obstacle_bridge` (`/spawn_obstacle`,
 }
 ```
 
+### Simulation Reset
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/simulation/reset` | Relaunch the simulation on a new random world, in the same container, through the robot's `/reset_simulation` (`std_srvs/srv/Trigger`). `200` accepted, `409` refused (already resetting, or a launch not under `sim_supervisor.sh`), `503` unreachable → `{ accepted, message }` |
+
+Running missions are closed as interrupted, with their map, and the battery threshold goes back to its default. Once the old simulation is gone, the live map, obstacles, semantic objects, trajectories and safety zone are forgotten and `simulation_reset` is sent.
+
 ### Safety Alerts
 
 Recorded in `data/alerts.json` (and logged in the active mission as `ALERT_<cause>`) whenever `cliff_guard` stops a robot short of a drop or loses the D455 depth stream, or when `go2_state_manager` detects a fall on the IMU.
@@ -398,6 +406,7 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 | `missions_update` | *(none)* | When a mission starts, logs an event, finishes, or is deleted; prompts dashboard refresh |
 | `command_progress` | `{ step, status, message }` | Step-by-step execution updates (`running`, `done`, `failed`, `cancelled`) and final plan summary (`step: null`) |
 | `slope_update` | `{ id, slope }` | `FLAT`, `UP` or `DOWN` (R.F.28), on every change and on connect |
+| `simulation_reset` | *(none)* | The old simulation is gone: the dashboard forgets its map and everything placed on it |
 | `semantic_objects_update` | `[object, …]` | Semantic objects detected by the fleet, on every change and on connect |
 
 ---
@@ -430,6 +439,12 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` | `cliff_guard`, `state_manager` | Edge-of-drop stop (`CLIFF`), depth camera silence (`SENSOR_SILENT`), or IMU fall (`FALLEN`) |
 | `/{robot_id}/patrol_snapshot` | `go2_msgs/msg/PatrolSnapshot` | `state_manager` | One per checkpoint reached, at the end of the pause (R.F.29) |
 | `/map` | `nav_msgs/msg/OccupancyGrid` | `map_merger` (multi-robot) or `slam_toolbox` (single-robot) | Live occupancy grid rendered to PNG (`map_image.py`) and used by `path_planner.py` (R.F.8, R.F.9, R.F.14) |
+
+### Topics (Backend → Robot)
+
+| Topic | ROS 2 Type | Consumed by | Purpose |
+|---|---|---|---|
+| `/{robot_id}/heartbeat` | `std_msgs/msg/Empty` | `state_manager` (`fallback_service.cpp`) | Ground-station liveness at 1 Hz; once seen, silence during a mission triggers the fallback (return home or safe stop) |
 
 ---
 

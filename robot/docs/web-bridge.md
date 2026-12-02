@@ -250,18 +250,36 @@ Only what the backend uses (`sim.launch.py` and `exploration.launch.py`):
 - **Services (`services_glob`):** `/*/start_mission`, `/*/stop_mission`,
   `/*/identify`, `/*/return_home`, `/*/set_battery_threshold`,
   `/*/follow_trajectory`, `/*/set_geofence`, `/*/start_patrol`,
-  `/spawn_obstacle`, `/remove_obstacle`
+  `/spawn_obstacle`, `/remove_obstacle`, and `/reset_simulation`
+  (`exploration.launch.py` only)
 - **Subscribed topics (`topics_sub_glob`):** `/*/robot_state`,
-  `/*/trajectory_status`, `/*/safety_alert`, `/*/patrol_snapshot`, `/map`
-- **Published topics (`topics_pub_glob`) & parameters (`params_glob`):** `'[]'`
-  (all refused)
+  `/*/trajectory_status`, `/*/safety_alert`, `/*/patrol_snapshot`,
+  `/*/semantic_objects`, `/map`
+- **Published topics (`topics_pub_glob`):** `/*/heartbeat`
+- **Parameters (`params_glob`):** `'[]'` (all refused)
 
 Because the `robot` container shares the host's network stack, locking down
 `rosbridge` prevents anyone on port 9090 from publishing directly to `/cmd_vel`
 or mutating node parameters. When a new backend feature needs another service or
-topic, add it to `services_glob` or `topics_sub_glob` in both `sim.launch.py`
-and `exploration.launch.py`. Note that `""` means "allow everything" in
-rosbridge, whereas `"'[]'"` refuses all.
+topic, add it to the relevant allowlist in both `sim.launch.py` and
+`exploration.launch.py`. Note that `""` means "allow everything" in rosbridge,
+whereas `"'[]'"` refuses all.
+
+## Communication loss and fallback behavior
+
+To ensure safe and predictable operation, the autonomy layer (`go2_state_manager`) monitors two critical communication links:
+
+1. **Ground Station ↔ Autonomy Layer**:
+   - The web server backend broadcasts a periodic heartbeat on `/{robot_id}/heartbeat` (1 Hz) while alive.
+   - If no heartbeat is received for `heartbeat_timeout_seconds` (default: 3.0 s) during an active mission (`EXPLORING`, `NAVIGATING`, or `STARTING`), the robot declares ground station communication loss.
+   - It automatically and observably executes the configured `fallback_behavior` (default: `return_to_base`, or `safe_stop`):
+     - **`return_to_base`**: halts current exploration, triggers `return_home()`, navigates back to base via Nav2 avoiding obstacles, and safely halts in `IDLE` upon arrival within tolerance. If return to base is aborted or cannot run, it immediately falls back to a safe stop.
+     - **`safe_stop`**: immediately cancels all navigation goals, sends zero `cmd_vel` velocity, brings body posture to neutral, and transitions to `IDLE`.
+   - When the web server is intentionally killed or stopped during an active mission, this fallback triggers automatically within 3 seconds.
+
+2. **Autonomy Layer ↔ Robot Platform**:
+   - Monitored via `/odom` timestamps. If odometry ceases for longer than `odom_timeout_seconds` (default: 2.0 s), the autonomy layer detects communication loss with the robot base.
+   - Because navigation without odometry is unsafe, the robot unconditionally executes a safe stop (zero velocity, neutral pose) and transitions to `ERROR`. New missions are rejected until odometry is restored.
 
 ## When nothing happens
 

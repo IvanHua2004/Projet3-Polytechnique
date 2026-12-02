@@ -26,6 +26,11 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     return false;
   }
 
+  if (!fallback_service_->can_start_mission()) {
+    RCLCPP_WARN(
+      get_logger(), "Cannot start mission: communication with robot is lost (odometry timeout)");
+    return false;
+  }
   if (is_battery_low()) {
     RCLCPP_WARN(
       get_logger(),
@@ -33,7 +38,7 @@ bool StateManager::start_mission(const std::string & algorithm_id)
       battery_monitor_.percent(), battery_monitor_.low_threshold());
     return false;
   }
-  if (!readiness_->ready()) {
+  if (!ready()) {
     RCLCPP_WARN(get_logger(), "Cannot start mission: Nav2 or the legs are not active yet");
     return false;
   }
@@ -48,6 +53,10 @@ bool StateManager::start_mission(const std::string & algorithm_id)
     RobotState::STARTING, "Mission start requested for " + algorithm_id);
   missions_->request_start(
     algorithm_id, [this](bool success, const std::string & message) {
+      // A communication loss can put the robot in ERROR while the explorer answers.
+      if (!state_machine_.is(RobotState::STARTING)) {
+        return;
+      }
       if (!success) {
         RCLCPP_ERROR(get_logger(), "Exploration rejected start: %s", message.c_str());
         state_machine_.transition_to(RobotState::IDLE, "Exploration rejected start: " + message);
@@ -62,10 +71,10 @@ bool StateManager::start_mission(const std::string & algorithm_id)
   return true;
 }
 
-bool StateManager::return_home()
+bool StateManager::return_home(const std::string & reason)
 {
   if (state_machine_.is(RobotState::ERROR) || state_machine_.is(RobotState::RETURNING) ||
-    !home_tracker_.has_home_pose() || !readiness_->ready())
+    !home_tracker_.has_home_pose() || !ready())
   {
     return false;
   }
@@ -82,7 +91,7 @@ bool StateManager::return_home()
   return_home_->start(
     [this](std::function<void()> on_stopped) {
       return missions_->stop_active(std::move(on_stopped));
-    });
+    }, reason);
   return true;
 }
 
@@ -103,7 +112,7 @@ std::string StateManager::trajectory_refusal(
   if (state_machine_.is(RobotState::ERROR)) {
     return "Le robot est en erreur";
   }
-  if (!readiness_->ready()) {
+  if (!ready()) {
     return "Le robot n'est pas prêt : son Nav2 n'est pas encore actif";
   }
   if (!state_machine_.is(RobotState::IDLE) || missions_->pending()) {
@@ -151,13 +160,14 @@ bool StateManager::can_recover_from_error() const
 {
   return state_machine_.is(RobotState::ERROR) &&
          !fall_detector_.tilted() &&
-         readiness_->ready() &&
+         ready() &&
          !battery_monitor_.is_depleted() &&
          battery_monitor_.percent() > MIN_BATTERY_PERCENT;
 }
 
 bool StateManager::stop_mission()
 {
+  fallback_service_->notify_mission_stopped();
   if (missions_->pending()) {
     return false;
   }
@@ -273,7 +283,7 @@ bool StateManager::can_reenter_geofence() const
 {
   const bool idle = state_machine_.is(RobotState::IDLE) && !missions_->pending();
   const bool battery_unavailable = battery_monitor_.is_depleted() || is_battery_low();
-  const bool nav_ready = readiness_->ready() && readiness_->nav2_server_ready();
+  const bool nav_ready = ready() && readiness_->nav2_server_ready();
   return geofence_policy_.can_reenter(idle, battery_unavailable, nav_ready);
 }
 
