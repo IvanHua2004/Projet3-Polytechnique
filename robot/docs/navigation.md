@@ -84,7 +84,8 @@ frontiers — free cells next to unknown ones on `/map` — and sends the highes
 one to its Nav2 stack as a goal, re-evaluating every second until none is left.
 It only aims at frontiers the robot can reach through known free space, at a
 spot 0.35 m or more from obstacles, coordinates chosen goals with peers over
-`/exploration_goals` (and cliff blocks over `/exploration_drops`), and sets each
+`/exploration_goals` (cliff blocks over `/exploration_drops`, the end of the
+exploration over `/exploration_complete`), and sets each
 goal aside for 30 s once Nav2 reports it reached or failed. Each robot gets its
 own SLAM map (`/go2_N/map`), Nav2 stack, `frontier_explorer_node`,
 `state_manager_node`, and `node_controller`, while `map_merger` (`go2_nav`)
@@ -169,11 +170,36 @@ robots and their maps where Gazebo has them. See
 slam_toolbox defaults to the absolute `/map`, which would make Nav2's
 namespaced costmaps wait forever for their own map.
 
-The web dashboard can start or stop each robot independently as well. When no
-reachable frontier remains, that robot's `frontier_explorer_node` publishes
-`ExplorationStatus::SUCCEEDED` on `exploration_status`, and `state_manager_node`
-transitions the robot back to `IDLE` (or to `RETURNING` if exploration ended
-with `FAILED`). RViz displays `go2_1` by default; the shared TF tree contains
+The web dashboard can start or stop each robot independently as well. When the
+exploration ends, that robot's `frontier_explorer_node` cancels any goal still
+under way and publishes `ExplorationStatus::SUCCEEDED` on `exploration_status`,
+and `state_manager_node` halts the robot and transitions it back to `IDLE` (or
+to `RETURNING` if exploration ended with `FAILED`). It ends in three ways (R.F.4):
+
+- **The map is explored.** Frontiers never quite run out: the inside of walls
+  and obstacles stays unknown, seen through the lidar's gaps, and so do the
+  shadows behind obstacles. Each second, the explorer splits the unknown cells
+  of the merged `/map` into pockets and leaves aside those it could see no more
+  of: a pocket seen only through gaps of 0.5 m or less, however many (a leak),
+  or whose wider openings all lie within 1 m of a goal this robot reached (it
+  stood there and still could not see in: a crate face the map drew free),
+  and an enclosed one under 0.5 m² (a shadow) or with less than a tenth of its
+  border free (the inside of a wall or a crate). A pocket on the map's edge goes
+  on past it and always counts, unless it is a leak: the inside of a wall that
+  joins the outer walls reaches the edge too. With a safety zone, only its inside
+  counts. Once five checks in a row find nothing else left, the robot stops and
+  announces it on `/exploration_complete`, and every other exploring robot stops
+  too, wherever it is. The log gives the share of the map known.
+- **No goal is left for this robot**, ten searches in a row, one a second (a
+  frontier another robot is heading to still counts, one set aside after a
+  failed goal does not). The search goes on while a goal is under way, so a
+  robot does not walk on to a frontier another robot has already seen. This
+  only stops that robot: the rest of the map may still be open to the others.
+- **Ten goals fail in a row**, or the robot cannot enter the safety zone:
+  `FAILED`.
+
+A goal Nav2 accepts after the exploration dropped it, a stop crossing it on the
+way, is cancelled as soon as Nav2 answers. RViz displays `go2_1` by default; the shared TF tree contains
 every robot and `/map` holds the merged fleet map. For a headless run, use
 `gui:=false rviz:=false`.
 

@@ -471,6 +471,132 @@ void FrontierExplorer::keepInsideZone(
   }
 }
 
+FrontierExplorer::Coverage FrontierExplorer::coverage(
+  const nav_msgs::msg::OccupancyGrid & map,
+  const std::optional<go2_nav::Geofence> & zone,
+  const std::vector<robot_utils::Point2D> & reached_goals) const
+{
+  const int width = static_cast<int>(map.info.width);
+  const int height = static_cast<int>(map.info.height);
+  const double resolution = map.info.resolution;
+  const auto size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+  Coverage result;
+  if (width <= 0 || height <= 0 || resolution <= 0.0 || map.data.size() < size) {
+    return result;
+  }
+  std::vector<bool> counted(size, true);
+  if (zone) {
+    keepInsideZone(map, *zone, 0.0, counted);
+  }
+
+  const auto leak_cells = static_cast<std::size_t>(std::lround(LEAK_WIDTH / resolution));
+  const double cell_area = resolution * resolution;
+  // Which pocket last counted a free cell on its border, so that each counts once.
+  std::vector<int> bordered_by(size, -1);
+  // Which pocket last measured the opening a border cell belongs to.
+  std::vector<int> measured_by(size, -1);
+  std::vector<bool> visited(size, false);
+  std::vector<int> queue;
+  std::vector<int> border;
+  std::vector<int> opening;
+  int pocket = 0;
+  for (std::size_t start = 0; start < size; ++start) {
+    if (!counted[start]) {
+      continue;
+    }
+    if (!robot_utils::isUnknown(map.data[start])) {
+      ++result.known_cells;
+      continue;
+    }
+    if (visited[start]) {
+      continue;
+    }
+    std::size_t cells = 0;
+    std::size_t occupied_border = 0;
+    border.clear();
+    bool on_edge = false;
+    queue.assign(1, static_cast<int>(start));
+    visited[start] = true;
+    for (std::size_t next = 0; next < queue.size(); ++next) {
+      ++cells;
+      const int column = queue[next] % width;
+      const int row = queue[next] / width;
+      const int neighbors[4][2] = {
+        {column + 1, row}, {column - 1, row}, {column, row + 1}, {column, row - 1}};
+      for (const auto & neighbor : neighbors) {
+        if (neighbor[0] < 0 || neighbor[0] >= width || neighbor[1] < 0 || neighbor[1] >= height) {
+          on_edge = true;
+          continue;
+        }
+        const int index = neighbor[1] * width + neighbor[0];
+        const auto value = map.data[index];
+        if (robot_utils::isUnknown(value)) {
+          // The zone's boundary closes the pocket like a wall nobody needs to see.
+          if (counted[index] && !visited[index]) {
+            visited[index] = true;
+            queue.push_back(index);
+          }
+        } else if (robot_utils::isFree(value)) {
+          if (bordered_by[index] != pocket) {
+            bordered_by[index] = pocket;
+            border.push_back(index);
+          }
+        } else {
+          ++occupied_border;
+        }
+      }
+    }
+
+    // A wall seen through many pinholes has a long free border but no opening wider than one:
+    // its inside stays a leak even where it joins the unknown outside the map's outer walls.
+    // An opening is a run of border cells touching, diagonals included. One a robot has
+    // already reached is no way in either: had it been one, the robot would have seen through.
+    bool open = false;
+    for (const int seed : border) {
+      if (measured_by[seed] == pocket) {
+        continue;
+      }
+      measured_by[seed] = pocket;
+      opening.assign(1, seed);
+      for (std::size_t next = 0; next < opening.size(); ++next) {
+        const int column = opening[next] % width;
+        const int row = opening[next] / width;
+        for (int other_row = std::max(row - 1, 0); other_row <= std::min(row + 1, height - 1);
+          ++other_row)
+        {
+          for (int other_column = std::max(column - 1, 0);
+            other_column <= std::min(column + 1, width - 1); ++other_column)
+          {
+            const int index = other_row * width + other_column;
+            if (bordered_by[index] == pocket && measured_by[index] != pocket) {
+              measured_by[index] = pocket;
+              opening.push_back(index);
+            }
+          }
+        }
+      }
+      if (!open && opening.size() > leak_cells) {
+        open = std::none_of(
+          opening.begin(), opening.end(), [&](const int index) {
+            const robot_utils::Point2D cell{
+              static_cast<double>(index % width), static_cast<double>(index / width)};
+            return isNearAny(cellToWorld(map, cell), reached_goals, VISITED_GOAL_RADIUS);
+          });
+      }
+    }
+    ++pocket;
+
+    const std::size_t free_border = border.size();
+    const bool shadow = static_cast<double>(cells) * cell_area < SMALL_POCKET_AREA;
+    const bool walled = static_cast<double>(free_border) <
+      WALLED_FREE_SHARE * static_cast<double>(free_border + occupied_border);
+    if (open && (on_edge || (!shadow && !walled))) {
+      result.unexplored_cells += cells;
+    }
+  }
+  return result;
+}
+
 std::optional<geometry_msgs::msg::PoseStamped> FrontierExplorer::findNextGoal(
   const nav_msgs::msg::OccupancyGrid & map,
   const robot_utils::Point2D & robot_position,
