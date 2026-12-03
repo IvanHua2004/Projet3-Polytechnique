@@ -336,6 +336,25 @@ inside its zone for that motion, but its sources share the 0.45 m minimum
 range, so in simulation it does not see a wall beside the robot and does not
 hold the step away from it.
 
+**What the recoveries keep.** The sensors are blind near the robot: Gazebo's
+Velodyne returns nothing within 0.5 m and sits 0.2 m ahead of the centre, and
+the ground filter drops points within 0.45 m of it, so nothing is seen up to
+0.7 m ahead and 0.45 m to the sides and behind. An obstacle marked before the
+robot came that close cannot be marked again. The stock recoveries cleared
+both costmaps entirely, then Spin and BackUp checked only the local costmap,
+with the body as the 0.35 m circle of `robot_radius`. At the end of a corridor
+that is how a robot swung its hind legs onto a fire extinguisher, a 16 cm
+cylinder that fits between them, and trapped it there.
+
+So the tree clears with `ClearCostmapExceptRegion` instead, keeping a square
+with 2 m sides round the robot (`reset_distance` is the side, so at least 1 m
+in every direction, the blind zone and the escape's reach), and the escape is
+the only recovery left that moves the robot. Spin and the stock BackUp are
+gone from it: the lidar sees all round, so turning showed it nothing new, and
+the escape already backs away with the real body checked. Stale marks far from
+the robot are still cleared, and ones inside the square are cleared by the
+lidar's rays as soon as it can see them again.
+
 ## What was measured
 
 - `slam.launch.py`, four goals in sequence: all reached, final position error
