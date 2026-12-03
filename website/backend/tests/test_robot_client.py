@@ -62,6 +62,18 @@ def test_a_silent_robot_is_marked_offline_once(client, clock):
     assert client.mark_silent_robots_offline() == []
 
 
+def test_a_robot_counts_as_offline_for_the_time_since_its_last_message(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += 30
+    client.mark_silent_robots_offline()
+
+    assert client.robots_offline_for(60) == []
+    clock[0] += 31
+    assert client.robots_offline_for(60) == ["go2_1"]
+    client.record_state("go2_1", IDLE_MESSAGE)
+    assert client.robots_offline_for(60) == []
+
+
 def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
     client.record_state("go2_1", IDLE_MESSAGE)
     clock[0] += OFFLINE_TIMEOUT_SEC + 1

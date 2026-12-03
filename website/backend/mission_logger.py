@@ -229,16 +229,28 @@ class MissionLogger:
         self._missions.update(add("events", [entry]), doc_ids=[mission_id])
         # A robot can end its mission on its own: the mission is over once the last one has.
         if entry["event"] in MISSION_END_STATES:
-            # Where the robot ended, whatever the time since its last sample.
-            self._save_sample(entry["robot"], time.monotonic())
-            self._odometers.pop(entry["robot"], None)
-            mission = self._open_missions[mission_id]
-            mission["robots"].discard(entry["robot"])
-            if distance is not None:
-                mission["distances"][entry["robot"]] = round(distance, 2)
-            if not mission["robots"]:
-                self._close(mission_id)
+            self._leave(mission_id, entry["robot"], distance)
         return True
+
+    def drop(self, robot_id, distance=None):
+        """End robot_id's part in its running mission whatever its last state; return whether it had one."""
+        with self._lock:
+            mission_id = self._mission_of(robot_id)
+            if mission_id is None:
+                return False
+            self._leave(mission_id, robot_id, distance)
+            return True
+
+    def _leave(self, mission_id, robot_id, distance=None):
+        # Where the robot ended, whatever the time since its last sample.
+        self._save_sample(robot_id, time.monotonic())
+        self._odometers.pop(robot_id, None)
+        mission = self._open_missions[mission_id]
+        mission["robots"].discard(robot_id)
+        if distance is not None:
+            mission["distances"][robot_id] = round(distance, 2)
+        if not mission["robots"]:
+            self._close(mission_id)
 
     def _close(self, mission_id):
         mission = self._open_missions.pop(mission_id)

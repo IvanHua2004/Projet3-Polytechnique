@@ -146,6 +146,26 @@ def test_a_robot_going_offline_does_not_end_the_mission(logger):
     assert [event["event"] for event in logger.mission(1)["events"]] == ["OFFLINE", "EXPLORING"]
 
 
+def test_a_robot_dropped_while_offline_leaves_the_mission_interrupted(logger):
+    logger.start(["go2_1", "go2_2"])
+    logger.log("go2_1", RobotState.EXPLORING)
+    logger.log("go2_2", RobotState.EXPLORING)
+    logger.log("go2_2", RobotState.OFFLINE)
+    logger.log("go2_1", RobotState.IDLE)
+
+    assert logger.running_robots() == {"go2_2"}
+    assert logger.drop("go2_2")
+    assert logger.running_robots() == set()
+    assert logger.mission(1)["status"] == MissionRecordStatus.INTERRUPTED
+
+
+def test_dropping_a_robot_outside_any_mission_does_nothing(logger):
+    logger.start(["go2_1"])
+
+    assert not logger.drop("go2_2")
+    assert logger.running_robots() == {"go2_1"}
+
+
 def test_a_robot_outside_the_mission_is_ignored(logger):
     logger.start(["go2_1"])
     logger.log("go2_2", RobotState.OFFLINE)

@@ -8,7 +8,12 @@ from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
 from constants.mission import DEBUG_LOG_PERIOD_SEC, DEBUG_LOGGER_NAME
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
-from constants.server import HEARTBEAT_PERIOD_SEC, OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
+from constants.server import (
+    HEARTBEAT_PERIOD_SEC,
+    MISSION_OFFLINE_TIMEOUT_SEC,
+    OFFLINE_CHECK_PERIOD_SEC,
+    POSITIONS_PERIOD_SEC,
+)
 from constants.slope import Slope
 from constants.socket_event import SocketEvent
 from constants.trajectory import TrajectoryStatus
@@ -175,10 +180,19 @@ def emit_battery_update(robot_id, battery):
 def watch_for_offline_robots():
     """Background task: tell the dashboard when a robot stops sending robot_state."""
     while True:
-        for robot_id in robot_client.mark_silent_robots_offline():
-            emit_state_update(robot_id, RobotState.OFFLINE)
-            emit_battery_update(robot_id, None)
+        check_offline_robots()
         socketio.sleep(OFFLINE_CHECK_PERIOD_SEC)
+
+
+def check_offline_robots():
+    for robot_id in robot_client.mark_silent_robots_offline():
+        emit_state_update(robot_id, RobotState.OFFLINE)
+        emit_battery_update(robot_id, None)
+    for robot_id in robot_client.robots_offline_for(MISSION_OFFLINE_TIMEOUT_SEC):
+        if mission_logger.drop(robot_id, robot_client.mission_distance(robot_id)):
+            logger.warning("%s has been offline for %.0fs, it leaves its mission", robot_id,
+                           MISSION_OFFLINE_TIMEOUT_SEC)
+            emit_missions_update()
 
 
 def broadcast_robot_positions():

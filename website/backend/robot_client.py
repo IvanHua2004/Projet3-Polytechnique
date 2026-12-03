@@ -347,6 +347,13 @@ class RobotClient:
                            robot_id, OFFLINE_TIMEOUT_SEC)
         return silenced
 
+    def robots_offline_for(self, duration):
+        """The robots marked OFFLINE whose last robot_state is over `duration` seconds old."""
+        now = time.monotonic()
+        with self._status_lock:
+            return [robot_id for robot_id, last_seen in self._last_seen.items()
+                    if self._status[robot_id]["state"] == RobotState.OFFLINE and now - last_seen > duration]
+
     def _subscribe_robots(self, on_message, on_trajectory, on_alert, on_snapshot=None, on_semantic_objects=None):
         for robot_id, robot in self._robots.items():
             if on_snapshot is not None:
