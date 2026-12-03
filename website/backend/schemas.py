@@ -20,6 +20,7 @@ from constants.obstacle import (
     SIZE_RANGE_M,
 )
 from constants.server import ROBOT_IDS
+from constants.simulation import SimulationWorld
 from constants.patrol import MAX_CHECKPOINTS, MIN_CHECKPOINTS
 from constants.trajectory import MAX_WAYPOINTS
 
@@ -46,6 +47,14 @@ class PatrolSchema(BaseModel):
     model_config = ConfigDict(strict=True)
 
     robots: dict[str, Checkpoints] = Field(min_length=1)
+
+
+class SimulationResetSchema(BaseModel):
+    """The world to relaunch on; a body without one keeps the reset a new random world."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    world: SimulationWorld = SimulationWorld.RANDOM
 
 
 class CommandStepSchema(BaseModel):

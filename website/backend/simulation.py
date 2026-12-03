@@ -1,6 +1,7 @@
 import logging
 
 import command_executor
+from constants.simulation import SimulationWorld
 from constants.socket_event import SocketEvent
 from extensions import geofence, mission_logger, obstacles, robot_client, socketio
 from socket_events import (
@@ -17,14 +18,14 @@ logger = logging.getLogger(__name__)
 _pending = False
 
 
-def reset() -> tuple[bool, str]:
-    """Ask for a new simulation on a new random world."""
+def reset(world: SimulationWorld) -> tuple[bool, str]:
+    """Ask for a new simulation on the world given."""
     global _pending
     # Before the call: the connection can drop as soon as the simulation has answered.
     first, _pending = not _pending, True
     accepted = False
     try:
-        accepted, message = robot_client.reset_simulation()
+        accepted, message = robot_client.reset_simulation(world)
     finally:
         # A second click, refused, leaves the first one's reset pending.
         if first and not accepted:
