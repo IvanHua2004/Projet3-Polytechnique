@@ -1,24 +1,28 @@
 %% Arrêt de la mission en moins d'une seconde (R.F.2).
 sequenceDiagram
   participant BE as Station au sol
-  participant RB as rosbridge
-  participant MM as mission_manager
   participant NC as node_controller
+  participant SM as state_manager
+  participant EXP as frontier_explorer_node
   participant NAV as Nav2
   participant PF as Plateforme
 
-  Note over BE: l'opérateur clique « Terminer la mission »
-  BE->>RB: /go2_N/stop_mission
-  RB->>MM: StopMission
-  par en parallèle
-    MM->>NAV: annule tous les buts
-  and
-    MM->>NC: arrête l'algorithme
-  and
-    MM->>PF: vitesse nulle
+  Note over BE,NC: « Terminer la mission » : POST /api/mission/stop,<br/>le plan en langage naturel est annulé
+  BE->>NC: /go2_N/stop_mission, par rosbridge
+  NC-)SM: mission_manager/stop
+  NC-->>BE: succès, « Arrêt transmis »
+  alt EXPLORING
+    SM->>EXP: exploration/stop
+    EXP->>NAV: annule le but actif
+    EXP-->>SM: arrêtée
+    SM->>PF: cmd_vel nul
+  else NAVIGATING, trajectoire ou patrouille
+    SM->>NAV: annule le but en cours
+    SM-)BE: trajectory_status CANCELED
+    SM->>PF: cmd_vel nul
+  else RETURNING ou IDENTIFYING
+    SM->>NAV: annule le retour, ou arrête le geste
+    SM->>PF: cmd_vel nul
   end
-  PF->>PF: arrêt sur place, posture stable
-  NC-->>MM: algorithme arrêté
-  MM->>NAV: annule les buts restants
-  MM-)RB: robot_state IDLE
-  Note over MM,PF: moins d'une seconde entre StopMission et l'arrêt
+  SM-)NC: state IDLE
+  Note over SM,PF: arrêt sur place, posture stable, en moins d'une seconde

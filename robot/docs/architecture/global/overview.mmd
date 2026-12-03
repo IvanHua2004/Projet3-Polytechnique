@@ -1,46 +1,44 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 300
+---
 %% Vue globale du projet : station au sol, couche d'autonomie et plateforme.
-%% L'ordre de déclaration des noeuds d'un sous-graphe fixe leur empilement au rendu : ne pas le trier.
-flowchart LR
-  OP(["Opérateur"])
+%% Mise en page par rangées : les noeuds d'une même rangée s'affichent côte à côte, et les liens
+%% invisibles (~~~) fixent la rangée de ceux qu'aucun lien visible ne place.
+flowchart TB
+  OP(["Opérateur, navigateur"])
 
-  subgraph STATION["Station au sol, docker compose website"]
-    direction LR
-
-    subgraph FRONTEND["Interface Web<br/>Angular, port 8080"]
-      direction TB
-      PAGES["Pages<br/>accueil, missions,<br/>robots, cartes"]
-      SVC["Services<br/>robot-data,<br/>mission-data,<br/>robot-socket"]
-    end
-
-    subgraph BACKEND["Serveur<br/>Flask, port 5050"]
-      direction TB
-      RC["robot_client<br/>roslibpy"]
-      SIO["Événements<br/>Socket.IO"]
-      API["Routes HTTP<br/>/api"]
-    end
+  subgraph STATION["Station au sol"]
+    FE["Interface Web, Angular, nginx, port 8080<br/>accueil, robots, cartes, missions,<br/>analyses, patrouille"]
+    LLM["Ollama, port 11434<br/>qwen2.5:3b"]
+    BE["Serveur, Flask, port 5050<br/>routes /api, Socket.IO, flotte,<br/>3 chemins A*, historique TinyDB,<br/>robot_client"]
   end
 
-  subgraph ROBOT["docker compose robot, ROS 2 Jazzy, réseau hôte"]
-    direction LR
-    RB["rosbridge 9090<br/>liste blanche"]
+  subgraph ROBOT["Conteneur robot, ROS 2 Jazzy"]
+    RB["rosbridge 9090, liste blanche"]
+    SHARED["Partagés<br/>map_merger,<br/>obstacle_bridge"]
 
-    subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
-      direction TB
-      COMP["Comportements<br/>exploration, trajectoires,<br/>détection d'objets"]
-      NAV["Navigation<br/>Nav2, slam_toolbox,<br/>filtre de zone"]
-      MISSION["Mission<br/>mission_manager,<br/>node_controller"]
-      PERC["Perception<br/>nuage vers scan, EKF"]
-    end
+    MISSION["Mission, go2_N/<br/>state_manager,<br/>node_controller"]
+    COMP["Comportements, go2_N/<br/>exploration, trajectoires,<br/>patrouilles"]
+    NAV["Navigation, go2_N/<br/>Nav2, slam_toolbox,<br/>zone, vides"]
+    PERC["Perception, go2_N/<br/>scan, EKF, cliff_guard,<br/>objets"]
   end
 
-  subgraph PLATEFORME["Plateforme,<br/>choisie au lancement"]
-    direction TB
-    SIM["Simulation<br/>Gazebo Harmonic,<br/>CHAMP,<br/>deux robots ou plus"]
-    REAL["Go2 X physiques<br/>SDK Unitree"]
+  subgraph PLATEFORME["Plateforme"]
+    SIM["Simulation, choisie au lancement<br/>Gazebo Harmonic, CHAMP"]
+    REAL["ou Go2 X physiques<br/>SDK Unitree"]
   end
 
-  OP -->|"navigateur"| FRONTEND
-  FRONTEND <-->|"HTTP : commandes<br/>Socket.IO : états"| BACKEND
-  BACKEND <-->|"WebSocket<br/>services de mission,<br/>robot_state"| RB
-  RB <--> AUTONOMIE
-  AUTONOMIE <-->|"vitesse,<br/>capteurs"| PLATEFORME
+  OP --> FE
+  OP ~~~ LLM
+  FE <-->|"HTTP, Socket.IO"| BE
+  LLM <-->|"HTTP"| BE
+  BE <-->|"WebSocket : missions, états, carte, battement"| RB
+  RB <--> MISSION
+  RB ~~~ COMP
+  RB ~~~ NAV
+  RB ~~~ PERC
+  RB <--> SHARED
+  PERC <-->|"vitesse, capteurs"| SIM
+  PERC <--> REAL

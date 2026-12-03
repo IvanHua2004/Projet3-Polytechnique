@@ -4,15 +4,15 @@ flowchart TB
   NAV["Navigateurs : ordinateur, tablette, téléphone (R.F.10)"]
 
   subgraph FRONT["Station au sol · conteneur frontend<br/>Angular 22 servi par nginx, port 8080"]
-    PAGES["Pages : Accueil, Robot Stats, Cartes,<br/>Missions (historique/rejeu), Analyses<br/>+ CommandBox, GeofencePanel, TrajectoryPlanner, ObstaclePalette"]
-    SERV["Services Angular : RobotData, MapData, MissionHistory,<br/>Trajectory, Geofence, Obstacle, SafetyAlert, Command,<br/>RobotSocketService (Socket.IO)"]
+    PAGES["Pages : Accueil, Robot Stats, Cartes,<br/>Missions (historique/rejeu), Analyses, Patrouille<br/>+ CommandBox, GeofencePanel, TrajectoryPlanner, ObstaclePalette,<br/>PatrolPlanner, PatrolGallery"]
+    SERV["Services Angular : RobotData, FleetCommand, MapData, MissionHistory,<br/>Trajectory, Geofence, Obstacle, SafetyAlert, Command, Patrol,<br/>SemanticObject, Simulation, RobotSocketService (Socket.IO)"]
     PAGES --> SERV
   end
 
   subgraph BACK["Station au sol · conteneur backend<br/>Flask + Flask-SocketIO, port 5050"]
     API["api_routes + schemas (Pydantic)<br/>routes REST /api/*"]
-    DOM["Services métier : fleet, path_planner (3 A*),<br/>nl_translator, command_executor, map_image"]
-    DB["Persistance TinyDB : mission_logger,<br/>mission_analysis, alert_logger, geofence"]
+    DOM["Services métier : fleet, path_planner (3 A*),<br/>nl_translator, command_executor, map_image, simulation"]
+    DB["Persistance TinyDB : mission_logger,<br/>mission_analysis, alert_logger, geofence<br/>+ patrol_snapshots (photos JPEG)"]
     SOCK["socket_events<br/>diffusion temps réel + surveillance OFFLINE (3 s)"]
     RC["robot_client (roslibpy)<br/>services et topics de chaque go2_N"]
     API --> DOM
@@ -33,7 +33,7 @@ flowchart TB
   SERV -- "HTTP REST /api/*" --> API
   SERV <-- "Socket.IO temps réel<br/>à tous les navigateurs" --> SOCK
   DOM <-->|"HTTP /api/chat"| MOD
-  RC <-->|"WebSocket rosbridge<br/>↓ services filtrés (mission, RTH, identify, trajectory, geofence, obstacles), topic heartbeat (1 Hz)<br/>↑ topics robot_state, trajectory_status, safety_alert, /map"| RB
+  RC <-->|"WebSocket rosbridge<br/>↓ services filtrés (mission, RTH, identify, trajectory, geofence, patrol, seuil batterie, obstacles, reset), topic heartbeat (1 Hz)<br/>↑ topics robot_state, trajectory_status, safety_alert, patrol_snapshot, semantic_objects, /map"| RB
 
   classDef outside fill:#bdbdbd,stroke:#333333,color:#111111
   class NAV,RB outside

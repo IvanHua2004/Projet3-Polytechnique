@@ -1,0 +1,22 @@
+%% Réinitialisation de la simulation sur un nouveau monde aléatoire, depuis l'interface (R.C.3).
+sequenceDiagram
+  actor OP as Opérateur
+  participant BE as Station au sol
+  participant RS as Noeud de réinitialisation
+  participant SR as sim_reset.sh
+  participant SUP as sim_supervisor.sh
+  participant L as Lancement
+
+  OP->>BE: « Réinitialiser la simulation », POST /api/simulation/reset
+  BE->>RS: /reset_simulation, std_srvs/Trigger, servi par reset_simulation_node
+  RS->>SR: lancé à part, après 1 s, avec --random
+  RS-->>BE: succès, « Réinitialisation lancée »
+  BE->>BE: annule le plan en cours, interrompt la mission
+  SR->>SUP: USR1, rester en vie
+  SR->>L: SIGTERM à tous les noeuds, SIGKILL après 5 s
+  Note over BE,RS: rosbridge se ferme : la station oublie la carte,<br/>la zone, les obstacles, les objets et les trajectoires
+  BE-)OP: simulation_reset
+  SR->>SUP: RTMIN, relancer sur un monde aléatoire
+  SUP->>L: exploration.launch.py, sans seed, randomize:=true
+  Note over L: nouveau monde, puis la séquence de lancement
+  BE->>BE: reconnexion à rosbridge, 5 s d'attente au plus
