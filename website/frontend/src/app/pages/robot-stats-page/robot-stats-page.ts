@@ -26,6 +26,7 @@ import { MissionCommandResult } from '@app/constants/interfaces/mission-command-
 import { RobotStat } from '@app/constants/interfaces/robot-stat.interface';
 import { MissionActionStatus } from '@app/constants/types/mission-action-status.type';
 import { RobotStatus } from '@app/constants/types/robot-status.type';
+import { SimulationWorld } from '@app/constants/types/simulation-world.type';
 import { FleetCommandService } from '@app/services/fleet-command.service';
 import { RobotDataService } from '@app/services/robot-data.service';
 import { SimulationService } from '@app/services/simulation.service';
@@ -100,6 +101,7 @@ export class RobotStatsPage {
   });
 
   protected readonly missionActionStatus = MissionActionStatus;
+  protected readonly simulationWorld = SimulationWorld;
   protected readonly robotStatus = RobotStatus;
   protected readonly statusLabel = ROBOT_STATUS_LABEL;
   protected readonly slopeLabel = SLOPE_LABEL;
@@ -109,6 +111,19 @@ export class RobotStatsPage {
 
   protected readonly selectedCount = this.robotData.selectedCount;
   protected readonly selectedNames = this.robotData.selectedNames;
+  // An identifying robot stays selected, but its state machine refuses a start until the
+  // gesture is over, so the fleet would leave without it.
+  protected readonly selectedIdentifyingNames = computed(() =>
+    this.robots()
+      .filter((robot) => this.robotData.isSelected(robot.id) && this.isIdentifying(robot))
+      .map((robot) => robot.name),
+  );
+  protected readonly canStartMission = computed(
+    () =>
+      this.selectedCount() > 0 &&
+      !this.missionRunning() &&
+      this.selectedIdentifyingNames().length === 0,
+  );
 
   constructor() {
     // On opening, and after each reset: the new robots are back to the default threshold.
@@ -170,7 +185,7 @@ export class RobotStatsPage {
   }
 
   protected startMission(): void {
-    if (this.selectedCount() === 0 || this.missionRunning()) {
+    if (!this.canStartMission()) {
       return;
     }
     const robotIds = this.robotData.selectedIdList();
@@ -236,9 +251,9 @@ export class RobotStatsPage {
     this.confirmingReset.set(false);
   }
 
-  protected confirmReset(): void {
+  protected confirmReset(world: SimulationWorld): void {
     this.confirmingReset.set(false);
-    this.simulation.reset();
+    this.simulation.reset(world);
   }
 
   protected dismissResetResult(): void {

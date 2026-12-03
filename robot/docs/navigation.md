@@ -84,7 +84,8 @@ frontiers — free cells next to unknown ones on `/map` — and sends the highes
 one to its Nav2 stack as a goal, re-evaluating every second until none is left.
 It only aims at frontiers the robot can reach through known free space, at a
 spot 0.35 m or more from obstacles, coordinates chosen goals with peers over
-`/exploration_goals` (and cliff blocks over `/exploration_drops`), and sets each
+`/exploration_goals` (cliff blocks over `/exploration_drops`, the end of the
+exploration over `/exploration_complete`), and sets each
 goal aside for 30 s once Nav2 reports it reached or failed. Each robot gets its
 own SLAM map (`/go2_N/map`), Nav2 stack, `frontier_explorer_node`,
 `state_manager_node`, and `node_controller`, while `map_merger` (`go2_nav`)
@@ -169,11 +170,37 @@ robots and their maps where Gazebo has them. See
 slam_toolbox defaults to the absolute `/map`, which would make Nav2's
 namespaced costmaps wait forever for their own map.
 
-The web dashboard can start or stop each robot independently as well. When no
-reachable frontier remains, that robot's `frontier_explorer_node` publishes
-`ExplorationStatus::SUCCEEDED` on `exploration_status`, and `state_manager_node`
-transitions the robot back to `IDLE` (or to `RETURNING` if exploration ended
-with `FAILED`). RViz displays `go2_1` by default; the shared TF tree contains
+The web dashboard can start or stop each robot independently as well. When the
+exploration ends, that robot's `frontier_explorer_node` cancels any goal still
+under way and publishes `ExplorationStatus::SUCCEEDED` on `exploration_status`,
+and `state_manager_node` halts the robot and transitions it back to `IDLE` (or
+to `RETURNING` if exploration ended with `FAILED`). It ends in three ways (R.F.4):
+
+- **The map is explored.** Frontiers never quite run out: the inside of walls
+  and obstacles stays unknown, seen through the lidar's gaps, and so do the
+  shadows behind obstacles. Each second, the explorer splits the unknown cells
+  of the merged `/map` into pockets and leaves aside those it could see no more
+  of: a pocket seen only through gaps of 0.5 m or less, however many (a leak),
+  or whose wider openings lie within 1 m of a goal this robot reached all but
+  0.5 m at most (it stood there and still could not see in: a crate face the
+  map drew free; a corridor it only reached the mouth of still counts),
+  and an enclosed one under 0.5 m² (a shadow) or with less than a tenth of its
+  border free (the inside of a wall or a crate). A pocket on the map's edge goes
+  on past it and always counts, unless it is a leak: the inside of a wall that
+  joins the outer walls reaches the edge too. With a safety zone, only its inside
+  counts. Once five checks in a row find nothing else left, the robot stops and
+  announces it on `/exploration_complete`, and every other exploring robot stops
+  too, wherever it is. The log gives the share of the map known.
+- **No goal is left for this robot**, ten searches in a row, one a second (a
+  frontier another robot is heading to still counts, one set aside after a
+  failed goal does not). The search goes on while a goal is under way, so a
+  robot does not walk on to a frontier another robot has already seen. This
+  only stops that robot: the rest of the map may still be open to the others.
+- **Ten goals fail in a row**, or the robot cannot enter the safety zone:
+  `FAILED`.
+
+A goal Nav2 accepts after the exploration dropped it, a stop crossing it on the
+way, is cancelled as soon as Nav2 answers. RViz displays `go2_1` by default; the shared TF tree contains
 every robot and `/map` holds the merged fleet map. For a headless run, use
 `gui:=false rviz:=false`.
 
@@ -335,6 +362,25 @@ and the collision monitor. The monitor holds a command once an obstacle is
 inside its zone for that motion, but its sources share the 0.45 m minimum
 range, so in simulation it does not see a wall beside the robot and does not
 hold the step away from it.
+
+**What the recoveries keep.** The sensors are blind near the robot: Gazebo's
+Velodyne returns nothing within 0.5 m and sits 0.2 m ahead of the centre, and
+the ground filter drops points within 0.45 m of it, so nothing is seen up to
+0.7 m ahead and 0.45 m to the sides and behind. An obstacle marked before the
+robot came that close cannot be marked again. The stock recoveries cleared
+both costmaps entirely, then Spin and BackUp checked only the local costmap,
+with the body as the 0.35 m circle of `robot_radius`. At the end of a corridor
+that is how a robot swung its hind legs onto a fire extinguisher, a 16 cm
+cylinder that fits between them, and trapped it there.
+
+So the tree clears with `ClearCostmapExceptRegion` instead, keeping a square
+with 2 m sides round the robot (`reset_distance` is the side, so at least 1 m
+in every direction, the blind zone and the escape's reach), and the escape is
+the only recovery left that moves the robot. Spin and the stock BackUp are
+gone from it: the lidar sees all round, so turning showed it nothing new, and
+the escape already backs away with the real body checked. Stale marks far from
+the robot are still cleared, and ones inside the square are cleared by the
+lidar's rays as soon as it can see them again.
 
 ## What was measured
 

@@ -38,7 +38,7 @@ from constants.trajectory import (
     TrajectoryMode,
     TrajectoryStatus,
 )
-from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE
+from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE, SimulationWorld
 from constants.slope import SLOPE_NAMES, Slope
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
@@ -107,6 +107,10 @@ def _semantic_report(robot_id, raw):
 
 def _distance(a, b):
     return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def _rounded(value, digits):
+    return None if value is None else round(float(value), digits)
 
 
 class RobotClient:
@@ -287,6 +291,39 @@ class RobotClient:
     def slopes(self) -> dict[str, Slope]:
         with self._status_lock:
             return {robot_id: self._slopes.get(robot_id, Slope.FLAT) for robot_id in self._robots}
+
+    def status_reports(self) -> list[dict]:
+        """What each robot last told, for the 1 Hz debug log (R.C.1); robots that never reported are left out.
+
+        `silentFor` is how long ago, in seconds, its last robot_state arrived: it grows while a robot is offline.
+        """
+        now = time.monotonic()
+        with self._status_lock:
+            return [self._status_report(robot_id, now - last_seen)
+                    for robot_id, last_seen in self._last_seen.items()]
+
+    def _status_report(self, robot_id: str, silent_for: float) -> dict:
+        status = self._status[robot_id]
+        position = self._positions.get(robot_id)
+        trajectory = self._trajectories.get(robot_id)
+        if trajectory is None or trajectory["status"] == TrajectoryStatus.IDLE:
+            following = None
+        else:
+            following = {"status": trajectory["status"], "patrol": trajectory["patrol"],
+                         "waypoint": trajectory["waypointIndex"] + 1, "waypointCount": trajectory["waypointCount"]}
+        return {
+            "robot": robot_id,
+            "state": status["state"],
+            "battery": _rounded(status["battery"], 1),
+            "position": None if position is None else {
+                "x": round(position["x"], 2), "y": round(position["y"], 2), "yaw": round(position["yaw"], 2)},
+            "missionDistance": _rounded(self._mission_distances.get(robot_id), 2),
+            "distanceToHome": _rounded(status.get("distanceToHome"), 2),
+            "slope": self._slopes.get(robot_id, Slope.FLAT),
+            "trajectory": following,
+            "reason": status.get("reason", ""),
+            "silentFor": round(silent_for, 1),
+        }
 
     def mark_silent_robots_offline(self):
         """Mark OFFLINE every robot silent for OFFLINE_TIMEOUT_SEC; return their ids."""
@@ -472,8 +509,8 @@ class RobotClient:
         response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
         return response["success"], response["message"]
 
-    def reset_simulation(self) -> tuple[bool, str]:
-        return self._call(self._reset_simulation, {}, SERVICE_TIMEOUT_SEC)
+    def reset_simulation(self, world: SimulationWorld) -> tuple[bool, str]:
+        return self._call(self._reset_simulation, {"world": str(world)}, SERVICE_TIMEOUT_SEC)
 
     def _interface(self, robot_id):
         return _RobotInterface(

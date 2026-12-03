@@ -1,0 +1,35 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+---
+%% Chaîne de commande d'un robot : une seule voie jusqu'à la plateforme, sujets relatifs à go2_N/.
+%% Rien ne publie après cliff_guard ; sans D455, la démarche lit cmd_vel directement.
+flowchart TB
+  EXP["frontier_explorer_node<br/>frontières"]
+  SM["state_manager<br/>retour, trajectoires,<br/>patrouilles, entrée en zone"]
+
+  subgraph NAV2["Nav2"]
+    BT["bt_navigator<br/>navigate_to_pose"]
+    PL["planner_server<br/>SmacPlanner2D"]
+    CT["controller_server<br/>MPPI"]
+    BH["behavior_server<br/>Escape, recul, rotation"]
+    VS["velocity_smoother"]
+    CM["collision_monitor<br/>polygone selon la vitesse"]
+  end
+
+  CG["cliff_guard<br/>arrêt avant un vide"]
+  GAIT["Démarche<br/>CHAMP en simulation,<br/>mode sport du SDK<br/>sur Go2 X"]
+
+  EXP -->|"action"| BT
+  SM -->|"action"| BT
+  BT --> PL
+  BT --> CT
+  BT --> BH
+  CT -->|"cmd_vel_nav"| VS
+  BH -->|"cmd_vel_nav"| VS
+  VS -->|"cmd_vel_smoothed"| CM
+  CM -->|"cmd_vel"| CG
+  SM -.->|"cmd_vel nul à l'arrêt"| CG
+  CG -->|"cmd_vel_safe"| GAIT
+  SM -.->|"body_pose, identification"| GAIT

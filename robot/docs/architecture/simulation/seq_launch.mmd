@@ -1,27 +1,31 @@
 %% Lancement de la simulation en une commande, avec un monde aléatoire (R.C.2, R.C.3).
 sequenceDiagram
-  participant OP as Opérateur
+  actor OP as Opérateur
+  participant C as Conteneur robot
   participant L as Lancement
-  participant G as Générateur
+  participant G as Générateur de mondes
   participant GZ as Gazebo
-  participant R as Robot simulé N
-  participant A as Autonomie N
+  participant R as Robot N
+  participant SM as state_manager N
 
-  OP->>L: docker compose up, ROBOTS=2, RANDOMIZE=true
-  L->>L: table des poses de départ
-  L->>G: graine, poses de départ
-  G->>G: tirages jusqu'à un monde valide
-  alt monde valide
-    G-->>L: monde SDF, graine dans l'en-tête
-  else aucun monde valide après 200 tirages
-    G-->>L: échec et raison
-    L-->>OP: arrêt, rien n'est lancé
+  OP->>C: docker compose up, LAUNCH_ARGS
+  C->>C: colcon build, puis sim_supervisor.sh
+  C->>L: ros2 launch go2_bringup exploration.launch.py
+  L->>L: poses de départ : world_init_x + (N − 1) × 2,5 m
+  alt aucun monde donné, ou seed, ou randomize
+    L->>G: generate_world.py --seed, --spawn pour chaque robot
+    G->>G: tirages jusqu'à un monde valide, 200 au plus
+    G-->>L: generated.sdf, graine dans l'en-tête
   end
-  L->>GZ: démarre avec le monde
-  loop pour chaque robot
-    L->>R: modèle sous go2_N/, pose de départ
+  L->>GZ: gz sim -r -s, puis la fenêtre si gui:=true
+  L->>L: rosbridge, map_merger, clock_relay,<br/>obstacle_bridge, reset_simulation_node
+  loop pour chaque robot go2_N
+    L->>R: robot.launch.py sous go2_N/
     R->>GZ: création du modèle à sa pose
-    R->>GZ: chargement des contrôleurs d'articulations
-    Note over R: debout, capteurs publiés, cmd_vel accepté
-    L->>A: démarrage, avec la même pose de départ
+    R->>R: ponts, CHAMP, EKF, rko_lio, cliff_guard, détection
+    R->>SM: démarrage, état NOT_READY
+    R->>GZ: contrôleurs d'articulations à 15 s et 25 s
+    L->>R: après 15 s, et 15 s de plus par robot : SLAM, Nav2, filtres du scan
   end
+  SM->>SM: contrôleur d'effort actif et Nav2 actif
+  SM-)OP: état IDLE, « En ligne » dans l'interface

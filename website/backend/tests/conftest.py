@@ -15,13 +15,15 @@ import socket_events
 from constants.geofence import GEOFENCE_TABLE
 from constants.mission import MISSIONS_TABLE
 from constants.safety_alert import ALERTS_TABLE
+from debug_log import DebugLogStore
 from patrol_snapshots import SnapshotStore
 
 
 @pytest.fixture(autouse=True)
-def empty_mission_store(monkeypatch):
-    """An in-memory store for each test, so that none of them writes to data/missions.json."""
+def empty_mission_store(monkeypatch, tmp_path):
+    """An in-memory store for each test, so that none of them writes to data/missions.json or data/debug_logs."""
     monkeypatch.setattr(extensions.mission_logger, "_missions", TinyDB(storage=MemoryStorage).table(MISSIONS_TABLE))
+    monkeypatch.setattr(extensions.mission_logger, "_debug_logs", DebugLogStore(str(tmp_path / "debug_logs")))
     monkeypatch.setattr(extensions.mission_logger, "_open_missions", {})
     monkeypatch.setattr(extensions.mission_logger, "_latest_map", None)
     monkeypatch.setattr(extensions.mission_logger, "_odometers", {})

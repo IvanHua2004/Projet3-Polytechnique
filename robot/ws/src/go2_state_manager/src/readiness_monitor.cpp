@@ -7,6 +7,8 @@
 #include <utility>
 
 #include "go2_state_manager/constants.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
+#include "lifecycle_msgs/msg/transition.hpp"
 
 namespace go2_state_manager
 {
@@ -21,6 +23,14 @@ ReadinessMonitor::ReadinessMonitor(rclcpp::Node & node, NavClient nav_client, Co
     nav2_wait_started_ = std::chrono::steady_clock::now();
     nav2_timer_ = node_.create_wall_timer(
       timing::NAV2_CHECK_PERIOD, std::bind(&ReadinessMonitor::check_nav2_active, this));
+    // Nav2 needs SLAM's map to come up. Where AMCL gives the map instead, no slam_toolbox
+    // answers and this check never does anything.
+    slam_get_state_client_ =
+      node_.create_client<lifecycle_msgs::srv::GetState>(services::SLAM_GET_STATE);
+    slam_change_state_client_ =
+      node_.create_client<lifecycle_msgs::srv::ChangeState>(services::SLAM_CHANGE_STATE);
+    slam_timer_ = node_.create_wall_timer(
+      timing::SLAM_CHECK_PERIOD, std::bind(&ReadinessMonitor::check_slam_state, this));
   }
   if (!config_.wait_for_controller.empty()) {
     list_controllers_client_ = node_.create_client<controller_manager_msgs::srv::ListControllers>(
@@ -155,6 +165,81 @@ void ReadinessMonitor::restart_nav2_if_still_inactive()
   nav2_manage_client_->async_send_request(
     request, [this](rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedFuture) {
       nav2_restart_pending_ = false;
+    });
+}
+
+void ReadinessMonitor::check_slam_state()
+{
+  if (slam_request_pending_ &&
+    std::chrono::steady_clock::now() - slam_request_sent_ > timing::SLAM_REQUEST_TIMEOUT)
+  {
+    slam_get_state_client_->prune_pending_requests();
+    slam_change_state_client_->prune_pending_requests();
+    slam_request_pending_ = false;
+  }
+  // An active Nav2 has had its map, so SLAM came up.
+  if (nav2_active_) {
+    slam_timer_->cancel();
+    return;
+  }
+  if (slam_request_pending_ || !slam_get_state_client_->service_is_ready()) {
+    return;
+  }
+  slam_request_pending_ = true;
+  slam_request_sent_ = std::chrono::steady_clock::now();
+  slam_get_state_client_->async_send_request(
+    std::make_shared<lifecycle_msgs::srv::GetState::Request>(),
+    [this](rclcpp::Client<lifecycle_msgs::srv::GetState>::SharedFuture future) {
+      slam_request_pending_ = false;
+      unstick_slam(future.get()->current_state.id);
+    });
+}
+
+void ReadinessMonitor::unstick_slam(std::uint8_t state)
+{
+  using lifecycle_msgs::msg::State;
+  using lifecycle_msgs::msg::Transition;
+  if (state == State::PRIMARY_STATE_ACTIVE) {
+    slam_timer_->cancel();
+    return;
+  }
+  // SLAM's lifecycle manager gives up on its whole bringup when one get_state answer comes
+  // late, as it does on a loaded machine, and leaves slam_toolbox where it was: then there is no
+  // map, Nav2's planner waits for one, and the robot stays NOT_READY. Nothing else ever turns
+  // SLAM off, so one stuck past the delay is taken the rest of the way here. Should the manager
+  // be only slow, one of the two transitions is refused and the next check sees where it went.
+  if (state != State::PRIMARY_STATE_UNCONFIGURED && state != State::PRIMARY_STATE_INACTIVE) {
+    slam_stuck_since_.reset();
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (!slam_stuck_since_ || slam_stuck_state_ != state) {
+    slam_stuck_state_ = state;
+    slam_stuck_since_ = now;
+    return;
+  }
+  if (now - *slam_stuck_since_ < std::chrono::duration<double>(config_.slam_stuck_delay) ||
+    !slam_change_state_client_->service_is_ready())
+  {
+    return;
+  }
+  slam_stuck_since_.reset();
+  const bool unconfigured = state == State::PRIMARY_STATE_UNCONFIGURED;
+  RCLCPP_WARN(
+    node_.get_logger(), "SLAM is still %s after %.0f s, its bringup was aborted: %s it",
+    unconfigured ? "unconfigured" : "inactive", config_.slam_stuck_delay,
+    unconfigured ? "configuring" : "activating");
+  auto request = std::make_shared<lifecycle_msgs::srv::ChangeState::Request>();
+  request->transition.id =
+    unconfigured ? Transition::TRANSITION_CONFIGURE : Transition::TRANSITION_ACTIVATE;
+  slam_request_pending_ = true;
+  slam_request_sent_ = now;
+  slam_change_state_client_->async_send_request(
+    request, [this](rclcpp::Client<lifecycle_msgs::srv::ChangeState>::SharedFuture future) {
+      slam_request_pending_ = false;
+      if (!future.get()->success) {
+        RCLCPP_WARN(node_.get_logger(), "SLAM refused the transition, checking it again");
+      }
     });
 }
 

@@ -23,6 +23,12 @@ MISSION_IDS_PATTERN = r"\d+(,\d+)*"
 TELEMETRY_PERIOD_SEC = 5.0
 # A robot standing still reports a pose that jitters: shorter moves are not counted as distance.
 MIN_STEP_M = 0.05
+# The debug log (R.C.1): every robot's state, battery, pose and distances, written to the backend's output and
+# saved with its running mission at 1 Hz, in a JSON Lines file per mission, in a folder next to the database.
+DEBUG_LOG_PERIOD_SEC = 1.0
+DEBUG_LOG_FOLDER = "debug_logs"
+DEBUG_LOG_EXTENSION = ".jsonl"
+DEBUG_LOGGER_NAME = "debug_log"
 
 
 class MissionKind(StrEnum):

@@ -1,29 +1,30 @@
-%% Déploiement de la simulation sur le poste de la station.
+---
+config:
+  flowchart:
+    wrappingWidth: 220
+---
+%% Déploiement de la simulation sur le poste de la station. Diagramme horizontal.
 flowchart LR
-  subgraph POSTE["Poste de la station au sol, Linux"]
-    direction LR
-    NAV["Navigateur"]
-    WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
+  NAV["Navigateur"]
+  WEB["Station au sol<br/>frontend 8080,<br/>backend 5050"]
 
-    subgraph ROBOT["docker compose robot, réseau hôte<br/>ROS 2 Jazzy, Gazebo Harmonic"]
-      direction TB
-      RB["rosbridge 9090"]
-      AUT["Autonomie<br/>go2_1/, go2_2/"]
-      SIM["Ponts, CHAMP, ajout d'obstacles<br/>go2_1/, go2_2/"]
-      GZS["Serveur Gazebo<br/>physique, capteurs"]
-      GZC["Fenêtre Gazebo"]
-    end
-
-    X11["Affichage de l'hôte, X11"]
-    VOL["Dossier ws/ monté<br/>mondes générés"]
+  subgraph ROBOT["Conteneur robot, réseau hôte"]
+    RB["rosbridge<br/>9090"]
+    AUT["Autonomie<br/>go2_1/, go2_2/"]
+    SIM["Ponts, CHAMP,<br/>obstacle_bridge,<br/>clock_relay"]
+    GZC["Fenêtre<br/>Gazebo"]
+    GZS["Serveur Gazebo<br/>physique, capteurs"]
   end
 
-  NAV --> WEB
+  VOL["robot/ws sur /home/ws<br/>mondes générés,<br/>journaux"]
+  X11["Affichage de l'hôte<br/>X11, /dev/dri"]
+
+  NAV -->|"HTTP"| WEB
   WEB -->|"WebSocket"| RB
   RB -->|"DDS local"| AUT
-  RB -->|"DDS local"| SIM
+  RB --> SIM
   AUT -->|"DDS local"| SIM
   SIM -->|"gz-transport<br/>127.0.0.1"| GZS
   GZC --> GZS
-  GZC --> X11
   GZS --> VOL
+  GZC --> X11

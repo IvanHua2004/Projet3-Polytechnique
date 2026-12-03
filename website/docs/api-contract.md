@@ -87,7 +87,8 @@ Coordinates are expressed in metres in the shared `map` frame:
 | POST | `/api/missions/save` | Persist a completed mission's summary |
 | GET | `/api/missions` | List past missions, sortable by any saved attribute (R.F.12) |
 | GET | `/api/missions/:id` | Mission detail |
-| GET | `/api/missions/:id/logs` | Debug log, on demand only (R.C.1) |
+| GET | `/api/missions/:id/logs` | Event log: state changes and alerts (R.C.1) |
+| GET | `/api/missions/:id/debug-log` | 1 Hz debug log, on demand only: each robot's state, battery, pose and distances every second (R.C.1); `?robot=` keeps one robot → 200 `{ id, periodSec, samples }`, 404 unknown mission |
 | DELETE | `/api/missions/:id` | Delete a mission that is over → 200 `{ id, message }`, 404 unknown, 409 still running |
 | DELETE | `/api/missions` | Delete every mission that is over, or only those of `?ids=1,2,3`; running and unknown ones are skipped, so `deleted` may be 0 → 200 `{ deleted, message }`; 400 unless `ids` is digits and commas (an empty `?ids=` included, never read as every mission) |
 | GET | `/api/missions/:id/map` | Saved map, for replay (R.F.8, R.F.17) |
@@ -147,6 +148,7 @@ Coordinates are expressed in metres in the shared `map` frame:
 | `POST` | `/api/missions/return-to-base` | *(Aliases: `/api/mission/return-to-base`, `/api/mission/return_home`)* Remove the fleet safety zone and command every non-returning robot to return to its start pose (R.F.6) |
 | `GET` | `/api/missions` | List recorded missions with `?limit=&sort=&order=` (`sort`: `date`\|`duration`\|`robots`\|`distance`, `order`: `desc`\|`asc`) (R.F.12) |
 | `GET` | `/api/missions/:id/logs` | Fetch full mission details and chronological debug event log on demand (R.C.1) |
+| `GET` | `/api/missions/:id/debug-log` | Fetch the mission's 1 Hz debug log on demand, `?robot=` for one robot (R.C.1) |
 | `GET` | `/api/missions/:id/map` | Fetch the saved occupancy map PNG and metadata for a finished mission (R.F.8, R.F.17) |
 | `GET` | `/api/missions/analysis` | Comparative metrics across completed missions, oldest first, for the **Analyses** page (R.F.16) |
 | `DELETE` | `/api/missions/:id` | Delete one finished mission (`200`, `404` unknown, `409` still running) |
@@ -204,6 +206,30 @@ Coordinates are expressed in metres in the shared `map` frame:
   "duration": 125,
   "robots": ["go2_1", "go2_2"],
   "status": "finished"
+}
+
+// GET /api/missions/3/debug-log?robot=go2_1: one sample per robot in the mission each second (R.C.1).
+// position is in the map frame (yaw in radians) and null without a pose; trajectory is null unless the
+// robot follows a manual trajectory or a patrol; silentFor is the age of its last robot_state, in seconds.
+// → 200
+{
+  "id": 3,
+  "periodSec": 1.0,
+  "samples": [
+    {
+      "at": "2026-10-30T18:02:16.004+00:00",
+      "robot": "go2_1",
+      "state": "EXPLORING",
+      "battery": 87.3,
+      "position": { "x": 1.23, "y": -0.46, "yaw": 1.57 },
+      "missionDistance": 12.35,
+      "distanceToHome": 4.2,
+      "slope": "FLAT",
+      "trajectory": null,
+      "reason": "",
+      "silentFor": 0.4
+    }
+  ]
 }
 
 // GET /api/missions/3/map
@@ -340,7 +366,7 @@ Forwards obstacle placement and removal to `obstacle_bridge` (`/spawn_obstacle`,
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/simulation/reset` | Relaunch the simulation on a new random world, in the same container, through the robot's `/reset_simulation` (`std_srvs/srv/Trigger`). `200` accepted, `409` refused (already resetting, or a launch not under `sim_supervisor.sh`), `503` unreachable → `{ accepted, message }` |
+| `POST` | `/api/simulation/reset` | Body `{ world? }`: `"random"` (default) relaunches the simulation on a new random world (R.C.3), `"tunnels"` on the course's `tunnels.sdf`, with its hills and the drop off its gallery. In the same container, through the robot's `/reset_simulation` (`go2_msgs/srv/ResetSimulation`). `200` accepted, `400` unknown world, `409` refused (already resetting, or a launch not under `sim_supervisor.sh`), `503` unreachable → `{ accepted, message }` |
 
 Running missions are closed as interrupted, with their map, and the battery threshold goes back to its default. Once the old simulation is gone, the live map, obstacles, semantic objects, trajectories and safety zone are forgotten and `simulation_reset` is sent.
 
@@ -411,12 +437,14 @@ All real-time streams share a single Socket.IO connection on port `5050` (`websi
 | `command_progress` | `{ step, status, message }` | Step-by-step execution updates (`running`, `done`, `failed`, `cancelled`) and final plan summary (`step: null`) |
 | `slope_update` | `{ id, slope }` | `FLAT`, `UP` or `DOWN` (R.F.28), on every change and on connect |
 | `simulation_reset` | *(none)* | The old simulation is gone: the dashboard forgets its map and everything placed on it |
+| `debug_log_update` | `[{ missionId, samples }, …]` | Each round of the 1 Hz debug log (R.C.1), as saved in each running mission; nothing while no mission runs |
 | `semantic_objects_update` | `[object, …]` | Semantic objects detected by the fleet, on every change and on connect |
 | `state_update` | `{ id, state, reason? }` | On every state change. `reason` only with `ERROR`, when the robot gave one (e.g. its fall) |
 | `battery_update` | `{ id, battery }` | On every battery change |
 | `position_update` | `{ id, position }` | On every position change |
 | `obstacles_update` | `[obstacle, …]` | The dashboard's obstacles, after every add or removal and on connect |
 | `missions_update` | none | A mission started, recorded an event or was deleted: the dashboard fetches the missions again |
+| `debug_log_update` | `[{ missionId, samples }, …]` | One second of the debug log (R.C.1), samples in the shape of `GET /api/missions/:id/debug-log`: the open mission's table follows it |
 | `safety_alert` | `alert` | A robot stopped itself; see Safety alerts above. Once per stop, not on connect |
 | `patrol_snapshot` | `snapshot` | A patrolling robot photographed a checkpoint, in the shape of `GET /api/missions/:id/snapshots` (R.F.29) |
 | `geofence_update` | `{ zone }` | The fleet's safety zone, `null` for none, after every change and on connect |
@@ -484,6 +512,7 @@ One shared map per mission (not per-robot).
 
 - **TinyDB files (`website/backend/data/`):**
   - `missions.json` : mission start timestamp, participating robots, chronological state & safety events, per-robot `mission_distance`, final base64 PNG map snapshot, and 5 s telemetry samples `{ robot, at, battery, distance }`.
+  - `debug_logs/<mission id>.jsonl` : the mission's 1 Hz debug log (R.C.1), one sample a line, deleted with its mission.
   - `alerts.json` : timestamped safety alerts across sessions.
   - `geofence.json` : active fleet safety zone across backend restarts.
 - **Fleet auto-RTH propagation (`fleet.py`, R.F.7):** whenever any robot transitions to `RETURNING` (for instance, hitting its battery threshold), the backend removes the active safety zone and commands the rest of the fleet to return to base as well.
@@ -512,11 +541,13 @@ the robots from `ROBOT_IDS` in `constants/server.py`.
 | frontend → backend | HTTP | `POST /api/robots/:id/identify` | none → `{ id, accepted, message }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions?limit=&sort=&order=` | none → `{ missions, total }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/logs` | none → `{ id, startedAt, events, distances, duration, robots, status }` | `api_routes.py` |
+| frontend → backend | HTTP | `GET /api/missions/:id/debug-log` | `?robot=` → `{ id, periodSec, samples }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET /api/missions/:id/map` | none → `{ image, width, height, resolution, origin }` | `api_routes.py` |
 | frontend → backend | HTTP | `GET`, `POST`, `DELETE /api/obstacles` | see Obstacles above | `api_routes.py` |
 | backend → robot | rosbridge service | `/spawn_obstacle`, `/remove_obstacle` | `go2_msgs/srv/SpawnObstacle`, `RemoveObstacle` | `robot_client.py` → `obstacle_bridge.cpp` |
 | backend → frontend | Socket.IO | `obstacles_update` | `[obstacle, …]` | `socket_events.py` → `robot-socket.service.ts` |
 | backend → frontend | Socket.IO | `missions_update` | none | `socket_events.py` → `robot-socket.service.ts` |
+| backend → frontend | Socket.IO | `debug_log_update` | `[{ missionId, samples }, …]` | `socket_events.py` → `robot-socket.service.ts` → `mission-detail.ts` |
 | robot → backend | rosbridge topic | `/{robot_id}/safety_alert` | `go2_msgs/msg/SafetyAlert` `{ robot_id, cause, stamp, distance, has_position, x, y }` | `cliff_guard_node.cpp`, `go2_state_manager/src/state_manager_rules.cpp` → `robot_client.py` |
 | backend → frontend | Socket.IO | `safety_alert` | `{ id, robot, cause, at, distance, position }` | `socket_events.py` → `robot-socket.service.ts` |
 | frontend → backend | HTTP | `GET /api/alerts?limit=` | none → `{ alerts, total }` | `api_routes.py` |
@@ -589,6 +620,27 @@ in the mission's `telemetry` list: `{ robot, at, battery, distance }`.
 That distance, used by the analyses below, is summed by the backend from the positions of
 `robot_state`, apart from `mission_distance`; moves under 5 cm are
 ignored, as a robot standing still reports a pose that jitters.
+
+The debug log (R.C.1) runs at 1 Hz, from a background task of the backend
+(`log_fleet_status` in `socket_events.py`). Each second it takes what every robot
+that has reported at least once last said (`RobotClient.status_reports()`) and:
+
+- writes one line per robot to the backend's output, on the `debug_log` logger, so
+  `docker compose logs -f backend` follows the fleet second by second:
+  `go2_1 | EXPLORING | battery 87.3 % | x=1.23 y=-0.46 yaw=1.57 rad | travelled 12.35 m | home 4.20 m | slope FLAT | last report 0.4 s ago`;
+- appends the same reports, one JSON object a line, to `data/debug_logs/<mission id>.jsonl` for
+  each robot in a running mission (`DebugLogStore` in `debug_log.py`). Not in `missions.json`:
+  TinyDB rewrites its whole file at each write, which a sample a second would make grow with every
+  mission. `GET /api/missions/:id/debug-log` serves it, and the "Missions" page shows it under the
+  event log ("Chaque seconde"), fetched only when the operator opens it, with a JSON export.
+  Deleting the mission deletes it;
+- sends the samples it saved as `debug_log_update`, so the table of a running mission grows each
+  second without fetching the file again. After a reconnection or a `missions_update`, the page
+  fetches the saved log once more, for the rounds it missed.
+
+A robot's sample keeps coming while it is offline, with `silentFor` growing, so a gap
+in what it reported shows in the log. The robot's state manager writes its own line
+every second too, from the robot's side (see `robot/docs/web-bridge.md`).
 
 ### Comparative analyses (R.F.16)
 

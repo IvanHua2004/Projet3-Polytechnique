@@ -141,10 +141,29 @@ could not move. Nav2's action server alone is not enough either, as it is up a
 few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
 not come up within `nav2_service_grace` (60 s, a state manager parameter) is
 taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
-unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
+unselectable, and `start_mission` and `return_home` refuse it. Nav2 cannot come
+up without its map, and SLAM's own bringup can stop halfway on a loaded machine:
+a `slam_toolbox` still unconfigured or inactive after `slam_stuck_delay` (20 s)
+is configured or activated by the state manager. A robot stuck
 there had its Nav2 abort its own bringup, which leaves the servers up but
 inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
+
+## Debug log (R.C.1)
+
+Every second, `state_manager_node` logs one line at `INFO` with what it
+publishes on `robot_state` and what only the robot knows (`src/status_line.cpp`,
+throttled to `STATUS_LOG_THROTTLE_MS` on the node's clock):
+
+```text
+[go2_1] EXPLORING | battery 87.3 % (returns at 30.0 %) | odom x=1.23 y=-0.46 yaw=1.57 rad | travelled 12.35 m | home 4.20 m | slope FLAT | ground station OK
+```
+
+The pose is the odometry's: `node_controller` turns it into the map frame for
+the backend. `waypoint i/n` appears during a manual trajectory or a patrol, and
+`reason:` in `ERROR`. State transitions are logged by name too
+(`State transition: EXPLORING -> IDLE`). The backend keeps its own 1 Hz log, in
+the map frame, saved with each mission: see `website/docs/api-contract.md`.
 
 ## Identify (R.F.1)
 
@@ -278,7 +297,8 @@ To ensure safe and predictable operation, the autonomy layer (`go2_state_manager
    - When the web server is intentionally killed or stopped during an active mission, this fallback triggers automatically within 3 seconds.
 
 2. **Autonomy Layer ↔ Robot Platform**:
-   - Monitored via `/odom` timestamps. If odometry ceases for longer than `odom_timeout_seconds` (default: 2.0 s), the autonomy layer detects communication loss with the robot base.
+   - Monitored via `odom/raw` and `imu/data`. If either stops for longer than `odom_timeout_seconds` (default: 2.0 s), the autonomy layer detects communication loss with the robot base.
+   - The timeout is measured on the node clock, which is the simulation time in Gazebo (`use_sim_time`) and the system time on the real robot. A simulator that stalls under load freezes its clock along with its sensors, so it is not mistaken for a lost robot.
    - Because navigation without odometry is unsafe, the robot unconditionally executes a safe stop (zero velocity, neutral pose) and transitions to `ERROR`. New missions are rejected until odometry is restored.
 
 ## When nothing happens

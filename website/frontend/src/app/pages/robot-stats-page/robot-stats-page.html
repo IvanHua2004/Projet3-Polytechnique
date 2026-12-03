@@ -266,12 +266,24 @@
     @if (confirmingReset()) {
       <div class="reset-confirm" role="alertdialog" aria-label="Réinitialiser la simulation">
         <span class="reset-text">
-          Relancer la simulation sur une nouvelle carte aléatoire ? Les missions en cours seront
-          interrompues, et la carte, les obstacles et la zone de sécurité effacés.
+          Sur quelle carte relancer la simulation ? Les missions en cours seront interrompues, et la
+          carte, les obstacles et la zone de sécurité effacés.
         </span>
         <button type="button" class="reset-cancel" (click)="cancelReset()">Annuler</button>
-        <button type="button" class="reset-confirm-btn" (click)="confirmReset()">
-          Réinitialiser
+        <button
+          type="button"
+          class="reset-confirm-btn reset-tunnels-btn"
+          title="Tunnels du cours, avec des collines et une galerie surélevée"
+          (click)="confirmReset(simulationWorld.Tunnels)"
+        >
+          Collines et dénivelé
+        </button>
+        <button
+          type="button"
+          class="reset-confirm-btn reset-random-btn"
+          (click)="confirmReset(simulationWorld.Random)"
+        >
+          Nouvelle carte aléatoire
         </button>
       </div>
     }
@@ -291,6 +303,9 @@
         Mission en cours : terminez-la avant d'en lancer une autre.
       } @else if (selectedCount() < 1) {
         Sélectionnez au moins 1 robot pour lancer une mission.
+      } @else if (selectedIdentifyingNames().length > 0) {
+        Identification en cours ({{ selectedIdentifyingNames().join(', ') }}) : attendez qu'elle se
+        termine avant de lancer la mission.
       } @else {
         {{ selectedCount() }} robot{{ selectedCount() > 1 ? 's' : '' }} sélectionné{{
           selectedCount() > 1 ? 's' : ''
@@ -321,7 +336,7 @@
       <button
         type="button"
         class="reset-btn"
-        title="Relancer la simulation sur une nouvelle carte aléatoire"
+        title="Relancer la simulation sur une nouvelle carte aléatoire ou sur celle des collines"
         [disabled]="resetting() || confirmingReset()"
         (click)="askReset()"
       >
@@ -337,11 +352,7 @@
       @if (missionRunning()) {
         <button class="stop-mission-btn" (click)="stopMission()">Terminer la mission</button>
       } @else {
-        <button
-          class="start-mission-btn"
-          [disabled]="selectedCount() === 0"
-          (click)="startMission()"
-        >
+        <button class="start-mission-btn" [disabled]="!canStartMission()" (click)="startMission()">
           Lancer la mission
         </button>
       }

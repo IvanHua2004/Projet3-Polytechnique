@@ -1,0 +1,36 @@
+%% Intégration continue GitLab (.gitlab-ci.yml) : demandes de fusion, branches et étiquettes.
+%% Les linters du robot sont des tests ament : colcon test les exécute dans robot:verify.
+flowchart TB
+  PUSH(["Envoi : branche,<br/>fusion, étiquette"])
+
+  subgraph QUALITY["Étape quality"]
+    direction LR
+    FL["frontend:lint<br/>eslint, prettier"]
+    BL["backend:lint<br/>ruff"]
+  end
+
+  subgraph VERIFY["Étape verify"]
+    direction LR
+    FV["frontend:verify<br/>Vitest, build<br/>de production"]
+    BV["backend:verify<br/>compileall,<br/>pytest"]
+    RV["robot:verify<br/>image Docker,<br/>colcon build et test"]
+  end
+
+  subgraph PACKAGE["Étape package"]
+    direction LR
+    WI["website:images<br/>frontend, backend<br/>branche par défaut,<br/>étiquette"]
+    RI["robot:image<br/>branche par défaut,<br/>étiquette"]
+  end
+
+  REG[("Registre GitLab<br/>robot, frontend, backend<br/>:sha, :cache, :étiquette")]
+
+  PUSH --> FL
+  PUSH --> BL
+  PUSH -->|"sans attendre"| RV
+  FL --> FV
+  BL --> BV
+  FV --> WI
+  BV --> WI
+  RV --> RI
+  WI --> REG
+  RI --> REG

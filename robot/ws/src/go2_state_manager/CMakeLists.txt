@@ -10,6 +10,7 @@ find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
 find_package(go2_nav REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -27,6 +28,7 @@ set(STATE_MANAGER_DEPENDENCIES
   controller_manager_msgs
   geometry_msgs
   go2_msgs
+  lifecycle_msgs
   nav2_msgs
   nav_msgs
   rclcpp
@@ -68,6 +70,7 @@ add_library(state_manager_math STATIC
   src/identify_gesture.cpp
   src/pose_math.cpp
   src/slope_detector.cpp
+  src/status_line.cpp
 )
 set_target_properties(state_manager_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(state_manager_math PUBLIC include)
@@ -93,6 +96,8 @@ install(TARGETS state_manager_component
 if(BUILD_TESTING)
   find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_ros REQUIRED)
+  find_package(rosgraph_msgs REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_pep257 REQUIRED)
   find_package(ament_cmake_uncrustify REQUIRED)
@@ -111,7 +116,9 @@ if(BUILD_TESTING)
     go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
-  ament_add_gtest(test_state_manager
+  # The ROS tests get a domain of their own: they publish /clock and robot topics, which
+  # would otherwise reach a simulation running on the same machine, and vice versa.
+  ament_add_ros_isolated_gtest(test_state_manager
     test/test_battery.cpp
     test/test_fall.cpp
     test/test_fallback.cpp
@@ -122,14 +129,16 @@ if(BUILD_TESTING)
     test/test_odometry.cpp
     test/test_patrol.cpp
     test/test_return_home.cpp
+    test/test_slam_activation.cpp
     test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp
     TIMEOUT 300
   )
   target_link_libraries(test_state_manager state_manager_testable)
+  ament_target_dependencies(test_state_manager rosgraph_msgs)
 
-  ament_add_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
+  ament_add_ros_isolated_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
   target_link_libraries(test_patrol_mapping state_manager_testable)
 
   ament_add_gtest(test_state_manager_math
@@ -142,6 +151,7 @@ if(BUILD_TESTING)
     test/test_pose_math.cpp
     test/test_progress.cpp
     test/test_slope_detector.cpp
+    test/test_status_line.cpp
   )
   target_link_libraries(test_state_manager_math state_manager_math)
 endif()

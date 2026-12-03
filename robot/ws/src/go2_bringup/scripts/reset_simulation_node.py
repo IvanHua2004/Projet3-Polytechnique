@@ -5,12 +5,19 @@ import os
 import subprocess
 import sys
 
+from go2_msgs.srv import ResetSimulation
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_srvs.srv import Trigger
 
 RESET_SCRIPT = "/sim_reset.sh"
+# Each world the dashboard offers: the flag sim_reset.sh takes, and its name in
+# the answer. An empty request keeps the reset a new random world, as it was.
+WORLDS = {
+    "": ("--random", "une nouvelle carte aléatoire"),
+    "random": ("--random", "une nouvelle carte aléatoire"),
+    "tunnels": ("--tunnels", "la carte des collines et du dénivelé"),
+}
 # For the answer to reach the dashboard before rosbridge is killed.
 ANSWER_DELAY_SEC = 1
 
@@ -22,14 +29,17 @@ class ResetSimulationNode(Node):
         """Create the service."""
         super().__init__("reset_simulation_node")
         self._started = False
-        self.create_service(Trigger, "/reset_simulation", self._on_reset)
+        self.create_service(ResetSimulation, "/reset_simulation", self._on_reset)
 
-    def _on_reset(self, _request, response):
-        response.success, response.message = self._reset()
+    def _on_reset(self, request, response):
+        response.success, response.message = self._reset(request.world)
         self.get_logger().info(response.message)
         return response
 
-    def _reset(self):
+    def _reset(self, world):
+        if world not in WORLDS:
+            return False, f"Carte inconnue : {world}"
+        flag, name = WORLDS[world]
         if self._started:
             return False, "Une réinitialisation est déjà en cours"
         if not os.environ.get("SIM_SUPERVISED") or not os.path.exists(RESET_SCRIPT):
@@ -40,11 +50,11 @@ class ResetSimulationNode(Node):
         os.makedirs(log_dir, exist_ok=True)
         with open(os.path.join(log_dir, "sim_reset.log"), "w", encoding="utf-8") as log:
             subprocess.Popen(
-                ["bash", "-c", f"sleep {ANSWER_DELAY_SEC}; exec bash {RESET_SCRIPT} --random"],
+                ["bash", "-c", f"sleep {ANSWER_DELAY_SEC}; exec bash {RESET_SCRIPT} {flag}"],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True)
         self._started = True
-        return True, "Réinitialisation lancée sur une nouvelle carte aléatoire"
+        return True, f"Réinitialisation lancée sur {name}"
 
 
 def main():

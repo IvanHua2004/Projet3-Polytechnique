@@ -29,6 +29,7 @@ from socket_events import (  # noqa: E402
     emit_slope_update,
     emit_semantic_objects_update,
     emit_trajectory_update,
+    log_fleet_status,
     resend_geofence,
     watch_for_offline_robots,
 )
@@ -55,5 +56,6 @@ if __name__ == "__main__":
     socketio.start_background_task(watch_for_offline_robots)
     socketio.start_background_task(broadcast_robot_positions)
     socketio.start_background_task(broadcast_ground_station_heartbeats)
+    socketio.start_background_task(log_fleet_status)
     logger.info("Starting backend on %s:%s", HOST, PORT)
     socketio.run(app, host=HOST, port=PORT)

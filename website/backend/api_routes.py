@@ -23,6 +23,7 @@ from constants.http_status import (
     SERVER_ERROR_CODE,
 )
 from constants.mission import (
+    DEBUG_LOG_PERIOD_SEC,
     DEFAULT_ALGORITHM_ID,
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_MISSION_SORT,
@@ -75,6 +76,7 @@ from schemas import (
     CommandPlanSchema,
     GeofenceSchema,
     PatrolSchema,
+    SimulationResetSchema,
     TrajectorySchema,
     is_number,
     parse_mission_ids,
@@ -325,6 +327,15 @@ def get_mission_logs(mission_id: int) -> RouteResponse:
     return jsonify(mission)
 
 
+@api.route("/api/missions/<int:mission_id>/debug-log", methods=["GET"])
+def get_mission_debug_log(mission_id: int) -> RouteResponse:
+    """The mission's 1 Hz debug log (R.C.1), on demand only: ?robot= keeps one robot's samples."""
+    samples = mission_logger.debug_log(mission_id, request.args.get("robot"))
+    if samples is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
+    return jsonify(id=mission_id, periodSec=DEBUG_LOG_PERIOD_SEC, samples=samples)
+
+
 @api.route("/api/missions/<int:mission_id>/snapshots", methods=["GET"])
 def get_mission_snapshots(mission_id: int) -> RouteResponse:
     snapshots = mission_logger.snapshots(mission_id)
@@ -550,7 +561,11 @@ def stop_patrol() -> JsonResponse:
 def reset_simulation() -> JsonResponse:
     global _battery_threshold
     try:
-        accepted, message = simulation.reset()
+        world = SimulationResetSchema.model_validate(request.get_json(silent=True) or {}).world
+    except ValidationError as error:
+        return jsonify(accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
+    try:
+        accepted, message = simulation.reset(world)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
     except RobotUnavailable as error:
         accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE

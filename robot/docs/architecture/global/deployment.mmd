@@ -1,0 +1,35 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 300
+---
+%% Déploiement : machines, services docker compose, images, ports et volumes (R.C.2, R.L.4).
+%% Un seul « docker compose up » à la racine inclut robot/docker-compose.yml,
+%% robot/docker-compose.system.yml et website/docker-compose.yml (projet inf3995-102).
+%% Mise en page par rangées : aucun lien à l'intérieur d'une rangée, pour garder ses noeuds côte à côte.
+flowchart TB
+  CLIENTS["Navigateurs : ordinateur, tablette, téléphone"]
+
+  subgraph POSTE["Poste de la station, Linux"]
+    subgraph WEB["Réseau Docker du projet"]
+      FE["frontend<br/>node:26-alpine, puis nginx<br/>port 8080 vers 80"]
+      BE["backend<br/>python:3.12-slim, port 5050<br/>démarre une fois le modèle prêt<br/>monte backend/ : data/, TinyDB, photos"]
+      OL["ollama<br/>ollama/ollama:0.40.16<br/>127.0.0.1:11434<br/>volume ollama : qwen2.5:3b"]
+    end
+
+    subgraph HOSTNET["Réseau de l'hôte"]
+      RS["reset, profil tools<br/>même image, espace PID<br/>du robot, sim_reset.sh"]
+      RO["robot, conteneur go2_robot<br/>inf3995-102/robot:jazzy<br/>colcon build, puis sim_supervisor.sh<br/>et exploration.launch.py"]
+      HR["Montages de l'hôte<br/>robot/ws sur /home/ws :<br/>sources, build, journaux, mondes<br/>X11, /dev/dri"]
+    end
+  end
+
+  GO2["Go2 X n° 1 et 2, SDK Unitree, réseau de l'Agence"]
+
+  CLIENTS -->|"HTTP 8080"| FE
+  CLIENTS ~~~ BE
+  CLIENTS ~~~ OL
+  BE -->|"WebSocket 9090"| RO
+  RS -.->|"signaux"| RO
+  OL ~~~ HR
+  RO <-->|"SDK Unitree"| GO2

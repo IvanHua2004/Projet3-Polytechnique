@@ -13,7 +13,7 @@ Application Web autonome (*standalone*) développée avec **Angular 22**, **Type
 | `/` | `MainPage` | Page d'accueil et navigation rapide vers les vues opérationnelles |
 | `/robot-stats` | `RobotStatsPage` | Contrôle de la flotte (sélection des robots, lancement/arrêt de mission, retour à la base, identification R.F.1), état temps réel et configuration du seuil de batterie (R.F.7) |
 | `/cartes` | `CartePage` | Carte d'occupation fusionnée en direct (R.F.8, R.F.9), poses des robots, tracé de trajectoires par points de passage (R.F.13), sélection parmi 3 chemins candidats A* (R.F.14), zone de sécurité rectangulaire (R.F.19) et palette d'obstacles simulés (R.F.18) |
-| `/missions` (`/history`) | `MissionHistoryPage` | Historique persistant triable (R.F.12), suppression unitaire/multiple, consultation sur demande des journaux d'événements (R.C.1) et rejeu de la carte finale (R.F.17) |
+| `/missions` (`/history`) | `MissionHistoryPage` | Historique persistant triable (R.F.12), suppression unitaire/multiple, consultation sur demande des journaux d'événements et du journal de débogage à 1 Hz, exportable en JSON (R.C.1) et rejeu de la carte finale (R.F.17) |
 | `/analysis` | `AnalysisPage` | Analyses comparatives inter-missions (R.F.16) : vitesse d'exploration ($\text{m}^2/\text{min}$) et courbes de batterie selon la distance parcourue ($\text{m}/\%$) |
 
 ### Composants réutilisables (`src/app/components/`)
