@@ -10,6 +10,7 @@ find_package(controller_manager_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(go2_msgs REQUIRED)
 find_package(go2_nav REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -26,6 +27,7 @@ set(STATE_MANAGER_DEPENDENCIES
   controller_manager_msgs
   geometry_msgs
   go2_msgs
+  lifecycle_msgs
   nav2_msgs
   nav_msgs
   rclcpp
@@ -42,6 +44,7 @@ set(STATE_MANAGER_SOURCES
   src/fallback_service.cpp
   src/geofence_guard.cpp
   src/identify_gesture_player.cpp
+  src/lifecycle_restarter.cpp
   src/mission_runner.cpp
   src/patrol.cpp
   src/readiness_monitor.cpp
@@ -89,6 +92,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_ros REQUIRED)
+  find_package(rclcpp_lifecycle REQUIRED)
   find_package(rosgraph_msgs REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_pep257 REQUIRED)
@@ -127,7 +131,7 @@ if(BUILD_TESTING)
     TIMEOUT 300
   )
   target_link_libraries(test_state_manager state_manager_testable)
-  ament_target_dependencies(test_state_manager rosgraph_msgs)
+  ament_target_dependencies(test_state_manager rclcpp_lifecycle rosgraph_msgs)
 
   ament_add_gtest(test_state_manager_math
     test/test_battery_model.cpp

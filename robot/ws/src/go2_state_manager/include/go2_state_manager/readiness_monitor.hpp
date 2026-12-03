@@ -8,8 +8,8 @@
 #include "controller_manager_msgs/srv/list_controllers.hpp"
 #include "go2_state_manager/constants.hpp"
 #include "go2_state_manager/internals.hpp"
+#include "go2_state_manager/lifecycle_restarter.hpp"
 #include "go2_state_manager/ros_types.hpp"
-#include "nav2_msgs/srv/manage_lifecycle_nodes.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -35,7 +35,7 @@ public:
 
 STATE_MANAGER_INTERNALS:
   void check_nav2_active();
-  void restart_nav2_if_still_inactive();
+  void check_slam_active();
   void check_controller_active();
 
   rclcpp::Node & node_;
@@ -45,18 +45,19 @@ STATE_MANAGER_INTERNALS:
   bool nav2_check_pending_{false};
   std::chrono::steady_clock::time_point nav2_check_sent_;
   std::chrono::steady_clock::time_point nav2_wait_started_;
-  int nav2_restarts_{0};
-  bool nav2_restart_pending_{false};
-  bool nav2_gave_up_{false};
-  std::chrono::steady_clock::time_point nav2_restart_sent_;
-  std::optional<std::chrono::steady_clock::time_point> nav2_inactive_since_;
+  std::optional<LifecycleRestarter> nav2_restarter_;
+  bool slam_active_{false};
+  bool slam_check_pending_{false};
+  std::chrono::steady_clock::time_point slam_check_sent_;
+  std::optional<LifecycleRestarter> slam_restarter_;
   bool controller_active_{false};
   bool controller_check_pending_{false};
   std::chrono::steady_clock::time_point controller_check_sent_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr nav2_active_client_;
-  rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedPtr nav2_manage_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr slam_active_client_;
   rclcpp::Client<controller_manager_msgs::srv::ListControllers>::SharedPtr list_controllers_client_;
   rclcpp::TimerBase::SharedPtr nav2_timer_;
+  rclcpp::TimerBase::SharedPtr slam_timer_;
   rclcpp::TimerBase::SharedPtr controller_timer_;
 };
 

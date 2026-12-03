@@ -64,11 +64,15 @@ inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_thresh
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * START_PATROL = "start_patrol";
-inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
-inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 inline constexpr const char * TRIGGER_FALLBACK = "trigger_fallback";
 }  // namespace services
+
+namespace lifecycle_managers
+{
+inline constexpr const char * NAV2 = "lifecycle_manager_navigation";
+inline constexpr const char * SLAM = "lifecycle_manager_slam";
+}  // namespace lifecycle_managers
 
 namespace actions
 {
@@ -126,6 +130,9 @@ inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
 inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
+// How long a restart waits for the lifecycle services of the nodes it returns to unconfigured.
+inline constexpr seconds LIFECYCLE_DISCOVERY_TIMEOUT{5};
+inline constexpr milliseconds LIFECYCLE_DISCOVERY_PERIOD{100};
 inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
 inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};
