@@ -73,6 +73,7 @@ def launch_setup(context, *args, **kwargs):
     )
     start_y = LaunchConfiguration("world_init_y").perform(context)
     spawns = ";".join(f"{start_x + index * spacing},{start_y}" for index in range(num_robots))
+    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
     world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(go2_bringup, "launch", "world.launch.py")
@@ -83,6 +84,7 @@ def launch_setup(context, *args, **kwargs):
             "seed": seed,
             "spawns": spawns,
             "gui": LaunchConfiguration("gui"),
+            "gui_wait_for_models": ",".join(robot_ids),
             "headless_rendering": LaunchConfiguration("headless_rendering"),
         }.items(),
     )
@@ -90,7 +92,6 @@ def launch_setup(context, *args, **kwargs):
     robot_launches = []
     navigation_launches = []
     mission_controllers = []
-    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
     for index, robot_id in enumerate(robot_ids):
         robot_arguments = {name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS}
         robot_arguments.update(

@@ -35,7 +35,6 @@ public:
   void start(const std::vector<geometry_msgs::msg::Point> & checkpoints);
   // The last walk is a patrol, under way or over.
   bool active() const;
-  bool running() const;
 
   std::string label(std::size_t index) const override;
   void reached() override;

@@ -31,7 +31,6 @@
 #include "go2_state_manager/identify_gesture.hpp"
 #include "go2_state_manager/identify_gesture_player.hpp"
 #include "go2_state_manager/internals.hpp"
-#include "go2_state_manager/mapping_pauser.hpp"
 #include "go2_state_manager/mission_runner.hpp"
 #include "go2_state_manager/patrol.hpp"
 #include "go2_state_manager/pose_math.hpp"
@@ -146,7 +145,6 @@ STATE_MANAGER_INTERNALS:
   std::unique_ptr<TrajectoryFollower> trajectory_;
   std::unique_ptr<Patrol> patrol_;
   std::unique_ptr<IdentifyGesturePlayer> identify_;
-  std::unique_ptr<MappingPauser> mapping_;
   std::unique_ptr<FallbackService> fallback_service_;
 
   ReadinessMonitor::Config readiness_config_;

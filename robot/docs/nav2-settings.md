@@ -115,6 +115,25 @@ either way, but every leg starts with a turn. Raise the gait first if
 you want more than this. (That median is 0.23 m/s since 12 November:
 see vx_std above.)
 
+## controller_server.FollowPath.transform_tolerance
+
+How long MPPI waits for map->odom to reach the time it asks for before it
+gives up on the goal ("Unable to transform goal pose into costmap
+frame"). Raised on 3 December 2026 from 0.5 to 1.0, together with the
+local costmap's below. With two robots the simulation ran at about 0.22x
+real time, and slam_toolbox's map->odom came 0.32 to 0.48 s behind
+odometry: at 0.5 one goal in a patrol aborted twice in 20 s, its retry
+spent, so the checkpoint was skipped without a photo. See
+docs/troubleshooting.md for slam_toolbox's own transform_timeout.
+
+## local_costmap.local_costmap.transform_tolerance
+
+How far behind the data map->odom may be before the controller server
+refuses to check whether the goal is reached ("Transform data too old").
+Unset, it was Nav2's 0.3 s, below every lag measured above, so each
+one aborted the goal even when MPPI had coped. Kept equal to
+FollowPath.transform_tolerance: raising one alone still aborts.
+
 ## local_costmap.local_costmap.plugins
 
 An obstacle layer, not the voxel layer this used to be, fed the 3D cloud

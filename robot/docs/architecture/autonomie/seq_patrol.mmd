@@ -13,7 +13,7 @@ sequenceDiagram
   RB->>SM: StartPatrol
   SM-->>BE: accepté
   SM-)RB: robot_state NAVIGATING
-  SM->>SLAM: pause_new_measurements, la carte reste figée
+  Note over SLAM: la cartographie continue,<br/>map → odom reste corrigé
   loop jusqu'à l'arrêt, tour après tour
     SM->>NAV: navigate_to_pose vers le point suivant
     NAV-->>SM: point atteint, ou sauté s'il est inatteignable
@@ -26,5 +26,4 @@ sequenceDiagram
   OP->>BE: POST /api/patrol/stop
   BE->>RB: /go2_N/stop_mission
   RB->>SM: StopMission
-  SM->>SLAM: reprise de la cartographie
   SM-)RB: robot_state IDLE

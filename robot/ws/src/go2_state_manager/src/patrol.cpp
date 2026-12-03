@@ -34,11 +34,6 @@ bool Patrol::active() const
   return trajectory_.observer() == this;
 }
 
-bool Patrol::running() const
-{
-  return state_machine_.is(RobotState::NAVIGATING) && active() && trajectory_.running();
-}
-
 std::string Patrol::label(std::size_t index) const
 {
   return "point de contrôle " + std::to_string(index + 1) + " du tour " + std::to_string(lap_);

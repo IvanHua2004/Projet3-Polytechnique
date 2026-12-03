@@ -25,8 +25,6 @@ inline constexpr const char * DEFAULT_BEHAVIOR = "frontier_exploration";
 inline constexpr const char * NODE_NAME = "state_manager";
 inline constexpr const char * FALLBACK_ROBOT_ID = "go2";
 inline constexpr const char * MAP_FRAME = "map";
-inline constexpr const char * SLAM_NODE = "slam_toolbox";
-inline constexpr const char * SLAM_PAUSED_PARAMETER = "paused_new_measurements";
 inline constexpr const char * FALLBACK_RETURN_TO_BASE = "return_to_base";
 inline constexpr const char * FALLBACK_RETURN_HOME = "return_home";
 inline constexpr const char * FALLBACK_SAFE_STOP = "safe_stop";
@@ -66,14 +64,16 @@ inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_thresh
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * START_PATROL = "start_patrol";
-inline constexpr const char * NAV2_IS_ACTIVE = "lifecycle_manager_navigation/is_active";
-inline constexpr const char * PAUSE_MAPPING = "slam_toolbox/pause_new_measurements";
-inline constexpr const char * NAV2_MANAGE_NODES = "lifecycle_manager_navigation/manage_nodes";
 inline constexpr const char * SLAM_GET_STATE = "slam_toolbox/get_state";
 inline constexpr const char * SLAM_CHANGE_STATE = "slam_toolbox/change_state";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 inline constexpr const char * TRIGGER_FALLBACK = "trigger_fallback";
 }  // namespace services
+
+namespace lifecycle_managers
+{
+inline constexpr const char * NAV2 = "lifecycle_manager_navigation";
+}  // namespace lifecycle_managers
 
 namespace actions
 {
@@ -134,8 +134,10 @@ using std::chrono::seconds;
 inline constexpr milliseconds STATE_PUBLISH_PERIOD{500};
 inline constexpr seconds NAV2_CHECK_PERIOD{1};
 inline constexpr seconds NAV2_CHECK_TIMEOUT{30};
-inline constexpr seconds MAPPING_REQUEST_TIMEOUT{10};
 inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
+// How long a restart waits for the lifecycle services of the nodes it returns to unconfigured.
+inline constexpr seconds LIFECYCLE_DISCOVERY_TIMEOUT{5};
+inline constexpr milliseconds LIFECYCLE_DISCOVERY_PERIOD{100};
 inline constexpr seconds SLAM_CHECK_PERIOD{1};
 // slam_toolbox's configure takes seconds under load, and it answers nothing meanwhile.
 inline constexpr seconds SLAM_REQUEST_TIMEOUT{30};
