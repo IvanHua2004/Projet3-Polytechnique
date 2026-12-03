@@ -47,8 +47,10 @@ def launch_setup(context, *args, **kwargs):
             os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name)
-            for name in ("world", "gui", "randomize", "seed")
+            **{name: LaunchConfiguration(name)
+               for name in ("world", "gui", "randomize", "seed")},
+            "gui_wait_for_models": ",".join(
+                f"go2_{index + 1}" for index in range(num_robots)),
         }.items(),
     )
 
