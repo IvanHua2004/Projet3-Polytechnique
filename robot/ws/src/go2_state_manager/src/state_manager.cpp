@@ -107,6 +107,8 @@ void StateManager::declare_parameters()
     declare_parameter<double>("nav2_restart_delay", defaults::NAV2_RESTART_DELAY_SEC);
   readiness_config_.restart_limit =
     declare_parameter<int>("nav2_restart_limit", defaults::NAV2_RESTART_LIMIT);
+  readiness_config_.slam_stuck_delay =
+    declare_parameter<double>("slam_stuck_delay", defaults::SLAM_STUCK_SEC);
   // [min_x, min_y, max_x, max_y] in the map frame (R.O.2); empty in simulation.
   const auto area = declare_parameter<std::vector<double>>("operating_area", std::vector<double>{});
 

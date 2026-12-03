@@ -56,6 +56,12 @@ FrontierExplorerNode::FrontierExplorerNode(const rclcpp::NodeOptions & options)
     "cliff_stop", TOPIC_QUEUE_DEPTH,
     std::bind(&FrontierExplorerNode::onCliffStop, this, std::placeholders::_1));
 
+  completion_announcer_ = this->create_publisher<go2_msgs::msg::ExplorationStatus>(
+    "/exploration_complete", TOPIC_QUEUE_DEPTH);
+  completion_announcements_ = this->create_subscription<go2_msgs::msg::ExplorationStatus>(
+    "/exploration_complete", TOPIC_QUEUE_DEPTH,
+    std::bind(&FrontierExplorerNode::onCompletionAnnounced, this, std::placeholders::_1));
+
   state_publish_timer_ = this->create_wall_timer(
     STATE_PUBLISH_PERIOD,
     std::bind(&FrontierExplorerNode::publishCurrentState, this));
@@ -133,6 +139,7 @@ void FrontierExplorerNode::startExploration(
   exploration_active_ = true;
   exploration_finished_ = false;
   consecutive_empty_goals_ = 0;
+  consecutive_explored_maps_ = 0;
   consecutive_goal_failures_ = 0;
   entry_attempts_ = 0;
   entry_distance_ = std::numeric_limits<double>::infinity();
@@ -155,14 +162,7 @@ void FrontierExplorerNode::stopExploration(
   }
 
   exploration_active_ = false;
-  if (active_goal_handle_) {
-    nav_client_->async_cancel_goal(active_goal_handle_);
-    active_goal_handle_.reset();
-  }
-  ++goal_sequence_;
-  goal_active_ = false;
-  giving_way_ = false;
-  abandoning_ = false;
+  dropGoal();
   exploration_finished_ = false;
   consecutive_goal_failures_ = 0;
   setStatus(go2_msgs::msg::ExplorationStatus::CANCELED);
@@ -176,6 +176,21 @@ void FrontierExplorerNode::finishExploration()
   setStatus(go2_msgs::msg::ExplorationStatus::SUCCEEDED);
   exploration_active_ = false;
   exploration_finished_ = true;
+}
+
+void FrontierExplorerNode::dropGoal()
+{
+  if (active_goal_handle_) {
+    nav_client_->async_cancel_goal(active_goal_handle_);
+    active_goal_handle_.reset();
+  } else if (goal_active_) {
+    // Nav2 has not answered yet: the goal has no handle to cancel it by.
+    nav_client_->async_cancel_all_goals();
+  }
+  ++goal_sequence_;
+  goal_active_ = false;
+  giving_way_ = false;
+  abandoning_ = false;
 }
 
 void FrontierExplorerNode::handleNoGoal(
@@ -215,9 +230,14 @@ void FrontierExplorerNode::explorationLoop()
     return;
   }
 
+  if (stopIfMapExplored()) {
+    return;
+  }
+
   if (goal_active_) {
     announceGoal();
     giveWayIfGoalTaken();
+    stopIfFullyExplored();
     return;
   }
 
@@ -237,14 +257,7 @@ void FrontierExplorerNode::explorationLoop()
     return;
   }
 
-  purgeExpiredBans();
-
-  std::vector<robot_utils::Point2D> banned_positions;
-  banned_positions.reserve(banned_goals_.size());
-  for (const auto & banned_goal : banned_goals_) {
-    banned_positions.push_back(banned_goal.position);
-  }
-
+  const auto banned_positions = bannedPositions();
   const auto other_goals = otherRobotGoals();
   const auto goal = explorer_.findNextGoal(
     *latest_map_, robot_position, banned_positions, other_goals, drops_, visited_goals_, zone_);
@@ -350,7 +363,7 @@ bool FrontierExplorerNode::sendZoneEntryGoal(const robot_utils::Point2D & robot_
   return true;
 }
 
-void FrontierExplorerNode::purgeExpiredBans()
+std::vector<robot_utils::Point2D> FrontierExplorerNode::bannedPositions()
 {
   const auto now = this->get_clock()->now();
   banned_goals_.erase(
@@ -360,6 +373,76 @@ void FrontierExplorerNode::purgeExpiredBans()
         return banned_goal.expires_at <= now;
       }),
     banned_goals_.end());
+  std::vector<robot_utils::Point2D> positions;
+  positions.reserve(banned_goals_.size());
+  for (const auto & banned_goal : banned_goals_) {
+    positions.push_back(banned_goal.position);
+  }
+  return positions;
+}
+
+void FrontierExplorerNode::stopIfFullyExplored()
+{
+  // An entry goal claims no frontier, and a goal being cancelled is already on its way out.
+  if (goal_is_entry_ || giving_way_ || abandoning_) {
+    return;
+  }
+  robot_utils::Point2D robot_position;
+  if (!getRobotPosition(robot_position)) {
+    return;
+  }
+  // Other robots' goals left out, as in handleNoGoal: a frontier one of them is heading to is
+  // not explored yet, and this robot's own goal is among those found.
+  if (explorer_.findNextGoal(
+      *latest_map_, robot_position, bannedPositions(), {}, drops_, visited_goals_, zone_))
+  {
+    consecutive_empty_goals_ = 0;
+    return;
+  }
+  ++consecutive_empty_goals_;
+  if (consecutive_empty_goals_ < EMPTY_GOALS_BEFORE_DONE) {
+    return;
+  }
+  RCLCPP_INFO(
+    this->get_logger(), "The map is fully explored, leaving the goal (x=%.2f, y=%.2f).",
+    last_goal_position_.x, last_goal_position_.y);
+  dropGoal();
+  finishExploration();
+}
+
+bool FrontierExplorerNode::stopIfMapExplored()
+{
+  const auto coverage = explorer_.coverage(*latest_map_, zone_, visited_goals_);
+  if (!coverage.complete()) {
+    consecutive_explored_maps_ = 0;
+    return false;
+  }
+  if (++consecutive_explored_maps_ < EXPLORED_CHECKS_BEFORE_DONE) {
+    return false;
+  }
+  RCLCPP_INFO(
+    this->get_logger(),
+    "The map is explored (%.1f%% of it known): only the inside of walls and obstacles and their "
+    "small shadows are left. Stopping the fleet.", 100.0 * coverage.ratio());
+  dropGoal();
+  finishExploration();
+  go2_msgs::msg::ExplorationStatus completion;
+  completion.robot_id = robot_id_;
+  completion.status = go2_msgs::msg::ExplorationStatus::SUCCEEDED;
+  completion_announcer_->publish(completion);
+  return true;
+}
+
+void FrontierExplorerNode::onCompletionAnnounced(
+  const go2_msgs::msg::ExplorationStatus & completion)
+{
+  if (completion.robot_id == robot_id_ || !exploration_active_ || exploration_finished_) {
+    return;
+  }
+  RCLCPP_INFO(
+    this->get_logger(), "%s found the map explored, stopping too.", completion.robot_id.c_str());
+  dropGoal();
+  finishExploration();
 }
 
 void FrontierExplorerNode::announceGoal()
@@ -531,8 +614,10 @@ void FrontierExplorerNode::sendGoal(const geometry_msgs::msg::PoseStamped & pose
     pose.pose.position.x, pose.pose.position.y);
 
   rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
-  options.goal_response_callback = std::bind(
-    &FrontierExplorerNode::goalResponseCallback, this, std::placeholders::_1);
+  options.goal_response_callback =
+    [this, sequence](GoalHandleNavigateToPose::SharedPtr handle) {
+      goalResponseCallback(handle, sequence);
+    };
   options.feedback_callback =
     [this, sequence](
     GoalHandleNavigateToPose::SharedPtr handle,
@@ -584,8 +669,16 @@ bool FrontierExplorerNode::noProgress(double distance_remaining, const rclcpp::T
 }
 
 void FrontierExplorerNode::goalResponseCallback(
-  GoalHandleNavigateToPose::SharedPtr goal_handle)
+  GoalHandleNavigateToPose::SharedPtr goal_handle, uint64_t sequence)
 {
+  if (sequence != goal_sequence_) {
+    // Dropped before Nav2 answered, by a stop or the end of the exploration: the cancel sent
+    // then may have reached Nav2 before the goal did, and the robot would walk to it.
+    if (goal_handle) {
+      nav_client_->async_cancel_goal(goal_handle);
+    }
+    return;
+  }
   if (!goal_handle) {
     RCLCPP_WARN(this->get_logger(), "Nav2 rejected the exploration goal.");
     goal_active_ = false;

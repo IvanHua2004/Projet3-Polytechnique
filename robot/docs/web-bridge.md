@@ -141,7 +141,10 @@ could not move. Nav2's action server alone is not enough either, as it is up a
 few seconds before Nav2 takes goals; only a Nav2 whose lifecycle manager has
 not come up within `nav2_service_grace` (60 s, a state manager parameter) is
 taken as ready from it. The dashboard shows it as "Pas prêt" and keeps it
-unselectable, and `start_mission` and `return_home` refuse it. A robot stuck
+unselectable, and `start_mission` and `return_home` refuse it. Nav2 cannot come
+up without its map, and SLAM's own bringup can stop halfway on a loaded machine:
+a `slam_toolbox` still unconfigured or inactive after `slam_stuck_delay` (20 s)
+is configured or activated by the state manager. A robot stuck
 there had its Nav2 abort its own bringup, which leaves the servers up but
 inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
