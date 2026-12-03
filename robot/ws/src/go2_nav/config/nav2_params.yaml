@@ -135,8 +135,8 @@ controller_server:
       wz_max: 0.45
       iteration_count: 1
       prune_distance: 1.7
-      # How long to wait for a late map->odom before dropping the goal.
-      transform_tolerance: 0.5
+      # Why: docs/nav2-settings.md, "controller_server.FollowPath.transform_tolerance".
+      transform_tolerance: 1.0
       temperature: 0.3
       gamma: 0.015
       motion_model: "Omni"  # the Go2 can move sideways
@@ -216,6 +216,8 @@ local_costmap:
       publish_frequency: 2.0
       global_frame: odom
       robot_base_frame: base_footprint
+      # Why: docs/nav2-settings.md, "local_costmap.local_costmap.transform_tolerance".
+      transform_tolerance: 1.0
       rolling_window: true
       width: 4
       height: 4
