@@ -33,8 +33,6 @@ FallbackService::FallbackService(
 : node_(node),
   robot_id_(robot_id),
   handler_(handler),
-  last_raw_odom_(std::chrono::steady_clock::now()),
-  last_imu_(std::chrono::steady_clock::now()),
   last_heartbeat_(std::chrono::steady_clock::now())
 {
   heartbeat_timeout_ = declare_or_get_parameter<double>(
@@ -97,9 +95,19 @@ void FallbackService::on_heartbeat()
   }
 }
 
+bool FallbackService::sim_clock_started(const rclcpp::Time & now)
+{
+  // With use_sim_time, the node clock reads zero until the first /clock message. A sample
+  // stamped zero would look as old as the whole simulation once the first clock arrives.
+  return now.nanoseconds() != 0;
+}
+
 void FallbackService::on_raw_odometry()
 {
-  const auto now = std::chrono::steady_clock::now();
+  const auto now = node_.now();
+  if (!sim_clock_started(now)) {
+    return;
+  }
   last_raw_odom_ = now;
   has_raw_odom_ = true;
   restore_robot_communication_if_healthy(now);
@@ -107,7 +115,10 @@ void FallbackService::on_raw_odometry()
 
 void FallbackService::on_imu()
 {
-  const auto now = std::chrono::steady_clock::now();
+  const auto now = node_.now();
+  if (!sim_clock_started(now)) {
+    return;
+  }
   last_imu_ = now;
   has_imu_ = true;
   restore_robot_communication_if_healthy(now);
@@ -148,22 +159,17 @@ bool FallbackService::is_fallback_in_progress() const
   return fallback_in_progress_;
 }
 
-bool FallbackService::raw_odom_timed_out(
-  const std::chrono::steady_clock::time_point & now) const
+bool FallbackService::raw_odom_timed_out(const rclcpp::Time & now) const
 {
-  return has_raw_odom_ &&
-         std::chrono::duration<double>(now - last_raw_odom_).count() > odom_timeout_;
+  return has_raw_odom_ && (now - last_raw_odom_).seconds() > odom_timeout_;
 }
 
-bool FallbackService::imu_timed_out(
-  const std::chrono::steady_clock::time_point & now) const
+bool FallbackService::imu_timed_out(const rclcpp::Time & now) const
 {
-  return has_imu_ &&
-         std::chrono::duration<double>(now - last_imu_).count() > odom_timeout_;
+  return has_imu_ && (now - last_imu_).seconds() > odom_timeout_;
 }
 
-void FallbackService::restore_robot_communication_if_healthy(
-  const std::chrono::steady_clock::time_point & now)
+void FallbackService::restore_robot_communication_if_healthy(const rclcpp::Time & now)
 {
   if (robot_communication_lost_ && !raw_odom_timed_out(now) && !imu_timed_out(now)) {
     robot_communication_lost_ = false;
@@ -176,10 +182,11 @@ void FallbackService::restore_robot_communication_if_healthy(
 void FallbackService::check_health()
 {
   const auto now_steady = std::chrono::steady_clock::now();
+  const auto now_node = node_.now();
 
-  // 1. Robot platform check (odom/raw and imu/data timeouts on steady clock)
-  const bool raw_odom_lost = raw_odom_timed_out(now_steady);
-  const bool imu_lost = imu_timed_out(now_steady);
+  // 1. Robot platform check (odom/raw and imu/data timeouts on the node clock)
+  const bool raw_odom_lost = raw_odom_timed_out(now_node);
+  const bool imu_lost = imu_timed_out(now_node);
   if (raw_odom_lost || imu_lost) {
     if (!robot_communication_lost_) {
       robot_communication_lost_ = true;
@@ -188,8 +195,8 @@ void FallbackService::check_health()
         (raw_odom_lost && imu_lost) ? "odom/raw and imu/data" :
         (raw_odom_lost ? "odom/raw" : "imu/data");
       const double elapsed = raw_odom_lost ?
-        std::chrono::duration<double>(now_steady - last_raw_odom_).count() :
-        std::chrono::duration<double>(now_steady - last_imu_).count();
+        (now_node - last_raw_odom_).seconds() :
+        (now_node - last_imu_).seconds();
       RCLCPP_ERROR(
         node_.get_logger(),
         "Communication loss with robot: %s timed out (%.2f s > %.2f s). Halting in ERROR.",
@@ -198,7 +205,7 @@ void FallbackService::check_health()
         std::string("Communication loss with robot: ") + timed_out_stream + " timed out");
     }
   } else {
-    restore_robot_communication_if_healthy(now_steady);
+    restore_robot_communication_if_healthy(now_node);
   }
 
   // 2. Ground station communication check (Heartbeat timeout)

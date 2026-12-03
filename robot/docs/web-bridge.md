@@ -273,7 +273,8 @@ To ensure safe and predictable operation, the autonomy layer (`go2_state_manager
    - When the web server is intentionally killed or stopped during an active mission, this fallback triggers automatically within 3 seconds.
 
 2. **Autonomy Layer ↔ Robot Platform**:
-   - Monitored via `/odom` timestamps. If odometry ceases for longer than `odom_timeout_seconds` (default: 2.0 s), the autonomy layer detects communication loss with the robot base.
+   - Monitored via `odom/raw` and `imu/data`. If either stops for longer than `odom_timeout_seconds` (default: 2.0 s), the autonomy layer detects communication loss with the robot base.
+   - The timeout is measured on the node clock, which is the simulation time in Gazebo (`use_sim_time`) and the system time on the real robot. A simulator that stalls under load freezes its clock along with its sensors, so it is not mistaken for a lost robot.
    - Because navigation without odometry is unsafe, the robot unconditionally executes a safe stop (zero velocity, neutral pose) and transitions to `ERROR`. New missions are rejected until odometry is restored.
 
 ## When nothing happens

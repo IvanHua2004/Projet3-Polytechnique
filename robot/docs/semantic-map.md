@@ -54,6 +54,19 @@ Le nœud `semantic_detector` traite une image sur deux de la caméra à 5 Hz
    vers le haut (`taper`) et remplissage. Un cône s'affine, un baril ne
    s'affine pas. Une chaise ne remplit pas son cadre, une boîte le remplit.
    Les blobs coupés par le bord de l'image sont ignorés.
+   - **Texture** : les objets d'intérêt sont des maillages texturés, alors
+     qu'un obstacle ajouté depuis le site est d'une seule couleur, au choix de
+     l'utilisateur (orange `#e6661a` par défaut, que l'ombrage de Gazebo rend
+     dans la teinte du carton). Gazebo peint chaque face plane d'un tel
+     obstacle d'une seule couleur exacte. Si les 4 couleurs les plus fréquentes
+     d'un blob en couvrent plus de 70 %, c'est un obstacle uni, pas un objet
+     d'intérêt. Mesuré de 1,6 à 6,5 m : 81 % ou plus pour les obstacles unis,
+     22 % au plus pour le carton, 16 % pour le cône et 54 % pour l'extincteur,
+     rendu si sombre que sa texture garde peu de couleurs distinctes.
+     Sans ce test, une boîte unie orange, jaune ou brune passait pour une boîte
+     en carton, et une boîte rouge pour un extincteur. Sur le vrai robot, le
+     bruit de la caméra rend tout objet « texturé » : le test n'écarte alors
+     rien.
 3. **Distance, contrôlée par la taille** (`localization.cpp`) : un objet de
    `h` mètres à `d` mètres mesure `focale × h / d` pixels. La taille réelle de
    la catégorie (`SizeRule`, dans `constants.hpp`) donne donc une fenêtre de
@@ -105,7 +118,7 @@ compte.
 Les paramètres ROS sont `robot_id`, `map_frame`, `camera_frame`,
 `horizontal_fov`, `process_period`, `process_width`, `min_blob_area`,
 `merge_radius`, `min_observations` et `max_miss_ratio`. Les seuils de couleur,
-de forme et de taille sont des constantes nommées dans `constants.hpp`.
+de forme, de texture et de taille sont des constantes nommées dans `constants.hpp`.
 
 ### Coût en simulation
 

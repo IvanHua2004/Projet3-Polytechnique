@@ -1,54 +1,58 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+---
 %% Composants de l'environnement simulé. Diagramme principal de la section.
-flowchart LR
-  BE["Station<br/>au sol"]
+%% Une flèche A → B signifie que A utilise B. Les liens invisibles (~~~) placent les rangées.
+flowchart TB
+  AUT["Couche d'autonomie, go2_N/<br/>mission, navigation,<br/>perception"]
+  BE["Station au sol"]
+  RB["rosbridge<br/>liste blanche"]
 
-  subgraph AUTONOMIE["Couche d'autonomie,<br/>par robot sous go2_N/"]
-    direction TB
-    RB["rosbridge<br/>liste blanche"]
-    AUT["Mission,<br/>navigation,<br/>perception"]
+  subgraph COMMUNS["Communs à tous les robots"]
+    OB["obstacle_bridge<br/>/spawn_obstacle,<br/>/remove_obstacle"]
+    RS["reset_simulation_node<br/>/reset_simulation,<br/>sim_reset.sh"]
+    CR["clock_relay<br/>/clock à 250 Hz"]
+    RD["exploration_readiness_node<br/>annonce les robots prêts"]
   end
 
-  subgraph SIMULATION["Environnement simulé, si platform:=sim"]
-    direction LR
+  subgraph ROBOTS["Par robot simulé, go2_N/"]
+    CHAMP["CHAMP<br/>quadruped_controller,<br/>state_estimation"]
+    BRIDGE["Ponts ros_gz<br/>lidar, IMU, D455, caméra,<br/>contacts, vérité terrain"]
+    RSP["robot_state_publisher"]
+    SPAWN["Spawners<br/>effort sérialisé"]
+  end
 
-    subgraph ROBOTS["Par robot simulé, sous go2_N/"]
-      direction TB
-      CHAMP["Locomotion<br/>CHAMP"]
-      RSP["robot_state_<br/>publisher"]
-      BRIDGE["Ponts ros_gz"]
-    end
+  subgraph GAZEBO["Serveur Gazebo Harmonic"]
+    RC["gz_ros2_control<br/>effort"]
+    PHYS["Physique, capteurs<br/>pas de 1 ms, ogre2"]
+    ENT["Entités : création,<br/>suppression, poses"]
+    GUI["Fenêtre Gazebo<br/>rouverte si elle plante"]
+  end
 
-    OBS["Ajout<br/>d'obstacles"]
-    GUI["Fenêtre Gazebo<br/>optionnelle"]
-
-    subgraph GAZEBO["Serveur Gazebo Harmonic"]
-      direction TB
-      RC["ros2_control<br/>effort"]
-      PHYS["Physique, scène<br/>pas de 1 ms"]
-      SENS["Capteurs<br/>rendu ogre2"]
-      GT["Vérité terrain"]
-      UC["Création<br/>d'entités"]
-    end
-
-    subgraph DESCRIPTIONS["Au lancement"]
-      direction TB
-      LAUNCH["Lancement<br/>robots, randomize,<br/>seed"]
-      GEN["Générateur<br/>de mondes"]
-      WORLD["Monde SDF<br/>généré, arena, lab"]
-      MODEL["Modèle Go2<br/>URDF, capteurs"]
-      MODEL ~~~ LAUNCH
-      LAUNCH --> GEN --> WORLD
-    end
+  subgraph LANCEMENT["Au lancement"]
+    WORLD["Monde SDF : arena, tunnels,<br/>ou tiré par generate_world.py<br/>avec graine et poses de départ"]
+    MODEL["Modèle Go2<br/>xacro, capteurs"]
   end
 
   BE --> RB
-  RB --> OBS
+  RB --> OB
+  RB --> RS
+  BE ~~~ AUT
+  AUT --> CR
   AUT --> CHAMP
   AUT --> BRIDGE
+  RB ~~~ RD
+  OB --> BRIDGE
+  RS ~~~ RSP
+  RD ~~~ SPAWN
   CHAMP --> RC
+  SPAWN --> RC
   RSP --> RC
-  BRIDGE --> SENS
-  OBS --> GT
-  OBS --> UC
-  GUI --> PHYS
-  GAZEBO --> DESCRIPTIONS
+  BRIDGE --> PHYS
+  CR --> PHYS
+  OB --> ENT
+  GUI ~~~ WORLD
+  RC --> MODEL
+  PHYS --> WORLD

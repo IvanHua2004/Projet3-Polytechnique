@@ -1,0 +1,52 @@
+%% Serveur Flask : modules Python et leurs dépendances. Une flèche A → B signifie que A utilise B.
+%% Les objets partagés (socketio, robot_client, mission_logger, geofence…) sont créés dans extensions.py.
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 200, "nodeSpacing": 16, "rankSpacing": 34}, "themeVariables": {"fontFamily": "Arial", "fontSize": "14px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333", "edgeLabelBackground": "#ffffff"}}}%%
+flowchart TB
+  UI["Interface Angular, par nginx"]
+
+  subgraph ENTREES["Entrées"]
+    API["api_routes.py, schemas.py<br/>routes /api/*, Pydantic"]
+    SOCK["socket_events.py<br/>diffusion Socket.IO,<br/>OFFLINE après 3 s"]
+    MAIN["main.py<br/>eventlet, tâches de fond"]
+  end
+
+  subgraph METIER["Services métier"]
+    FLEET["fleet.py<br/>envoi en parallèle,<br/>retour de la flotte"]
+    LANG["nl_translator.py,<br/>command_executor.py<br/>langage naturel"]
+    PP["path_planner.py<br/>3 chemins A*"]
+    OUT["simulation.py,<br/>map_image.py,<br/>mission_analysis.py"]
+  end
+
+  subgraph ETAT["État et persistance"]
+    RC["robot_client.py<br/>roslibpy"]
+    ML["mission_logger.py<br/>missions, télémétrie"]
+    STORE["alert_logger.py,<br/>geofence.py,<br/>patrol_snapshots.py"]
+  end
+
+  RB["rosbridge :9090<br/>WebSocket"]
+  OL["Ollama :11434<br/>HTTP /api/chat"]
+  DATA[("data/ : TinyDB,<br/>photos JPEG")]
+
+  UI -->|"HTTP"| API
+  UI <-->|"Socket.IO"| SOCK
+  UI ~~~ MAIN
+  API --> FLEET
+  API --> LANG
+  API --> PP
+  API --> OUT
+  MAIN --> RC
+  SOCK --> ML
+  SOCK --> STORE
+  FLEET --> RC
+  FLEET --> ML
+  OUT --> RC
+  RC <--> RB
+  LANG --> OL
+  ML --> DATA
+  STORE --> DATA
+
+  classDef outside fill:#bdbdbd,stroke:#333333,color:#111111
+  class UI,RB,OL,DATA outside
+  style ENTREES fill:#e4e4e4,stroke:#555555
+  style METIER fill:#e4e4e4,stroke:#555555
+  style ETAT fill:#e4e4e4,stroke:#555555

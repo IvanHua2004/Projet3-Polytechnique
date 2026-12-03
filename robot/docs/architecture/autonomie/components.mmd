@@ -1,68 +1,63 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 360
+---
 %% Composants de la couche d'autonomie, par couche. Diagramme principal du rapport.
+%% Une flèche A → B signifie que A utilise B. Tout est sous go2_N/, sauf rosbridge et map_merger.
 flowchart TB
-  BE["Station au sol"]
+  BE["Station au sol : robot_client, roslibpy"]
+  RB["rosbridge, liste blanche"]
 
-  subgraph AUTONOMIE["Couche d'autonomie, par robot sous go2_N/"]
-    direction TB
-    RB["rosbridge<br/>liste blanche"]
-
-    subgraph MISSION["Mission"]
-      direction LR
-      MM["mission_manager"]
-      NC["node_controller"]
-    end
-
-    subgraph COMPORTEMENTS["Comportements"]
-      direction LR
-      EXP["Exploration<br/>par frontières"]
-      SL["straight_line<br/>test"]
-      PP["Proposition de<br/>trajectoires"]
-      OD["Détection<br/>d'objets"]
-    end
-
-    subgraph NAVIGATION["Navigation"]
-      direction LR
-      NAV["Nav2"]
-      SLAM["slam_toolbox"]
-      KF["Filtre de zone"]
-      RP["Positions des<br/>autres robots"]
-    end
-
-    subgraph PERCEPTION["Perception"]
-      direction LR
-      P2L["Nuage vers scan"]
-      EKF["EKF"]
-    end
+  subgraph MISSION["Mission"]
+    NC["node_controller<br/>start_mission, stop_mission,<br/>relais de robot_state"]
+    SM["state_manager<br/>états, batterie, retour à la base,<br/>trajectoires, patrouilles, zone,<br/>identification, chute, pente, lien"]
   end
 
-  subgraph PLATEFORME["Plateforme, au lancement"]
-    direction LR
-    subgraph SIMU["Simulation"]
-      direction LR
-      SIM["Gazebo, CHAMP"]
-      SPAWN["Ajout<br/>d'obstacles"]
-    end
-    SDK["SDK Unitree<br/>Go2 X"]
+  subgraph COMPORTEMENTS["Comportements"]
+    EXP["frontier_explorer_node<br/>exploration par frontières"]
+    SL["straight_line_test<br/>algorithme de test"]
+  end
+
+  subgraph NAVIGATION["Navigation"]
+    NAV["Nav2<br/>SmacPlanner2D, MPPI,<br/>collision_monitor, Escape"]
+    MM["map_merger, commun<br/>carte fusionnée /map"]
+    LAYERS["Couches de costmap<br/>GeofenceLayer, CliffLayer"]
+    SLAM["slam_toolbox<br/>carte et localisation"]
+  end
+
+  subgraph PERCEPTION["Perception"]
+    CG["cliff_guard<br/>vides, D455"]
+    SCAN["ground_filter, pointcloud_to_laserscan,<br/>robot_scan_filter"]
+    ODO["EKF, rko_lio<br/>odométrie"]
+    OD["semantic_detector<br/>objets d'intérêt"]
+  end
+
+  subgraph PLATEFORME["Plateforme"]
+    SIM["Simulation<br/>Gazebo, CHAMP, obstacle_bridge"]
+    SDK["ou adaptateur SDK Unitree<br/>Go2 X"]
   end
 
   BE --> RB
+  RB --> NC
+  RB --> SM
   RB --> MM
   RB --> OD
-  RB --> SPAWN
-  MM --> NC
-  NC --> COMPORTEMENTS
-  MM --> NAV
-  MM --> KF
+  NC --> SM
+  SM --> EXP
+  SM --> SL
+  SM --> NAV
   EXP --> NAV
-  EXP --> SLAM
-  SL --> NAV
-  PP --> NAV
+  EXP --> MM
+  MM --> SLAM
+  NAV --> LAYERS
   NAV --> SLAM
-  NAV --> KF
-  NAV --> RP
-  NAV --> PERCEPTION
-  SLAM --> P2L
-  NAV --> PLATEFORME
-  P2L --> PLATEFORME
-  EKF --> PLATEFORME
+  NAV --> SCAN
+  NAV --> CG
+  LAYERS --> CG
+  SLAM --> SCAN
+  SLAM --> ODO
+  CG --> PLATEFORME
+  SCAN --> PLATEFORME
+  ODO --> PLATEFORME
   OD --> PLATEFORME

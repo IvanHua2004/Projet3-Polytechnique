@@ -27,6 +27,10 @@ struct SegmenterConfig
   int min_blob_area{DEFAULT_MIN_BLOB_AREA};
 };
 
+// The share of the mask's pixels painted in the `colours` most common exact
+// colours of `bgr`, which has the mask's size.
+double dominant_colour_share(const cv::Mat & bgr, const cv::Mat & mask, int colours);
+
 std::vector<Blob> segment(const cv::Mat & bgr, const SegmenterConfig & config = {});
 
 }  // namespace go2_semantic_mapping

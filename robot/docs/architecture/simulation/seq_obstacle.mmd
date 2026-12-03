@@ -1,24 +1,29 @@
-%% Ajout d'un obstacle depuis l'interface pendant une mission (R.F.18).
+%% Ajout et retrait d'un obstacle depuis l'interface pendant une mission (R.F.18).
 sequenceDiagram
-  participant OP as Opérateur
-  participant ST as Station au sol
+  actor OP as Opérateur
+  participant BE as Station au sol
   participant RB as rosbridge
-  participant OS as Ajout d'obstacles
+  participant OB as obstacle_bridge
   participant GZ as Gazebo
   participant A as Autonomie
 
   Note over A: mission en cours
-  OP->>ST: clic sur la carte, forme et taille
-  ST->>RB: /spawn_obstacle, position dans world
-  RB->>OS: requête
-  OS->>OS: dans l'enceinte, à l'écart de chaque robot selon la vérité terrain
+  OP->>BE: forme, couleur et taille, clic sur la carte, POST /api/obstacles
+  BE->>RB: /spawn_obstacle, position dans map
+  RB->>OB: requête
+  OB->>OB: à l'écart des murs du monde et de chaque robot<br/>selon la vérité terrain, sauf si force
   alt requête valide
-    OS->>GZ: création d'un modèle statique de 1 m de haut
-    GZ-->>OS: modèle créé
-    OS-->>ST: accepté, nom de l'obstacle
-    GZ-)A: obstacle présent au balayage suivant du lidar
+    OB->>GZ: /world/…/create, modèle statique de 1 m de haut
+    GZ-->>OB: modèle créé
+    OB-->>BE: accepté, nom de l'obstacle
+    BE-)OP: obstacles_update
+    GZ-)A: obstacle visible au balayage suivant du lidar
     A->>A: costmap mis à jour, contournement
-  else hors de l'enceinte ou trop près d'un robot
-    OS-->>ST: refusé, avec la raison
+  else trop près d'un robot ou d'un autre obstacle
+    OB-->>BE: refusé, avec la raison
+    BE-->>OP: 409, raison affichée
   end
-  Note over OS,A: aucun message direct : l'autonomie ne découvre l'obstacle que par ses capteurs
+  OP->>BE: DELETE /api/obstacles/nom
+  BE->>OB: /remove_obstacle, par rosbridge
+  OB->>GZ: /world/…/remove
+  Note over OB,A: aucun message direct : l'autonomie ne découvre l'obstacle que par ses capteurs
