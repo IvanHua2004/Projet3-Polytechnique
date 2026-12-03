@@ -166,8 +166,8 @@ Coordinates are expressed in metres in the shared `map` frame:
   "algorithmId": "frontier_exploration",
   "missionId": 4,
   "results": {
-    "go2_1": { "accepted": true, "message": "Mission transmise au gestionnaire d'états" },
-    "go2_2": { "accepted": true, "message": "Mission transmise au gestionnaire d'états" }
+    "go2_1": { "accepted": true, "message": "Mission lancée" },
+    "go2_2": { "accepted": true, "message": "Mission lancée" }
   }
 }
 

@@ -11,10 +11,11 @@ sequenceDiagram
   BE->>RB: /go2_N/start_mission, frontier_exploration
   RB->>NC: StartMission
   NC->>NC: refus si NOT_READY, mission en cours ou identification
-  NC-)SM: mission_manager/start
-  NC-->>BE: succès, « Mission transmise »
+  NC->>SM: mission_manager/start
   SM->>SM: IDLE, batterie au-dessus du seuil,<br/>Nav2 et pattes actifs, lien robot sain
   SM-)NC: state STARTING
+  SM-->>NC: succès, « Mission lancée », ou la raison du refus
+  NC-->>BE: la réponse du gestionnaire
   SM->>EXP: exploration/start
   EXP-->>SM: accepté
   SM-)NC: state EXPLORING

@@ -52,9 +52,12 @@ void NodeController::create_ros_interfaces()
   start_mission_service_ = create_service<StartMission>(
     mission_prefix + "start_mission",
     [this](
-      const std::shared_ptr<StartMission::Request> request,
-      std::shared_ptr<StartMission::Response> response) {
-      handle_start_mission(request, response);
+      const std::shared_ptr<rmw_request_id_t> header,
+      const std::shared_ptr<StartMission::Request> request) {
+      handle_start_mission(
+        request, [this, header](StartMission::Response response) {
+          start_mission_service_->send_response(*header, response);
+        });
     });
   stop_mission_service_ = create_service<StopMission>(
     mission_prefix + "stop_mission",
@@ -66,23 +69,25 @@ void NodeController::create_ros_interfaces()
 }
 
 void NodeController::handle_start_mission(
-  const std::shared_ptr<StartMission::Request> request,
-  std::shared_ptr<StartMission::Response> response)
+  const std::shared_ptr<StartMission::Request> request, StartReply reply)
 {
+  StartMission::Response response;
   const std::string algorithm_id =
     request->algorithm_id.empty() ? DEFAULT_ALGORITHM : request->algorithm_id;
   const std::optional<std::string> refusal = refusal_reason(*request, algorithm_id);
   if (refusal) {
-    response->success = false;
-    response->message = *refusal;
+    response.success = false;
+    response.message = *refusal;
+    reply(response);
     return;
   }
 
   if (!manager_start_client_->service_is_ready() &&
     !manager_start_client_->wait_for_service(std::chrono::seconds(5)))
   {
-    response->success = false;
-    response->message = "Le gestionnaire de mission ne répond pas";
+    response.success = false;
+    response.message = "Le gestionnaire de mission ne répond pas";
+    reply(response);
     return;
   }
 
@@ -90,9 +95,11 @@ void NodeController::handle_start_mission(
   manager_request->robot_id = robot_id_;
   manager_request->algorithm_id = algorithm_id;
   manager_start_pending_ = true;
+  // Answered only once the manager has: a start it refuses (low battery, no odometry) must not
+  // open a mission on the ground station that the robot never runs.
   manager_start_client_->async_send_request(
     manager_request,
-    [this](rclcpp::Client<StartMission>::SharedFuture future) {
+    [this, reply](rclcpp::Client<StartMission>::SharedFuture future) {
       manager_start_pending_ = false;
       const auto manager_response = future.get();
       if (!manager_response->success) {
@@ -100,10 +107,8 @@ void NodeController::handle_start_mission(
           get_logger(), "Mission manager rejected start: %s",
           manager_response->message.c_str());
       }
+      reply(*manager_response);
     });
-
-  response->success = true;
-  response->message = "Mission transmise au gestionnaire d'états";
 }
 
 void NodeController::handle_stop_mission(
