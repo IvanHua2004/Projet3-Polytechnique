@@ -1,0 +1,56 @@
+<app-dashboard-header />
+
+<app-page-shell title="Patrouille">
+  <div class="patrol-panel">
+    @if (patrol(); as patrol) {
+      <div class="patrol-summary">
+        <div class="patrol-heading">
+          <span [class]="'patrol-state ' + (running() ? 'is-running' : 'is-over')">
+            {{ running() ? 'En cours' : 'Terminée' }}
+          </span>
+          <span>
+            Patrouille #{{ patrol.id }}, lancée le
+            <time [attr.datetime]="patrol.startedAt">{{
+              patrol.startedAt | date: dateFormat
+            }}</time>
+          </span>
+          @if (running()) {
+            <button type="button" class="stop" [disabled]="sending()" (click)="stop()">
+              Arrêter la patrouille
+            </button>
+          } @else {
+            <a class="plan-link" [routerLink]="mapRoute">Planifier une patrouille sur la carte</a>
+          }
+        </div>
+
+        <ul class="patrol-robots">
+          @for (robotId of patrol.robots; track robotId) {
+            <li class="patrol-robot">
+              <strong>{{ robotId }}</strong>
+              <span>{{ checkpointCount(robotId) }} points de contrôle</span>
+              @if (progressOf(robotId); as progress) {
+                <span class="patrol-progress">
+                  Tour {{ progress.lap }} · point {{ progress.waypointIndex + 1 }}/{{
+                    progress.waypointCount
+                  }}
+                </span>
+              }
+            </li>
+          }
+        </ul>
+
+        @for (result of results(); track $index) {
+          <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
+        }
+      </div>
+
+      <app-patrol-gallery [snapshots]="snapshots()" />
+    } @else {
+      <p class="message">
+        Aucune patrouille pour l'instant.
+        <a class="plan-link" [routerLink]="mapRoute">Planifiez-en une sur la carte</a>, outil «
+        Patrouille ».
+      </p>
+    }
+  </div>
+</app-page-shell>

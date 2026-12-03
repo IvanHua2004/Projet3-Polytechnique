@@ -1,0 +1,46 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 240
+---
+%% Chaîne de perception et d'estimation d'un robot : les flèches suivent les données,
+%% avec le nom du sujet, relatif à go2_N/ sauf /map. En pointillé : le même sujet, lu aussi par Nav2
+%% (velodyne_points/obstacles, cliff_edges) ou par semantic_detector (scan).
+flowchart TB
+  subgraph CAPTEURS["Plateforme"]
+    VEL["Velodyne<br/>velodyne_points/points"]
+    IMU["Centrale inertielle<br/>imu/data"]
+    LEG["Odométrie des pattes<br/>odom/raw"]
+    D455["D455<br/>d455/points"]
+    CAM["Caméra<br/>rgb_image"]
+  end
+
+  GF["ground_filter<br/>retire le sol"]
+  LIO["rko_lio<br/>odométrie lidar-inertielle"]
+  EKF["EKF<br/>odom, TF odom → base_footprint"]
+  CG["cliff_guard<br/>détection des vides"]
+  P2L["pointcloud_to_laserscan"]
+  RSF["robot_scan_filter<br/>retire les autres robots"]
+
+  SLAM["slam_toolbox<br/>map, TF map → odom"]
+  NAV["Nav2<br/>costmaps, collision_monitor"]
+  OD["semantic_detector"]
+  MM["map_merger<br/>/map"]
+
+  VEL --> GF
+  VEL --> LIO
+  IMU --> LIO
+  LIO -->|"lidar_odometry/odom"| EKF
+  LEG --> EKF
+  IMU --> EKF
+  D455 --> CG
+  GF -->|"velodyne_points/obstacles"| P2L
+  P2L -->|"scan"| RSF
+  RSF -->|"scan_slam"| SLAM
+  RSF -->|"scan_nav"| NAV
+  GF -.-> NAV
+  CG -.->|"cliff_edges"| NAV
+  EKF -->|"odom"| SLAM
+  CAM --> OD
+  P2L -.-> OD
+  SLAM -->|"map"| MM

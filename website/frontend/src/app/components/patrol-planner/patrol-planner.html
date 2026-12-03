@@ -1,0 +1,140 @@
+<section class="planner" aria-label="Patrouille">
+  <div class="planner-title">Patrouille</div>
+
+  @if (running() && patrol(); as patrol) {
+    <div class="patrol-running" role="status">
+      <div class="patrol-running-title">Patrouille en cours</div>
+      @for (robotId of patrol.robots; track robotId) {
+        <div class="patrol-robot">
+          <span class="robot-name">{{ robotId }}</span>
+          @if (progressOf(robotId); as progress) {
+            <span class="patrol-progress">
+              Tour {{ progress.lap }} · point {{ progress.waypointIndex + 1 }}/{{
+                progress.waypointCount
+              }}
+            </span>
+          } @else {
+            <span class="patrol-progress">Arrêté</span>
+          }
+          @if (lastSnapshots().get(robotId); as snapshot) {
+            @if (snapshot.image) {
+              <img
+                class="patrol-thumbnail"
+                [src]="snapshot.image"
+                [alt]="'Dernière photo de ' + robotId + ', point ' + (snapshot.checkpoint + 1)"
+              />
+            }
+          }
+        </div>
+      }
+      <div class="draft-actions">
+        <a class="secondary patrol-link" [routerLink]="patrolRoute">Voir les photos</a>
+        <button type="button" class="stop" [disabled]="sending()" (click)="stop()">
+          Arrêter la patrouille
+        </button>
+      </div>
+    </div>
+  }
+
+  <button type="button" class="secondary" [disabled]="sending()" (click)="loadConfiguration()">
+    Charger les points de la configuration
+  </button>
+
+  <div class="planner-subtitle">Robot</div>
+  <div class="robot-choice" role="radiogroup" aria-label="Robot">
+    @for (robot of robots(); track robot.id) {
+      <button
+        type="button"
+        role="radio"
+        [attr.aria-checked]="plannedRobotId() === robot.id"
+        [class.chosen]="plannedRobotId() === robot.id"
+        (click)="select(robot)"
+      >
+        <span [class]="'robot-dot status-' + robot.status + '-bg'"></span>
+        <span class="robot-name">{{ robot.name }}</span>
+        @if (draftSize(robot.id); as size) {
+          <span class="draft-size">{{ size }} pt{{ size > 1 ? 's' : '' }}</span>
+        }
+        <span class="robot-status">{{ statusLabel[robot.status] }}</span>
+      </button>
+    }
+  </div>
+
+  @if (plannedRobot(); as robot) {
+    @if (running()) {
+      <p class="hint">Arrêtez la patrouille en cours pour en lancer une nouvelle.</p>
+    } @else if (!isAvailable(robot)) {
+      <p class="hint">
+        Le robot doit être « En ligne », et aucune mission en cours, pour partir en patrouille.
+      </p>
+    } @else {
+      <p class="hint">
+        Cliquez sur la carte pour placer ses points de contrôle, dans l'ordre : il les parcourt en
+        boucle et prend une photo à chacun.
+      </p>
+    }
+
+    <div class="planner-subtitle">
+      Points de contrôle de {{ robot.name }} ({{ draft().length }}/{{ maxCheckpoints }})
+    </div>
+    @if (draft().length) {
+      <ol class="waypoint-list">
+        @for (point of draft(); track $index) {
+          <li [class.unexplored]="unexplored().has($index)">
+            <span class="waypoint-index">{{ $index + 1 }}</span>
+            <span class="waypoint-coords"
+              >({{ point.x.toFixed(2) }}, {{ point.y.toFixed(2) }})</span
+            >
+            @if (unexplored().has($index)) {
+              <span class="unexplored-tag">Non explorée</span>
+            }
+            <button
+              type="button"
+              class="link"
+              [attr.aria-label]="'Retirer le point ' + ($index + 1)"
+              (click)="remove($index)"
+            >
+              Retirer
+            </button>
+          </li>
+        }
+      </ol>
+      <div class="draft-actions">
+        <button type="button" class="secondary" (click)="removeLast()">Annuler le dernier</button>
+        <button type="button" class="secondary" (click)="clear()">Effacer</button>
+      </div>
+    } @else {
+      <p class="empty">Aucun point.</p>
+    }
+    @if (unexplored().size > 0) {
+      <p class="hint error">
+        Les points en rouge sont dans une zone non explorée : retirez-les, ou attendez que
+        l'exploration les atteigne, pour lancer la patrouille.
+      </p>
+    }
+    @if (draft().length > 0 && draft().length < minCheckpoints) {
+      <p class="hint">Il faut au moins {{ minCheckpoints }} points pour faire une boucle.</p>
+    }
+  } @else {
+    <p class="hint">Choisissez un robot, ici ou sur la carte, ou chargez la configuration.</p>
+  }
+
+  <button
+    type="button"
+    class="send"
+    [disabled]="running() || sending() || launchable().length === 0"
+    (click)="start()"
+  >
+    @if (sending()) {
+      Envoi…
+    } @else if (launchable().length > 1) {
+      Lancer la patrouille ({{ launchable().length }} robots)
+    } @else {
+      Lancer la patrouille
+    }
+  </button>
+
+  @for (result of results(); track $index) {
+    <p class="result" [class.error]="!result.ok" role="status">{{ result.message }}</p>
+  }
+</section>

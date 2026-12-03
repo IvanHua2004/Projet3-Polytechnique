@@ -1,25 +1,30 @@
-%% Choix parmi trois trajectoires candidates (R.F.14).
+%% Choix parmi trois trajectoires candidates (R.F.14), puis suivi des points (R.F.13).
 sequenceDiagram
   actor OP as Opérateur
-  participant BE as Station au sol
+  participant UI as Interface Web
+  participant BE as Serveur
   participant RB as rosbridge
-  participant PP as Proposition de trajectoires
-  participant MM as mission_manager
+  participant SM as state_manager
   participant NAV as Nav2
 
-  OP->>BE: choisit une destination sur la carte
-  BE->>RB: /go2_N/propose_paths
-  RB->>PP: ProposePaths (destination)
+  OP->>UI: choisit une destination sur la page Cartes
+  UI->>BE: GET /api/robots/go2_N/paths?x=…&y=…
   loop trois fois
-    PP->>PP: A* sur le costmap global, chemins déjà trouvés pénalisés
+    BE->>BE: A* sur /map, obstacles ajoutés, autres robots et zone,<br/>en pénalisant les abords des chemins déjà trouvés
   end
-  PP-->>RB: trois trajectoires distinctes
-  RB-->>BE: trois trajectoires
-  BE->>OP: affiche les trois trajectoires
-  OP->>BE: clique une trajectoire
-  BE->>RB: /go2_N/select_path
-  RB->>MM: SelectPath (identifiant)
-  MM->>PP: récupère la trajectoire choisie
-  MM->>NAV: follow_path
-  MM-)RB: robot_state NAVIGATING
-  Note over OP,MM: l'opérateur donne une destination et un choix, le système produit les trajectoires
+  BE-->>UI: trois chemins et leur longueur
+  OP->>UI: choisit un chemin
+  UI->>BE: POST /api/robots/go2_N/trajectory, points et mode
+  BE->>RB: /go2_N/follow_trajectory, 50 points au plus
+  RB->>SM: FollowTrajectory
+  SM->>SM: refus si l'état l'interdit ou si un point sort de la zone
+  SM-->>BE: accepté
+  SM-)RB: robot_state NAVIGATING
+  loop pour chaque point
+    SM->>NAV: navigate_to_pose, par l'entrée de la zone si besoin
+    NAV-->>SM: point atteint
+    SM-)RB: /go2_N/trajectory_status, point courant
+    RB-)BE: trajectory_status, relayé en trajectory_update
+  end
+  SM-)RB: trajectory_status SUCCEEDED, robot_state IDLE
+  Note over SM,NAV: un vide détecté ou un but abandonné rend la trajectoire BLOCKED, avec une alerte

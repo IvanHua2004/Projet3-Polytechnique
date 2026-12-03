@@ -132,14 +132,16 @@ if(BUILD_TESTING)
   # The hand-written arena, and the generator behind randomize:=true, read and
   # run straight from the source tree.
   set(ARENA_SDF "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/worlds/arena.sdf")
+  set(TUNNELS_SDF "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/worlds/tunnels.sdf")
   set(GENERATE_WORLD "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/scripts/generate_world.py")
   set(PANEL_MODELS "${CMAKE_CURRENT_SOURCE_DIR}/../go2_sim_world/models")
   foreach(test test_avoidance test_clock_throttle test_command_line test_map_compare
       test_obstacle_request test_trial_files test_world_geometry)
-    ament_add_gtest(${test} test/${test}.cpp)
+    ament_add_gtest(${test} test/${test}.cpp ENV GZ_SIM_RESOURCE_PATH=${PANEL_MODELS})
     target_link_libraries(${test} go2_sim_tools_geometry)
     target_compile_definitions(${test} PRIVATE
       ARENA_SDF="${ARENA_SDF}"
+      TUNNELS_SDF="${TUNNELS_SDF}"
       GENERATE_WORLD="${GENERATE_WORLD}"
       PANEL_MODELS="${PANEL_MODELS}"
     )

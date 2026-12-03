@@ -1,11 +1,16 @@
 # The robot container in the whole system (root docker-compose.yml): builds the
-# workspace, then launches the exploration.
+# workspace, then launches the exploration under sim_supervisor.sh, so
+# `docker compose run --rm reset` and the dashboard can restart it without
+# restarting the container.
 services:
   robot:
+    volumes:
+      - ./sim_supervisor.sh:/sim_supervisor.sh:ro
+      - ./sim_reset.sh:/sim_reset.sh:ro
     command:
       - bash
       - -c
       - >-
         colcon build --symlink-install --event-handlers status- terminal_title-
         && source install/setup.bash
-        && exec ros2 launch go2_bringup exploration.launch.py ${LAUNCH_ARGS:-}
+        && exec bash /sim_supervisor.sh ros2 launch go2_bringup exploration.launch.py ${LAUNCH_ARGS:-}

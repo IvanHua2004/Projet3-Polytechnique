@@ -1,0 +1,25 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+---
+%% Repères : map est commun et coïncide avec le monde Gazebo ; chaque robot a sa branche go2_N/, ici go2_1.
+%% Chaque flèche porte le noeud qui publie la transformée.
+flowchart TB
+  MAP["map<br/>repère commun, carte fusionnée"]
+
+  R1["go2_1/map"]
+  R2["go2_2/map<br/>même chaîne que go2_1"]
+  ODOM["go2_1/odom"]
+  FOOT["go2_1/base_footprint"]
+  LIO["go2_1/lidar_odometry_base"]
+  BASE["go2_1/base_link"]
+  SENS["Capteurs et pattes<br/>velodyne, imu, camera, d455"]
+
+  MAP -->|"map_to_robot_map_tf<br/>pose de départ, statique"| R1
+  MAP -->|"idem"| R2
+  R1 -->|"slam_toolbox"| ODOM
+  ODOM -->|"footprint_to_odom_ekf"| FOOT
+  ODOM -->|"rko_lio"| LIO
+  FOOT -->|"base_to_footprint_ekf"| BASE
+  BASE -->|"robot_state_publisher"| SENS

@@ -5,6 +5,7 @@ export enum ContractState {
   Exploring = 'EXPLORING',
   Identifying = 'IDENTIFYING',
   Returning = 'RETURNING',
+  Navigating = 'NAVIGATING',
   Error = 'ERROR',
   Offline = 'OFFLINE',
 }

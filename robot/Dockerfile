@@ -20,7 +20,9 @@ RUN if id -u ${USER_UID} >/dev/null 2>&1; then userdel -r "$(id -un ${USER_UID})
 # do not call rosdep init here.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
+      ccache \
       git \
+      ninja-build \
       python3-colcon-common-extensions \
       python3-rosdep \
       python3-vcstool \
@@ -57,6 +59,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-ros2-controllers \
       ros-jazzy-xacro \
       ros-jazzy-robot-localization \
+      ros-jazzy-rko-lio \
       ros-jazzy-realsense2-description \
       ros-jazzy-rviz2 \
       ros-jazzy-teleop-twist-keyboard \

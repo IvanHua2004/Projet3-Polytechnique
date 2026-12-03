@@ -7,3 +7,4 @@ tinydb==4.9.0
 pytest==8.3.4
 ruff==0.13.0
 pillow==11.3.0
+pydantic==2.14.3

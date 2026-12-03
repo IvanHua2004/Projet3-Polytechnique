@@ -275,28 +275,30 @@ std::string drop_blocker(
   const std::vector<Shape> & dropped, double keep_away)
 {
   const double half = extent(candidate) / 2;
-  if (std::abs(candidate.x) > world.half_x - half || std::abs(candidate.y) > world.half_y - half) {
-    return "outside the world's walls";
+  if (std::abs(candidate.x - world.center_x) > world.half_x - half ||
+    std::abs(candidate.y - world.center_y) > world.half_y - half)
+  {
+    return "hors des murs du monde";
   }
   for (const Shape & shape : world.shapes) {
     if (is_wall(shape) ? overlaps(candidate, shape) : overlaps(candidate, shape, MIN_CORRIDOR)) {
-      return (is_wall(shape) ? "against " : "within " + fixed(MIN_CORRIDOR, 1) + " m of ") +
+      return (is_wall(shape) ? "contre " : "à moins de " + fixed(MIN_CORRIDOR, 1) + " m de ") +
              shape.name;
     }
   }
   for (const Shape & shape : dropped) {
     if (overlaps(candidate, shape, MIN_CORRIDOR)) {
-      return "within " + fixed(MIN_CORRIDOR, 1) + " m of " + shape.name;
+      return "à moins de " + fixed(MIN_CORRIDOR, 1) + " m de " + shape.name;
     }
   }
   for (const Point & robot : robots) {
     if (candidate.hits(robot.first, robot.second, keep_away)) {
-      return "too close to a robot";
+      return "trop près d'un robot";
     }
   }
   for (const Point & robot : robots) {
     if (seals_passage(world, dropped, candidate, robot)) {
-      return "sealing a passage";
+      return "bloquerait un passage";
     }
   }
   return "";

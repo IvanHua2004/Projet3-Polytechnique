@@ -1,0 +1,47 @@
+%% Interface Angular : pages, composants, services d'état et transport vers le serveur.
+%% Les services gardent l'état dans des signaux ; robot-socket reçoit les événements Socket.IO
+%% et met à jour le service de chaque domaine. nginx relaie /api/ et /socket.io/ au serveur :5050.
+%% Diagramme horizontal, à imprimer en paysage.
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 220, "nodeSpacing": 14, "rankSpacing": 40}, "themeVariables": {"fontFamily": "Arial", "fontSize": "14px", "primaryColor": "#ffffff", "primaryBorderColor": "#333333", "primaryTextColor": "#111111", "lineColor": "#333333", "edgeLabelBackground": "#ffffff"}}}%%
+flowchart LR
+  subgraph PAGES["Pages, une route chacune"]
+    HOME["Accueil"]
+    ROB["Robots"]
+    MAP["Cartes"]
+    MIS["Missions"]
+    ANA["Analyses"]
+    PAT["Patrouille"]
+  end
+
+  subgraph COMPOSANTS["Composants"]
+    HEAD["dashboard-header, sur chaque page<br/>command-box, trajectory-alert"]
+    TOOLS["Outils de la carte : geofence-panel,<br/>obstacle-palette, trajectory-planner,<br/>patrol-planner, semantic-marker"]
+    DET["mission-detail,<br/>patrol-gallery"]
+  end
+
+  subgraph SERVICES["Services d'état, en signaux"]
+    CMDS["command"]
+    CARTE["map-data, trajectory, geofence,<br/>obstacle, semantic-object"]
+    HIST["mission-history, patrol,<br/>safety-alert"]
+    FLOTTE["robot-data, fleet-command,<br/>simulation"]
+  end
+
+  NET["Transport<br/>HttpClient : /api/*<br/>robot-socket : 14 événements<br/>Socket.IO, poussés aux services<br/>nginx vers le serveur :5050"]
+
+  HOME --> HEAD
+  MAP --> TOOLS
+  MIS --> DET
+  PAT --> DET
+  HEAD --> CMDS
+  TOOLS --> CARTE
+  DET --> HIST
+  ANA --> HIST
+  ROB --> FLOTTE
+  CMDS <--> NET
+  CARTE <--> NET
+  HIST <--> NET
+  FLOTTE <--> NET
+
+  style PAGES fill:#e4e4e4,stroke:#555555
+  style COMPOSANTS fill:#e4e4e4,stroke:#555555
+  style SERVICES fill:#e4e4e4,stroke:#555555

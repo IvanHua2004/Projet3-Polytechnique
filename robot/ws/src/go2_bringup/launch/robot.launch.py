@@ -27,13 +27,15 @@ CORE_BRIDGES = (
 
 SPAWNER_RETRIES = 3
 
-CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image@gz.msgs.Image",)
+# Gazebo to ROS only. Lazy: a raw frame ten times a second is converted only
+# while someone listens, which is the state manager during a patrol's pause at
+# a checkpoint (R.F.29).
+CAMERA_BRIDGES = ("rgb_image@sensor_msgs/msg/Image[gz.msgs.Image",)
 
+# Only the cloud, read by cliff_guard: the bridge converts every topic it is
+# given, read or not.
 D455_BRIDGES = (
-    "d455/image@sensor_msgs/msg/Image[gz.msgs.Image",
-    "d455/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
     "d455/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
-    "d455/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
 )
 
 LIDAR_L1_BRIDGES = (
@@ -46,13 +48,14 @@ VELODYNE_BRIDGES = (
 
 
 # Build a parameter_bridge whose topics are absolute and namespace prefixed.
-def _bridge(name, specs, prefix, condition=None):
+def _bridge(name, specs, prefix, condition=None, lazy=False):
     return Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
         name=name,
         output="screen",
         arguments=["/" + prefix + spec for spec in specs],
+        parameters=[{"lazy": lazy}],
         condition=condition,
     )
 
@@ -118,6 +121,8 @@ def launch_setup(context, *args, **kwargs):
     robot_name = LaunchConfiguration("robot_name").perform(context)
     if not robot_name:
         robot_name = namespace or "go2"
+    guarded = LaunchConfiguration("disable_d455").perform(context).lower() not in (
+        "true", "1")
 
     description_command = Command([
         "xacro ", model_path,
@@ -158,7 +163,21 @@ def launch_setup(context, *args, **kwargs):
             {"close_loop_odom": True},
         ],
         # All its topics are relative, so it follows the namespace on its own.
-        remappings=[("cmd_vel/smooth", "cmd_vel")],
+        # With the D455, commands reach the gait only through cliff_guard.
+        remappings=[("cmd_vel/smooth", "cmd_vel_safe" if guarded else "cmd_vel")],
+    )
+
+    # Stops the robot before a drop: cmd_vel in, cmd_vel_safe out to the gait.
+    cliff_guard_node = Node(
+        package="go2_nav",
+        executable="cliff_guard",
+        output="screen",
+        parameters=[{
+            "robot_id": robot_name,
+            "target_frame": prefix + "base_footprint",
+            "odom_frame": prefix + "odom",
+        }],
+        remappings=[("cloud", "d455/points")],
     )
 
     foot_contacts_bridge_node = Node(
@@ -181,22 +200,29 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
-    # Home is recorded from odom, whose origin is this robot's spawn, as is its
-    # own map's. The shared map's origin is the first robot's spawn.
+    # A configured home is in world coordinates, the shared map's; a recorded one
+    # is in odom's, which starts where the robot's own map does.
     # Nav2 runs exactly when SLAM or AMCL publishes map->odom instead of us.
     nav2_runs = LaunchConfiguration("publish_map_odom_tf").perform(context).lower() not in (
+        "true", "1")
+    home_configured = LaunchConfiguration("home_pose_configured").perform(context).lower() in (
         "true", "1")
     state_manager_node = Node(
         package="go2_state_manager",
         executable="state_manager_node",
         output="screen",
-        parameters=[{"robot_id": robot_name, "home_frame_id": prefix + "map",
+        parameters=[{"robot_id": robot_name,
+                     "home_frame_id": "map" if home_configured else prefix + "map",
                      "initial_battery_percent": LaunchConfiguration("initial_battery_percent"),
                      "lock_battery_percent": LaunchConfiguration("lock_battery_percent"),
                      "wait_for_nav2": nav2_runs,
+                     "wait_for_controller": "joint_group_effort_controller",
                      "home_pose_configured": LaunchConfiguration("home_pose_configured"),
                      "home_x": LaunchConfiguration("home_x"),
-                     "home_y": LaunchConfiguration("home_y"), }],
+                     "home_y": LaunchConfiguration("home_y"),
+                     "fallback_behavior": LaunchConfiguration("fallback_behavior"),
+                     "heartbeat_timeout_seconds": LaunchConfiguration("heartbeat_timeout_seconds"),
+                     "odom_timeout_seconds": LaunchConfiguration("odom_timeout_seconds"), }],
     )
 
     exploration_node = Node(
@@ -228,6 +254,15 @@ def launch_setup(context, *args, **kwargs):
         remappings=[("odometry/filtered", "odom/local")],
     )
 
+    lidar_odometry = LaunchConfiguration(
+        "disable_velodyne_lidar").perform(context).lower() not in ("true", "1")
+    # x, y and yaw from the lidar odometry, besides the legs' velocities.
+    lidar_odometry_inputs = {
+        "odom1": "lidar_odometry/odom",
+        "odom1_config": [True, True, False, False, False, True,
+                         False, False, False, False, False, False, False, False, False],
+    } if lidar_odometry else {}
+
     footprint_to_odom_ekf = Node(
         package="robot_localization",
         executable="ekf_node",
@@ -239,9 +274,35 @@ def launch_setup(context, *args, **kwargs):
                 "odom_frame": prefix + "odom",
                 "base_link_frame": prefix + "base_footprint",
                 "world_frame": prefix + "odom",
+                **lidar_odometry_inputs,
             },
         ],
         remappings=[("odometry/filtered", "odom")],
+    )
+
+    # Lidar-inertial odometry: leg odometry alone gave 0.65 to 1.05 of the
+    # distance walked and bent the maps (docs/mapping.md). Its own base frame
+    # keeps its TF from conflicting with the EKF's.
+    lidar_odometry_node = Node(
+        package="rko_lio",
+        executable="online_node",
+        name="lidar_odometry",
+        output="screen",
+        parameters=[{
+            "imu_topic": "/" + prefix + "imu/data",
+            "lidar_topic": "/" + prefix + "velodyne_points/points",
+            "odom_frame": prefix + "odom",
+            "base_frame": prefix + "lidar_odometry_base",
+            "odom_topic": "lidar_odometry/odom",
+            # base_link to the Velodyne and to the IMU, as in the xacros.
+            "extrinsic_lidar2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.1177],
+            "extrinsic_imu2base_quat_xyzw_xyz": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            # Gazebo clouds have no per-point time; voxels sized for 3.2 m corridors.
+            "deskew": False,
+            "voxel_size": 0.3,
+            "min_range": 0.5,
+            "max_range": 30.0,
+        }],
     )
 
     # map is shared between robots; only the child frame is per robot.
@@ -275,7 +336,7 @@ def launch_setup(context, *args, **kwargs):
     bridges = [
         _bridge("gazebo_bridge", CORE_BRIDGES, prefix),
         _bridge("camera_bridge", CAMERA_BRIDGES, prefix,
-                UnlessCondition(LaunchConfiguration("disable_camera"))),
+                UnlessCondition(LaunchConfiguration("disable_camera")), lazy=True),
         _bridge("d455_bridge", D455_BRIDGES, prefix,
                 UnlessCondition(LaunchConfiguration("disable_d455"))),
         _bridge("lidar_l1_bridge", LIDAR_L1_BRIDGES, prefix,
@@ -299,18 +360,35 @@ def launch_setup(context, *args, **kwargs):
             "joint_group_effort_controller", controller_manager, namespace),
     )
 
+    semantic_detector_node = Node(
+        package="go2_semantic_mapping",
+        executable="semantic_detector_node",
+        name="semantic_detector",
+        output="screen",
+        parameters=[{
+            "robot_id": namespace or "go2_1",
+            "map_frame": "map",
+            "camera_frame": prefix + "camera_link",
+        }],
+        remappings=[] if namespace else [("semantic_objects", "/go2_1/semantic_objects")],
+        condition=UnlessCondition(LaunchConfiguration("disable_camera")),
+    )
+
     inner = [
         SetParameter(name="use_sim_time", value=True),
         robot_state_publisher_node,
         spawn_robot,
         *bridges,
         quadruped_controller_node,
+        *([cliff_guard_node] if guarded else []),
         foot_contacts_bridge_node,
         state_estimator_node,
         state_manager_node,
         exploration_node,
+        semantic_detector_node,
         base_to_footprint_ekf,
         footprint_to_odom_ekf,
+        *([lidar_odometry_node] if lidar_odometry else []),
         map_to_odom_tf_node,
         controller_spawner_js,
         controller_spawner_effort,
@@ -374,9 +452,9 @@ def generate_launch_description():
             description="Leave out the mono camera.",
         ),
         DeclareLaunchArgument(
-            "disable_d455", default_value="true",
-            description="Leave out the RealSense D455. On by default because "
-                        "rendering it is expensive.",
+            "disable_d455", default_value="false",
+            description="Leave out the RealSense D455 and the cliff guard; the "
+                        "gait then takes cmd_vel directly.",
         ),
         DeclareLaunchArgument(
             "disable_lidar_l1", default_value="true",
@@ -385,6 +463,18 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "disable_velodyne_lidar", default_value="false",
             description="Leave out the Velodyne. SLAM and Nav2 need it.",
+        ),
+        DeclareLaunchArgument(
+            "fallback_behavior", default_value="return_to_base",
+            description="Fallback behavior on communication loss: return_to_base or safe_stop.",
+        ),
+        DeclareLaunchArgument(
+            "heartbeat_timeout_seconds", default_value="8.0",
+            description="Timeout in seconds before ground station communication is declared lost.",
+        ),
+        DeclareLaunchArgument(
+            "odom_timeout_seconds", default_value="2.0",
+            description="Timeout in seconds before robot odometry communication is declared lost.",
         ),
     ]
 

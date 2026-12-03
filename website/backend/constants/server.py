@@ -53,4 +53,8 @@ RECONNECT_MAX_DELAY_SEC = 5.0
 # node_controller repeats robot_state every second; a robot silent for longer than this is OFFLINE.
 OFFLINE_TIMEOUT_SEC = 3.0
 OFFLINE_CHECK_PERIOD_SEC = 1.0
+# A robot offline this long leaves its mission, or it would stay open and refuse every new one.
+MISSION_OFFLINE_TIMEOUT_SEC = 60.0
 POSITIONS_PERIOD_SEC = 1.0
+# The ground station sends a heartbeat every second to each robot
+HEARTBEAT_PERIOD_SEC = 1.0

@@ -1,0 +1,586 @@
+:host {
+  display: block;
+}
+
+.mission-log {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem 2rem;
+  padding: 1.25rem clamp(1rem, 2.5vw, 1.5rem) 1.5rem;
+  border-top: 1px dashed var(--border);
+  animation: reveal 0.2s ease;
+}
+
+// Under the log and the map: photos need the whole width.
+.mission-snapshots {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.panel-title {
+  margin: 1.4rem 0 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.mission-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-summary li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tile-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tile-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.distance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.distance-list li {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr 4.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.88rem;
+}
+
+.distance-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.distance-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--blue), var(--cyan));
+  transition: width 0.4s ease;
+}
+
+.distance-value {
+  justify-self: end;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.semantic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.semantic-list li {
+  display: grid;
+  grid-template-columns: 1.3rem 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.semantic-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.semantic-name {
+  font-weight: 600;
+}
+
+.semantic-position,
+.semantic-robots {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+
+.event-column {
+  min-width: 0;
+  padding: 0.75rem 0.75rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.event-column .event-robot {
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.event-log {
+  position: relative;
+  max-height: 22rem;
+  margin: 0;
+  padding: 0 0.25rem 0 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 0.86rem;
+  // The page turns selection off: these lines are meant to be copied.
+  user-select: text;
+}
+
+.event {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.4rem 0 0.4rem 1.4rem;
+}
+
+.event::before {
+  content: '';
+  position: absolute;
+  left: 0.3rem;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  transform: translateY(-50%);
+}
+
+.event::after {
+  content: '';
+  position: absolute;
+  left: calc(0.575rem - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+  z-index: -1;
+}
+
+.event:first-child::after {
+  top: 50%;
+}
+
+.event:last-child::after {
+  bottom: 50%;
+}
+
+.event.is-current::before {
+  opacity: 1;
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.event.is-live::before {
+  animation: live 1.6s ease-in-out infinite;
+}
+
+@keyframes live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0.15rem color-mix(in srgb, currentColor 35%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 0.4rem transparent;
+  }
+}
+
+.event-log .message {
+  padding: 0.4rem 0;
+}
+
+.event-time {
+  flex: 0 0 6.5rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-robot {
+  font-weight: 700;
+}
+
+.event-state {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.72rem;
+}
+
+.mission-map {
+  margin: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.mission-map .panel-title {
+  margin: 0;
+}
+
+.map-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.export-btn,
+.debug-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--cyan-dim);
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.12);
+  color: var(--cyan);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.export-btn:hover,
+.debug-btn:hover {
+  background: rgba(34, 211, 238, 0.22);
+  border-color: var(--cyan);
+}
+
+.map-meta {
+  margin: 0.55rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+// Sized to the map's own proportions, so the markers placed in percent land on their cell.
+.mission-map-frame {
+  --map-max-height: min(36rem, 58dvh);
+
+  position: relative;
+  width: min(100%, var(--map-max-height) * var(--map-ratio));
+  aspect-ratio: var(--map-ratio);
+  margin-inline: auto;
+}
+
+.mission-map-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  // One pixel per cell: smoothing would blur the walls.
+  image-rendering: pixelated;
+  border-radius: 8px;
+  // Unexplored cells are transparent, as on the map page.
+  background:
+    repeating-conic-gradient(rgba(157, 179, 189, 0.05) 0% 25%, transparent 0% 50%) 0 0 / 1rem 1rem,
+    var(--bg);
+}
+
+.map-empty {
+  display: grid;
+  place-items: center;
+  min-height: 10rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.event-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  opacity: 0.85;
+}
+
+.event-alert {
+  color: var(--red);
+  font-weight: 600;
+}
+
+// The only state without a text colour in the shared status utilities.
+.status-not-ready {
+  color: var(--amber);
+}
+
+.message {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.message-error {
+  color: var(--red);
+}
+
+.loading::before {
+  content: '';
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.6em;
+  vertical-align: -0.1em;
+  border: 2px solid var(--cyan-dim);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading::before,
+  .event.is-live::before,
+  .live-badge::before,
+  .mission-log {
+    animation: none;
+  }
+}
+
+@media (max-width: 52rem) {
+  .mission-log {
+    grid-template-columns: 1fr;
+  }
+}
+
+// The title and its two levels of detail, on one line.
+.journal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.4rem 0 0.7rem;
+}
+
+.journal-header .panel-title {
+  margin: 0;
+}
+
+// A segmented switch: both levels stay in sight, the one shown is filled.
+.journal-views {
+  display: inline-flex;
+  padding: 0.15rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.journal-view,
+.robot-chip {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+// The view and the robot shown: the only toggles of this component.
+[aria-pressed='true'] {
+  border-color: var(--cyan-dim);
+  background: rgba(34, 211, 238, 0.14);
+  color: var(--cyan);
+}
+
+// Every control here and the scrollable table, which takes the keyboard to scroll.
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.debug-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.robot-filter {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.robot-chip {
+  border-color: var(--border);
+}
+
+// Where the Actualiser button was: the table follows a running mission on its own, and says so.
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--green);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.live-badge::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live 1.6s ease-in-out infinite;
+}
+
+.debug-legend {
+  margin: 0.55rem 0 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.legend-transition {
+  padding-left: 0.45rem;
+  box-shadow: inset 3px 0 0 var(--cyan);
+  color: var(--text);
+}
+
+.legend-silent {
+  font-style: italic;
+}
+
+.debug-table-wrap {
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  // The page turns selection off: these readings are meant to be copied.
+  user-select: text;
+}
+
+.debug-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.debug-table th {
+  position: sticky;
+  top: 0;
+  padding: 0.45rem 0.6rem;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.debug-table td {
+  padding: 0.3rem 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+// The time stays in sight when the column is too narrow for every measure.
+.debug-table th:first-child,
+.debug-table td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+}
+
+.debug-table th:first-child {
+  z-index: 1;
+}
+
+.debug-table tr.is-transition td:first-child {
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+
+.debug-table tr.is-transition .debug-state {
+  font-weight: 700;
+}
+
+.debug-table tr.is-silent td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -5,7 +5,8 @@
 |---|---|
 | RViz or Gazebo cannot connect to the display | The container holds an old session's X cookie. Run `docker compose up -d` on the host to recreate it, or `xhost +local:` |
 | A robot ends its exploration early, back to idle, while frontiers remain | Ten exploration goals failed in a row. If its `controller_server` logs "extrapolation into the future" from `go2_N/map` to `go2_N/odom`, its SLAM's `map->odom` came late: raise `transform_timeout` in `go2_nav/config/slam_toolbox.yaml` |
-| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. Relaunch, and raise `nav_stagger_sec` if it happens again. If its global costmap waited for `go2_N/map`, check its `slam_toolbox` reached "Activating": `lifecycle_manager_slam` drives it |
+| A robot stays "Pas prêt" on the website long after launch | Its Nav2 aborted its bringup ("Failed to bring up all requested nodes"), on a machine overloaded at startup. The state manager returns the nodes that bringup reached to unconfigured and starts it again, up to `nav2_restart_limit` times (5); its log says `Nav2 aborted its bringup, starting it again`. If it gives up, relaunch, and raise `nav_startup_delay_sec` (first robot) or `nav_stagger_sec` (the next ones). If its global costmap waited for `go2_N/map`, its SLAM never came up: `lifecycle_manager_slam` gives up when `slam_toolbox` answers late (`failed to send response to /go2_N/slam_toolbox/get_state (timeout)`, then "Aborting bringup"). The state manager configures or activates a SLAM still stuck after `slam_stuck_delay` (20 s) and logs `its bringup was aborted`; by hand, `ros2 lifecycle set /go2_N/slam_toolbox activate` |
+| Same, and the log says `joint_group_effort_controller` failed to configure, `Original error: map::at` | The leg controller plugin was built against an older image. The entrypoint deletes such a build at container start; to do it by hand, `rm -rf build install` in `ws` and restart the robot container, as `docker compose run --rm reset` does not rebuild |
 | The website shows no robot, and `curl localhost:8080/api/robots` answers 502 | The backend stopped. `docker compose logs backend` at the repository root says why |
 | `docker compose up` says the container name `/go2_robot` is already in use | The development container (`robot/`) and the whole system (repository root) are the same container. `docker compose down` in the other directory first |
 | Files in `ws/build` are owned by root | Create `robot/.env` as shown in setup, rebuild, then `sudo chown -R $USER:$USER ws` |
@@ -35,7 +36,7 @@
 | Walking robots fall at random, several at the same moment, mostly onto their backs | The leg controllers were running on `/clock`, and the clock bridge stalled. `go2_controller` fixes it; rebuild it and check `ros_control.yaml` still names `go2_controller/SerializedJointTrajectoryController`. Why: [multi-robot](multi-robot.md#why-the-leg-controller-is-not-the-stock-one) |
 | A robot stands still in a narrow spot, its logs repeating `Robot to approach`, `Failed to make progress`, spin `Exceeded time allowance` | The collision monitor's zone holds a wall, and `approach` then refuses every command. Check `ros2 topic echo /go2_1/collision_monitor_state`, and that the zone reaches past 0.30 m only in the direction of travel (why: the comment above `SafetyZone` in `nav2_params.yaml`) |
 | Robot navigates for a while, then everything downstream goes strange at once | Check it is not on its back: `ros2 topic echo /odom/ground_truth --once`. Upside down, the Velodyne sees sky and floor, so `/scan`, the map and the planner all fail together and none of them is the cause |
-| `map_saver_cli` ends with `Failed to spin map subscription` | No map arrived within `save_map_timeout` (2 s by default). With two robots there is no `/map`: pass `-t /go2_1/map`, and `--ros-args -p save_map_timeout:=10.0`. See [saving a map](mapping.md#how) |
+| `map_saver_cli` ends with `Failed to spin map subscription` | No map arrived within `save_map_timeout` (2 s by default). Pass `--ros-args -p save_map_timeout:=10.0`, and `-t /go2_1/map` when saving a single robot's SLAM map instead of `map_merger`'s `/map`. See [saving a map](mapping.md#how) |
 | A freshly saved map is "not found" through `$(find-pkg-share go2_nav)` | `--symlink-install` only links files that existed at build time. Run `colcon build --packages-select go2_nav` |
 | `pgrep -c -f "gz sim"` reports processes but nothing is running | Zombies left by a previous launch. `ps -eo pid,stat,comm` shows them as `Z`. Fixed by `init: true` in `docker-compose.yml`, which needs the container recreated to take effect |
 | `docker compose stop` or `restart` says "permission denied" | Snap Docker's AppArmor profile went stale, usually after a kernel change. `sudo snap restart docker` reloads it and fixes it outright. See [the note below](#a-note-on-snap-docker-and-permission-denied) |
@@ -49,6 +50,7 @@
 | Sensor data exists but nothing can transform it | `gz_frame_id` and `frame_prefix` disagree. Compare `ros2 topic echo /go2_1/velodyne_points/points --once --field header` against `ros2 run tf2_tools view_frames` |
 | Two robots, one sensor stream | A Gazebo topic in the xacro is missing its prefix. `gz topic -l` shows the real names; each robot must have its own |
 | One robot works, the next one hangs on `Waiting for service controller_server/get_state...`, spawners cannot reach `list_controllers`, or `ros2 node list` shows a different partial graph each time | DDS discovery capped at 32 processes. Check `docker compose exec robot env \| grep -E 'DISCOVERY_RANGE\|FASTRTPS'` shows `SYSTEM_DEFAULT` and `/etc/fastdds/localhost.xml`. See [A note on ROS discovery](#a-note-on-ros-discovery) |
+| The Gazebo window shows one robot fewer than `gz model --list` | A robot spawned while the window was still loading never appears in it, although the server simulates it. Close the window and reopen it. `exploration.launch.py` and `multi_robot.launch.py` now open the window only once every robot is in the world (`gui_wait_for_models` in `world.launch.py`) |
 | The second robot never spawns | Gazebo refuses a duplicate model name. `robot_name` follows the namespace, so give the two robots different namespaces |
 | RViz draws the robots on top of each other while Gazebo shows them apart | Each SLAM puts its map origin at its robot's start. Check `ros2 run tf2_ros tf2_echo map go2_2/map` gives the spawn offset; if not, the spawn pose did not reach `slam.launch.py` |
 | SLAM drifts, or the map flickers and jumps | Two publishers on `map` to `odom`. Confirm `publish_map_odom_tf:=false` reached the simulator |
@@ -166,9 +168,12 @@ itself, while the physics server and the sensors are fine headless.
 
 Either way, expect a real time factor below 1.0. Judge whether something works
 by looking at topic activity rather than by how smooth the animation is, and use
-simulation time rather than the wall clock. The launch files start with the
-RealSense D455 and the 4D Lidar L1 turned off for the same reason. The Velodyne
-stays on because SLAM and Nav2 need it.
+simulation time rather than the wall clock. The launch files turn the 4D Lidar
+L1 off (`disable_lidar_l1:=true`), `exploration.launch.py` turns the RGB camera
+off (`disable_camera:=true`), and the RealSense D455 runs at a reduced
+`160x120` 10 Hz resolution for `cliff_guard` (disable it with
+`disable_d455:=true` only when benchmarking without cliff protection). The
+Velodyne stays on because SLAM, `rko_lio`, and Nav2 need it.
 
 Navigation is the most sensitive to this. Nav2's timeouts assume something close
 to real time, so a slow simulation can make the controller server report that it

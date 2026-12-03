@@ -1,8 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// The "Ajout d'obstacles" node of the architecture (R.F.18): ROS services
-// that add and remove obstacles in the running Gazebo world, through Gazebo's
-// /world/<name>/create and /remove, without restarting anything.
+// The "Ajout d'obstacles" node of the architecture (R.F.18).
 
 #include <gz/msgs/pose_v.pb.h>
 
@@ -160,6 +157,10 @@ private:
     request.lead = in.lead;
     request.offset = in.offset;
     request.force = in.force;
+    request.model = in.model;
+    if (!request.model.empty()) {
+      request.model_reach = model_reach(request.model).value_or(0.0);
+    }
 
     std::vector<std::string> known;
     std::vector<Point> positions;
@@ -193,6 +194,7 @@ private:
       ("in front of " + (request.robot_id.empty() ? std::string("the only robot") :
       request.robot_id)).c_str(),
       request.color.empty() ? "orange" : request.color.c_str(),
+      !request.model.empty() ? request.model.c_str() :
       request.shape.empty() ? "box" : request.shape.c_str(), request.size, request.height,
       request.lead, request.offset, request.force ? ", forced" : "");
     std::vector<Shape> dropped = registry_.shapes();
@@ -209,7 +211,9 @@ private:
     bool spawned = false;
     for (int attempt = 0; attempt < SPAWN_ATTEMPTS && !spawned; ++attempt) {
       shape.name = registry_.candidate(attempt);
-      spawned = spawner_->spawn(shape, placement.height, placement.color);
+      spawned = placement.model.empty() ?
+        spawner_->spawn(shape, placement.height, placement.color) :
+        spawner_->spawn_model(shape, placement.model);
       if (!spawner_->answered()) {
         break;
       }
@@ -217,8 +221,8 @@ private:
     const std::string name = shape.name;
     if (!spawned) {
       refuse(
-        out, spawner_->answered() ? "Gazebo refused the obstacle in world " + world_.name :
-        "Gazebo did not answer: is world " + world_.name + " running?");
+        out, spawner_->answered() ? "Gazebo a refusé l'obstacle dans le monde " + world_.name :
+        "Gazebo ne répond pas : le monde " + world_.name + " tourne-t-il ?");
       return;
     }
     registry_.add(shape);
@@ -226,7 +230,7 @@ private:
     out.name = name;
     out.x = shape.x;
     out.y = shape.y;
-    out.message = "spawned " + name + " at (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
+    out.message = "ajouté " + name + " en (" + fixed(out.x, 2) + ", " + fixed(out.y, 2) + ")";
     RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
   }
 
@@ -252,10 +256,10 @@ private:
       }
     }
     out.success = failed.empty();
-    out.message = "removed " + std::to_string(names.size() - failed.size()) + " obstacle" +
-      (names.size() - failed.size() == 1 ? "" : "s");
+    out.message = std::to_string(names.size() - failed.size()) + " obstacle" +
+      (names.size() - failed.size() == 1 ? " retiré" : "s retirés");
     for (const std::string & name : failed) {
-      out.message += "; Gazebo refused to remove " + name;
+      out.message += " ; Gazebo a refusé de retirer " + name;
     }
     RCLCPP_INFO(get_logger(), "%s", out.message.c_str());
   }

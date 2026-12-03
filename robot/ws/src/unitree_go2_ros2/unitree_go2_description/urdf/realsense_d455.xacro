@@ -14,14 +14,23 @@
         </xacro:sensor_d455>
 
         <!-- Gazebo Sim RGBD Camera sensor plugin -->
+        <!-- INF3995-102 patch 6. 160 x 120 at 10 Hz, from 640 x 480 at 15 Hz.
+             go2_nav's cliff_guard reads this cloud on every robot, to stop
+             short of a drop. Half a degree a pixel is enough to tell a ledge
+             1 m ahead from a slope, and it is sixteen times fewer points to
+             render, bridge and walk through. cliff_guard's horizontal_fov
+             parameter has to match the one here.
+             No colon followed by a space in this comment, nor a hash after
+             one. It is inside the macro, so it stays in the URDF, and champ
+             is given the URDF as a parameter that launch reads as YAML. -->
         <gazebo reference="d455_camera_link">
             <sensor name="d455_rgbd_camera" type="rgbd_camera">
                 <pose>0 0 0 0 0 0</pose>
                 <camera>
                     <horizontal_fov>1.489</horizontal_fov>
                     <image>
-                        <width>640</width>
-                        <height>480</height>
+                        <width>160</width>
+                        <height>120</height>
                     </image>
                     <clip>
                         <near>0.1</near>
@@ -29,7 +38,7 @@
                     </clip>
                 </camera>
                 <always_on>1</always_on>
-                <update_rate>15</update_rate>
+                <update_rate>10</update_rate>
                 <visualize>true</visualize>
                 <topic>${prefix}d455</topic>
                 <gz_frame_id>${prefix}d455_camera_link</gz_frame_id>

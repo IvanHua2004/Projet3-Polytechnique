@@ -21,6 +21,21 @@ GENERATED_WORLD = "/home/ws/worlds_generated/generated.sdf"
 CLOSED = (0, -signal.SIGINT, -signal.SIGTERM, -signal.SIGKILL)
 # A window that dies sooner never opened, for want of a display: not retried.
 OPENED_FOR = 10.0
+# Longest the window waits for its robots; past it, it opens with what is there.
+MODELS_TIMEOUT = 180
+
+WAIT_FOR_MODELS = """
+deadline=$((SECONDS + $0))
+for model in "$@"; do
+  until gz model --list 2>/dev/null | grep -qx "\\s*- $model"; do
+    if ((SECONDS >= deadline)); then
+      echo "Opening the Gazebo window without $model, still not spawned"
+      exit 0
+    fi
+    sleep 1
+  done
+done
+"""
 
 
 def _gazebo_window(gui_config):
@@ -115,8 +130,26 @@ def launch_setup(context, *args, **kwargs):
         parameters=[{"world_file": world, "use_sim_time": True}],
     )
 
-    window = (_gazebo_window(os.path.join(go2_sim_world, "gui", "gui.config"))
-              if gui else [])
+    gui_config = os.path.join(go2_sim_world, "gui", "gui.config")
+    models_to_wait = [model for model in LaunchConfiguration(
+        "gui_wait_for_models").perform(context).split(",") if model]
+    if not gui:
+        window = []
+    elif not models_to_wait:
+        window = _gazebo_window(gui_config)
+    else:
+        # A model spawned while the window is still loading can be missing
+        # from it for good, although the server has it.
+        waiter = ExecuteProcess(
+            cmd=["bash", "-c", WAIT_FOR_MODELS, str(MODELS_TIMEOUT), *models_to_wait],
+            name="gazebo_window_wait",
+            output="screen",
+        )
+        window = [waiter, RegisterEventHandler(OnProcessExit(
+            target_action=waiter,
+            on_exit=lambda event, context: (
+                [] if context.is_shutdown else _gazebo_window(gui_config)),
+        ))]
     return [models, gz_sim, clock_relay, obstacle_bridge] + window
 
 
@@ -155,6 +188,12 @@ def generate_launch_description():
                         "crashes is reopened and the simulation runs on. With "
                         "no display reachable, set this false rather than "
                         "unsetting DISPLAY, and see headless_rendering.",
+        ),
+        DeclareLaunchArgument(
+            "gui_wait_for_models", default_value="",
+            description="Gazebo models, as go2_1,go2_2, the window waits for "
+                        "before opening. A robot spawned while the window "
+                        "loads can stay missing from it until it is reopened.",
         ),
         DeclareLaunchArgument(
             "clock_rate", default_value="250",

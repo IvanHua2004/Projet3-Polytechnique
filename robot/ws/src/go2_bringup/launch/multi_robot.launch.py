@@ -47,8 +47,10 @@ def launch_setup(context, *args, **kwargs):
             os.path.join(go2_bringup, "launch", "world.launch.py")
         ),
         launch_arguments={
-            name: LaunchConfiguration(name)
-            for name in ("world", "gui", "randomize", "seed")
+            **{name: LaunchConfiguration(name)
+               for name in ("world", "gui", "randomize", "seed")},
+            "gui_wait_for_models": ",".join(
+                f"go2_{index + 1}" for index in range(num_robots)),
         }.items(),
     )
 
@@ -126,7 +128,7 @@ def generate_launch_description():
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument("publish_map_odom_tf", default_value="true"),
         DeclareLaunchArgument("disable_camera", default_value="false"),
-        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
         DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
     ]

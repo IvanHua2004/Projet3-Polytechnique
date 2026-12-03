@@ -28,6 +28,9 @@ ROBOT_ARGUMENTS = (
     "disable_velodyne_lidar",
     "initial_battery_percent",
     "lock_battery_percent",
+    "fallback_behavior",
+    "heartbeat_timeout_seconds",
+    "odom_timeout_seconds",
 )
 
 
@@ -70,6 +73,7 @@ def launch_setup(context, *args, **kwargs):
     )
     start_y = LaunchConfiguration("world_init_y").perform(context)
     spawns = ";".join(f"{start_x + index * spacing},{start_y}" for index in range(num_robots))
+    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
     world = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(go2_bringup, "launch", "world.launch.py")
@@ -80,6 +84,7 @@ def launch_setup(context, *args, **kwargs):
             "seed": seed,
             "spawns": spawns,
             "gui": LaunchConfiguration("gui"),
+            "gui_wait_for_models": ",".join(robot_ids),
             "headless_rendering": LaunchConfiguration("headless_rendering"),
         }.items(),
     )
@@ -87,7 +92,6 @@ def launch_setup(context, *args, **kwargs):
     robot_launches = []
     navigation_launches = []
     mission_controllers = []
-    robot_ids = [f"go2_{index + 1}" for index in range(num_robots)]
     for index, robot_id in enumerate(robot_ids):
         robot_arguments = {name: LaunchConfiguration(name) for name in ROBOT_ARGUMENTS}
         robot_arguments.update(
@@ -193,6 +197,14 @@ def launch_setup(context, *args, **kwargs):
         }],
     )
 
+    reset_simulation = Node(
+        package="go2_bringup",
+        executable="reset_simulation_node.py",
+        name="reset_simulation_node",
+        output="screen",
+        condition=IfCondition(LaunchConfiguration("web_bridge")),
+    )
+
     return [
         world,
         *robot_launches,
@@ -201,6 +213,7 @@ def launch_setup(context, *args, **kwargs):
         map_merger,
         rviz,
         readiness_monitor,
+        reset_simulation,
     ]
 
 
@@ -285,11 +298,12 @@ def generate_launch_description():
         DeclareLaunchArgument("command_interface", default_value="effort"),
         DeclareLaunchArgument(
             "disable_camera",
-            default_value="true",
-            description="Leave out the RGB camera to reduce Gazebo load; "
-                        "exploration only uses the Velodyne.",
+            default_value="false",
+            description="Leave out the RGB camera, and with it the semantic map's "
+                        "detector, to lighten Gazebo. A patrol also photographs "
+                        "its checkpoints with it (R.F.29).",
         ),
-        DeclareLaunchArgument("disable_d455", default_value="true"),
+        DeclareLaunchArgument("disable_d455", default_value="false"),
         DeclareLaunchArgument("disable_lidar_l1", default_value="true"),
         DeclareLaunchArgument("disable_velodyne_lidar", default_value="false"),
         DeclareLaunchArgument(
@@ -313,6 +327,18 @@ def generate_launch_description():
             description="Start one rosbridge and per-robot mission controllers.",
         ),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
+        DeclareLaunchArgument(
+            "fallback_behavior", default_value="return_to_base",
+            description="Fallback behavior on communication loss: return_to_base or safe_stop.",
+        ),
+        DeclareLaunchArgument(
+            "heartbeat_timeout_seconds", default_value="8.0",
+            description="Timeout in seconds before ground station communication is declared lost.",
+        ),
+        DeclareLaunchArgument(
+            "odom_timeout_seconds", default_value="2.0",
+            description="Timeout in seconds before robot odometry communication is declared lost.",
+        ),
     ]
 
     rosbridge = IncludeLaunchDescription(
@@ -326,9 +352,12 @@ def generate_launch_description():
         launch_arguments={
             "port": LaunchConfiguration("rosbridge_port"),
             "services_glob": "'[/*/start_mission, /*/stop_mission, /*/identify, "
-                             "/spawn_obstacle, /remove_obstacle, /*/return_home]'",
-            "topics_sub_glob": "'[/*/robot_state, /map]'",
-            "topics_pub_glob": "'[]'",
+                             "/spawn_obstacle, /remove_obstacle, /*/return_home, "
+                             "/*/set_battery_threshold, /*/follow_trajectory, /*/set_geofence, "
+                             "/*/start_patrol, /reset_simulation]'",
+            "topics_sub_glob": "'[/*/robot_state, /*/trajectory_status, /*/safety_alert, "
+                               "/*/patrol_snapshot, /*/semantic_objects, /map]'",
+            "topics_pub_glob": "'[/*/heartbeat]'",
             "params_glob": "'[]'",
             "default_call_service_timeout": "70.0",
         }.items(),

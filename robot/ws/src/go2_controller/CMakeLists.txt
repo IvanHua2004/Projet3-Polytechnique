@@ -49,11 +49,15 @@ install(TARGETS serialized_joint_trajectory_controller
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
 
+  ament_cpplint()
   ament_lint_cmake()
+  ament_uncrustify()
   ament_xmllint()
 
   ament_add_gtest(node_controller_test

@@ -1,100 +1,98 @@
 # Directives de Contribution
 
+Ce document définit les règles de gestion de versions, de nommage des commits, de demandes de fusion (*Merge Requests*) et de revue de code pour le projet **INF3995-102**. Pour les conventions de style par langage (C++, Python, TypeScript/Angular — R.Q.1), consultez le [`README.md`](README.md#9-conventions-de-codage-rq1).
+
 ## 1. Gestion des Branches
 
 * **Branches principales :**
-* `master` ou `main` : Code stable (production/évaluation).
-* `dev` : Intégration des nouvelles fonctionnalités.
+  * `master` ou `main` : Code stable (production / évaluation).
+  * `dev` : Intégration continue des nouvelles fonctionnalités.
 
-
-* **Format de nommage :** `type/description-courte`
-* **Types :** `feature/`, `bugfix/`, `hotfix/`, `doc/`
-
+* **Format de nommage :** `type/description-courte` (ou `type/<numero-issue>-description-courte`)
+  * **Types :** `feature/`, `bugfix/` (ou `fix/`), `hotfix/`, `doc/`
 
 * **Règles de nommage :**
-* Minuscules et chiffres uniquement (**aucun accent**).
-* Utiliser un séparateur unique (`-` ou `/`).
-* Langue cohérente (français ou anglais).
-
+  * Minuscules et chiffres uniquement (**aucun accent**).
+  * Utiliser un séparateur cohérent (`-` dans la description, `/` après le type).
+  * Langue cohérente (français ou anglais).
 
 * **Structure :**
-* Décomposer les grosses fonctionnalités en sous-branches.
-* Maximum 2 à 3 niveaux de profondeur dans la hiérarchie.
+  * Décomposer les fonctionnalités volumineuses en sous-branches ciblées.
+  * Maximum 2 à 3 niveaux de profondeur dans la hiérarchie.
 
+* **Synchronisation :** Toujours effectuer un `git pull` de la branche cible (`dev`) et **résoudre les conflits localement** avant de pousser (`git push`).
 
-* **Synchronisation :** Toujours faire un `git pull` de la branche cible et **résoudre les conflits localement** avant de pousser (`git push`).
+---
 
 ## 2. Messages de Commit (Conventional Commits)
 
 * **Format :** `<type>(portée optionnelle): <description>`
 * **Types valides :**
-* `feat` : Nouvelle fonctionnalité
-* `fix` : Correction de bug
-* `docs` : Documentation
-* `style` : Formatage (espaces, etc.)
-* `refactor` : Refactorisation sans ajout de fonctionnalité
-* `test` : Ajout/modification de tests
-* `chore` : Maintenance (dépendances, etc.)
+  * `feat` : Nouvelle fonctionnalité
+  * `fix` : Correction de bogue
+  * `docs` : Documentation (`.md`, `.mmd`, commentaires d'architecture)
+  * `style` : Formatage (espaces, Prettier, Uncrustify, Ruff) sans changement fonctionnel
+  * `refactor` : Refactorisation sans ajout de fonctionnalité ni correction de bogue
+  * `test` : Ajout ou mise à jour de tests automatisés (`gtest`, `pytest`, `vitest`) ou manuels
+  * `chore` : Maintenance (Docker, CI/CD, dépendances)
 
-* **Exemples :**
-* feat(auth): ajouter la connexion avec jeton JWT
-* fix(ui): corriger le chevauchement du menu de navigation sur mobile
-* docs(readme): ajouter les instructions pour l'installation locale
-* style(linter): formater les fichiers selon la configuration Prettier
-* refactor(api): extraire la logique de validation dans un service dédié
-* chore(deps): mettre à jour la bibliothèque React vers la version 18
-
+* **Exemples adaptés au projet :**
+  * `feat(nlp): traduire les commandes en langage naturel via Ollama`
+  * `fix(rth): annuler le but d'exploration avant d'envoyer le retour à la base`
+  * `docs(readme): documenter les conventions R.Q.1 et heuristiques R.C.4`
+  * `style(frontend): formater les composants selon Prettier et ESLint`
+  * `refactor(backend): extraire la planification des 3 chemins A* dans path_planner`
+  * `test(state-manager): couvrir le déclenchement RTH sur seuil de batterie`
+  * `chore(docker): activer le GPU NVIDIA pour Ollama uniquement s'il est détecté`
 
 * **Règles :**
-* Si un corps de message est nécessaire, le séparer du titre par une ligne vide.
-* Expliquer le "quoi" et le "pourquoi", pas le "comment".
+  * Si un corps de message est nécessaire, le séparer du titre par une ligne vide.
+  * Expliquer le **« quoi »** et le **« pourquoi »**, pas le « comment ».
 
-
+---
 
 ## 3. Demandes de Fusion (Merge Requests / MR)
 
 * **Prérequis à la création :**
-1. Branche locale mise à jour avec la branche cible.
-2. Conflits résolus en local.
-3. Code fonctionnel (tests, lint, exécution réussis).
-
+  1. Branche locale synchronisée avec la branche cible (`dev`).
+  2. Conflits résolus en local.
+  3. Code fonctionnel et vérifié (tests unitaires, linters ESLint / Ruff / `colcon test` et exécution réussis).
 
 * **Contenu de la MR :**
-* **Titre :** Doit suivre la nomenclature des Conventional Commits.
-* **Description :** But, liste des changements, impacts potentiels, statut (Stable/Draft).
-* **Assignation :** Assigner au moins un réviseur autre que soi-même.
+  * **Titre :** Doit suivre la nomenclature des *Conventional Commits*.
+  * **Description :** But, liste des changements principaux, impacts potentiels, statut (`Stable` / `Draft`).
+  * **Assignation :** Assigner au moins un réviseur autre que soi-même.
 
-* **Règles de taille :** Idéalement moins de 400 lignes modifiées.
+* **Règles de taille :** Idéalement moins de 400 lignes modifiées par MR.
 * **Critères de fusion :**
-1. Au moins deux (2) approbation d'un autre membre.
-2. Tous les commentaires sont résolus.
-3. Pipeline CI/tests réussi.
+  1. Au moins **deux (2) approbations** d'autres membres de l'équipe.
+  2. Tous les fils de discussion et commentaires sont résolus.
+  3. Pipeline GitLab CI (`quality`, `verify`) réussi.
 
+### Exemple de MR
 
-### **Exemple :**
-
-#### **Titre de la MR :** feat(auth): ajouter le système de connexion utilisateur
+#### **Titre de la MR :** `feat(geofence): ajouter la zone de sécurité rectangulaire sur la flotte`
 
 #### **Description :**
 ##### **But**
-Mettre en place la page de connexion et relier le formulaire à l'API d'authentification.
+Permettre à l'opérateur de tracer une zone de sécurité rectangulaire sur la carte et contraindre la navigation de tous les robots à l'intérieur (R.F.19).
 
 ##### **Changements principaux**
-- Création du composant `LoginComponent`
-- Ajout de la route POST `/api/login` côté backend
-- Intégration de la gestion des jetons (JWT) dans le stockage local
-- Ajout de tests unitaires pour la validation du formulaire
+- Création du panneau `GeofencePanel` et du service `GeofenceService` côté Angular
+- Ajout des routes `GET/PUT/DELETE /api/geofence` avec validation atomique sur la flotte côté Flask
+- Ajout du service `SetGeofence` dans `go2_state_manager` et du greffon `GeofenceLayer` dans `go2_nav`
+- Ajout des tests unitaires `pytest`, `Vitest` et `GTest`
 
 ##### **Impact potentiel**
-Le middleware d'authentification a été modifié, vérifier que les routes protégées existantes fonctionnent toujours.
+Les costmaps locale et globale chargent désormais `go2_nav::GeofenceLayer` avant `InflationLayer` ; un retour à la base retire automatiquement la zone active.
 
 ##### **Tickets liés**
 Ferme l'issue #42
 
-
+---
 
 ## 4. Revue de Code
 
-* **Critères d'évaluation :** Fonctionnalité, lisibilité, style, tests, et justification technique (si code partiel).
-* **Validation locale requise :** Le réviseur **doit** récupérer la branche en local pour compiler, tester manuellement, vérifier les performances et s'assurer qu'il n'y a pas de régression.
-* **Commentaires :** Rester constructif, justifier les changements demandés et demander des clarifications si le code manque de clarté.
+* **Critères d'évaluation :** Conformité fonctionnelle au requis, lisibilité, respect des guides de style R.Q.1, absence d'anti-patrons SourceMaking, couverture de tests R.Q.2 et respect des heuristiques de Nielsen R.C.4 pour l'interface Web.
+* **Validation locale requise :** Le réviseur **doit** récupérer la branche en local pour compiler, lancer les tests, tester manuellement le comportement et s'assurer de l'absence de régression.
+* **Commentaires :** Rester constructif, justifier techniquement les changements demandés et poser des questions si une intention d'architecture manque de clarté.

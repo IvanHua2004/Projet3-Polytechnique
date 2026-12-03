@@ -1,6 +1,8 @@
+// Copyright 2026 INF3995-102
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,12 +32,11 @@ private:
   using SelfIdentify = go2_msgs::srv::SelfIdentify;
   using StartMission = go2_msgs::srv::StartMission;
   using StopMission = go2_msgs::srv::StopMission;
+  using StartReply = std::function<void (StartMission::Response)>;
 
   void declare_parameters();
   void create_ros_interfaces();
-  void handle_start_mission(
-    const std::shared_ptr<StartMission::Request> request,
-    std::shared_ptr<StartMission::Response> response);
+  void handle_start_mission(const std::shared_ptr<StartMission::Request> request, StartReply reply);
   void handle_stop_mission(
     const std::shared_ptr<StopMission::Request> request,
     std::shared_ptr<StopMission::Response> response);

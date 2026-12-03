@@ -1,0 +1,29 @@
+%% Patrouille entre des points de contrôle, avec une photo à chaque point (R.F.29).
+sequenceDiagram
+  actor OP as Opérateur
+  participant BE as Station au sol
+  participant RB as rosbridge
+  participant SM as state_manager
+  participant SLAM as slam_toolbox
+  participant NAV as Nav2
+
+  OP->>BE: points de contrôle par robot, POST /api/patrol/start
+  BE->>BE: refus d'un point en zone inexplorée,<br/>ouvre une mission PATROL
+  BE->>RB: /go2_N/start_patrol, points de contrôle
+  RB->>SM: StartPatrol
+  SM-->>BE: accepté
+  SM-)RB: robot_state NAVIGATING
+  Note over SLAM: la cartographie continue,<br/>map → odom reste corrigé
+  loop jusqu'à l'arrêt, tour après tour
+    SM->>NAV: navigate_to_pose vers le point suivant
+    NAV-->>SM: point atteint, ou sauté s'il est inatteignable
+    SM->>SM: pause de 3 s, abonnement à rgb_image
+    SM-)RB: /go2_N/patrol_snapshot, image, point, tour, position
+    RB-)BE: photo
+    BE->>BE: JPEG dans data/snapshots, événement de la mission
+    BE-)OP: patrol_snapshot, galerie de la page Patrouille
+  end
+  OP->>BE: POST /api/patrol/stop
+  BE->>RB: /go2_N/stop_mission
+  RB->>SM: StopMission
+  SM-)RB: robot_state IDLE

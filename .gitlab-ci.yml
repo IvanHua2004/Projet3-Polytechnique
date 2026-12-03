@@ -12,13 +12,38 @@ workflow:
 default:
   interruptible: true
 
-frontend:lint:
-  stage: quality
-  image: node:26-alpine
-  script:
-    - cd website/frontend
-    - npm ci
-    - npm run lint
+.docker_dind:
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    DOCKER_BUILDKIT: "1"
+  before_script:
+    - docker info
+    - |
+      if [ -n "$CI_REGISTRY_USER" ] && [ -n "$CI_REGISTRY_PASSWORD" ]; then
+        docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+      fi
+    - |
+      push_with_retry() {
+        image="$1"
+        for attempt in 1 2 3; do
+          if docker push "$image"; then
+            return 0
+          fi
+          if [ "$attempt" -lt 3 ]; then
+            sleep $((attempt * 5))
+          fi
+        done
+        return 1
+      }
+
+.frontend_cache:
+  variables:
+    npm_config_cache: "$CI_PROJECT_DIR/website/frontend/.npm"
   cache:
     key:
       files:
@@ -26,28 +51,46 @@ frontend:lint:
     paths:
       - website/frontend/.npm/
 
+.backend_cache:
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/website/backend/.cache/pip"
+  cache:
+    key:
+      files:
+        - website/backend/requirements.txt
+    paths:
+      - website/backend/.cache/pip/
+
+frontend:lint:
+  extends: .frontend_cache
+  stage: quality
+  image: node:26-alpine
+  script:
+    - cd website/frontend
+    - npm ci --prefer-offline --no-audit --no-fund
+    - npm run lint
+    - npx prettier --check "src/**/*.{ts,html,scss}"
+
 backend:lint:
+  extends: .backend_cache
   stage: quality
   image: python:3.12-slim
   script:
     - cd website/backend
-    - pip install --no-cache-dir -r requirements.txt
+    - pip install "$(grep -i '^ruff' requirements.txt)"
     - python -m ruff check .
 
 frontend:verify:
+  extends: .frontend_cache
   stage: verify
+  needs:
+    - frontend:lint
   image: node:26-alpine
   script:
     - cd website/frontend
-    - npm ci
+    - npm ci --prefer-offline --no-audit --no-fund
     - npm test -- --watch=false --no-progress
     - npm run build -- --configuration production
-  cache:
-    key:
-      files:
-        - website/frontend/package-lock.json
-    paths:
-      - website/frontend/.npm/
   artifacts:
     when: always
     paths:
@@ -55,11 +98,14 @@ frontend:verify:
     expire_in: 1 week
 
 backend:verify:
+  extends: .backend_cache
   stage: verify
+  needs:
+    - backend:lint
   image: python:3.12-slim
   script:
     - cd website/backend
-    - pip install --no-cache-dir -r requirements.txt
+    - pip install -r requirements.txt
     - python -m compileall -q .
     - python -m pytest
 
@@ -68,30 +114,44 @@ backend:verify:
 # --return-code-on-test-failure already fails the pipeline on a lint error. A
 # separate robot:lint job would have to rebuild the ~4 GB image, which dominates
 # the cost of this pipeline.
+# `needs: []` lets this job start immediately in parallel with the quality stage.
 robot:verify:
+  extends: .docker_dind
   stage: verify
-  image: docker:27.5.1
-  services:
-    - name: docker:27.5.1-dind
-      command: ["--tls=false"]
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-  before_script:
-    - docker info
+  needs: []
+  cache:
+    key: robot-ccache
+    paths:
+      - .ccache/
   script:
-    - docker build --pull --tag "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA" robot
+    - >-
+      docker build --pull
+      --build-arg BUILDKIT_INLINE_CACHE=1
+      --cache-from "$CI_REGISTRY_IMAGE/robot:cache"
+      --tag "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA"
+      robot
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] && [ -n "$CI_REGISTRY_USER" ]; then
+        docker tag "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/robot:cache"
+        push_with_retry "$CI_REGISTRY_IMAGE/robot:cache" || true
+      fi
+    - mkdir -p "$CI_PROJECT_DIR/.ccache"
     - >-
       docker run --rm
       --volume "$CI_PROJECT_DIR/robot/ws:/home/ws"
+      --volume "$CI_PROJECT_DIR/.ccache:/home/dev/.ccache"
+      --env CCACHE_DIR=/home/dev/.ccache
+      --env CCACHE_MAXSIZE=2G
       --workdir /home/ws
       "$CI_PROJECT_NAME/robot-ci:$CI_COMMIT_SHA"
       bash -lc
-      'source /opt/ros/jazzy/setup.bash
+      'sudo chown -R "$(id -u):$(id -g)" /home/dev/.ccache
+      && source /opt/ros/jazzy/setup.bash
       && (for i in 1 2 3; do rosdep update --rosdistro jazzy && break || sleep 5; done)
       && rosdep install --from-paths src --ignore-src --rosdistro jazzy -r -y
       && rm -rf build install log
-      && colcon build --symlink-install --event-handlers console_direct+
+      && colcon build --symlink-install --event-handlers console_direct+ --cmake-args -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      && ccache -s
       && source install/setup.bash
       && colcon test --executor sequential --event-handlers console_direct+ --return-code-on-test-failure
       && colcon test-result --verbose'
@@ -103,38 +163,23 @@ robot:verify:
     expire_in: 1 week
 
 robot:image:
+  extends: .docker_dind
   stage: package
-  image: docker:27.5.1
-  services:
-    - name: docker:27.5.1-dind
-      command: ["--tls=false"]
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
   needs:
     - robot:verify
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
-  before_script:
-    - docker info
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-    - |
-      push_with_retry() {
-        image="$1"
-        for attempt in 1 2 3; do
-          if docker push "$image"; then
-            return 0
-          fi
-          if [ "$attempt" -lt 3 ]; then
-            sleep $((attempt * 5))
-          fi
-        done
-        return 1
-      }
   script:
-    - docker build --pull --tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" robot
+    - >-
+      docker build --pull
+      --build-arg BUILDKIT_INLINE_CACHE=1
+      --cache-from "$CI_REGISTRY_IMAGE/robot:cache"
+      --tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA"
+      --tag "$CI_REGISTRY_IMAGE/robot:cache"
+      robot
     - push_with_retry "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/robot:cache"
     - |
       if [ -n "$CI_COMMIT_TAG" ]; then
         docker tag "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/robot:$CI_COMMIT_TAG"
@@ -142,41 +187,33 @@ robot:image:
       fi
 
 website:images:
+  extends: .docker_dind
   stage: package
-  image: docker:27.5.1
-  services:
-    - name: docker:27.5.1-dind
-      command: ["--tls=false"]
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
   needs:
     - frontend:verify
     - backend:verify
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
-  before_script:
-    - docker info
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-    - |
-      push_with_retry() {
-        image="$1"
-        for attempt in 1 2 3; do
-          if docker push "$image"; then
-            return 0
-          fi
-          if [ "$attempt" -lt 3 ]; then
-            sleep $((attempt * 5))
-          fi
-        done
-        return 1
-      }
   script:
-    - docker build --pull --tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" website/frontend
-    - docker build --pull --tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" website/backend
+    - >-
+      docker build --pull
+      --build-arg BUILDKIT_INLINE_CACHE=1
+      --cache-from "$CI_REGISTRY_IMAGE/frontend:cache"
+      --tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+      --tag "$CI_REGISTRY_IMAGE/frontend:cache"
+      website/frontend
+    - >-
+      docker build --pull
+      --build-arg BUILDKIT_INLINE_CACHE=1
+      --cache-from "$CI_REGISTRY_IMAGE/backend:cache"
+      --tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+      --tag "$CI_REGISTRY_IMAGE/backend:cache"
+      website/backend
     - push_with_retry "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/frontend:cache"
     - push_with_retry "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+    - push_with_retry "$CI_REGISTRY_IMAGE/backend:cache"
     - |
       if [ -n "$CI_COMMIT_TAG" ]; then
         docker tag "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_TAG"
