@@ -10,6 +10,7 @@
 #include "go2_msgs/msg/robot_state.hpp"
 #include "go2_state_manager/fallback_service.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "rosgraph_msgs/msg/clock.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "state_manager_fixture.hpp"
 
@@ -24,6 +25,14 @@ geometry_msgs::msg::Point make_waypoint(double x, double y)
   point.x = x;
   point.y = y;
   return point;
+}
+
+// Well past the default 2 s sensor timeout.
+constexpr double STALE_SAMPLE_AGE_SECONDS = 5.0;
+
+rclcpp::Time stale_stamp(rclcpp::Node & node)
+{
+  return node.now() - rclcpp::Duration::from_seconds(STALE_SAMPLE_AGE_SECONDS);
 }
 
 }  // namespace
@@ -236,10 +245,10 @@ TEST_F(StateManagerTest, SensorTimeoutTransitionsDirectlyToErrorWithoutPublishin
   spin_nodes();
   published_states.clear();
 
-  // Filtered EKF odom keeps arriving, while raw odom times out on steady_clock.
+  // Filtered EKF odom keeps arriving, while raw odom times out on the node clock.
   manager->odom_callback(odom);
-  manager->fallback_service_->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
-  manager->fallback_service_->last_imu_ = std::chrono::steady_clock::now();
+  manager->fallback_service_->last_raw_odom_ = stale_stamp(*manager);
+  manager->fallback_service_->last_imu_ = manager->now();
 
   manager->fallback_service_->check_health();
 
@@ -280,7 +289,7 @@ TEST_F(StateManagerTest, RawOdometryAndImuTopicsAreMonitoredDirectly)
 TEST_F(StateManagerTest, OdometryTimeoutPreventsMissionStart)
 {
   manager->fallback_service_->on_raw_odometry();
-  manager->fallback_service_->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
+  manager->fallback_service_->last_raw_odom_ = stale_stamp(*manager);
   manager->fallback_service_->check_health();
 
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
@@ -304,7 +313,7 @@ TEST_F(StateManagerTest, OdometryRestorationRestoresReadyState)
   manager->fallback_service_->on_raw_odometry();
   manager->fallback_service_->on_imu();
 
-  manager->fallback_service_->last_imu_ = std::chrono::steady_clock::now() - 5s;
+  manager->fallback_service_->last_imu_ = stale_stamp(*manager);
   manager->fallback_service_->check_health();
   EXPECT_TRUE(manager->fallback_service_->is_robot_communication_lost());
   EXPECT_FALSE(manager->ready());
@@ -486,7 +495,7 @@ TEST_F(FallbackServiceTest, SensorTimeoutReportsErrorDirectlyWithoutSafeStop)
 {
   service->on_raw_odometry();
   service->on_imu();
-  service->last_raw_odom_ = std::chrono::steady_clock::now() - 5s;
+  service->last_raw_odom_ = stale_stamp(*node);
 
   service->check_health();
 
@@ -500,7 +509,7 @@ TEST_F(FallbackServiceTest, SensorRestorationClearsRobotCommunicationLost)
 {
   service->on_raw_odometry();
   service->on_imu();
-  service->last_imu_ = std::chrono::steady_clock::now() - 5s;
+  service->last_imu_ = stale_stamp(*node);
   service->check_health();
   EXPECT_TRUE(service->is_robot_communication_lost());
 
@@ -522,4 +531,113 @@ TEST_F(FallbackServiceTest, DisabledHeartbeatCheckDoesNotTriggerFallback)
   EXPECT_FALSE(service->is_fallback_in_progress());
   EXPECT_FALSE(handler->return_home_called);
   EXPECT_FALSE(handler->safe_stop_called);
+}
+
+namespace
+{
+
+constexpr double SIM_ODOM_TIMEOUT_SECONDS = 0.2;
+constexpr double SIM_START_SECONDS = 10.0;
+constexpr auto WALL_TIME_PAST_TIMEOUT = 600ms;
+constexpr auto CLOCK_WAIT_LIMIT = 2s;
+constexpr auto CLOCK_POLL_PERIOD = 10ms;
+
+}  // namespace
+
+// The sensor timeout runs on sim time: Gazebo can freeze for a few seconds under software
+// rendering, and that must not read as a lost robot.
+class SimTimeFallbackServiceTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite()
+  {
+    if (!rclcpp::ok()) {
+      rclcpp::init(0, nullptr);
+    }
+  }
+
+  void SetUp() override
+  {
+    node = std::make_shared<rclcpp::Node>(
+      "sim_time_fallback_node",
+      rclcpp::NodeOptions().parameter_overrides({rclcpp::Parameter("use_sim_time", true)}));
+    clock_node = std::make_shared<rclcpp::Node>("sim_clock_publisher");
+    clock_publisher = clock_node->create_publisher<rosgraph_msgs::msg::Clock>(
+      "/clock", rclcpp::ClockQoS());
+    handler = std::make_unique<MockFallbackHandler>();
+    service = std::make_unique<go2_state_manager::FallbackService>(*node, "go2", *handler);
+    service->set_odom_timeout(SIM_ODOM_TIMEOUT_SECONDS);
+  }
+
+  void TearDown() override
+  {
+    service.reset();
+    handler.reset();
+    clock_publisher.reset();
+    clock_node.reset();
+    node.reset();
+  }
+
+  // The node's time source reads /clock on its own thread, so this only waits for it.
+  bool advance_sim_time_to(double seconds)
+  {
+    const auto target = rclcpp::Time(0, 0, RCL_ROS_TIME) + rclcpp::Duration::from_seconds(seconds);
+    rosgraph_msgs::msg::Clock message;
+    message.clock = target;
+    const auto deadline = std::chrono::steady_clock::now() + CLOCK_WAIT_LIMIT;
+    while (std::chrono::steady_clock::now() < deadline) {
+      clock_publisher->publish(message);
+      if (node->now() == target) {
+        return true;
+      }
+      rclcpp::sleep_for(CLOCK_POLL_PERIOD);
+    }
+    return false;
+  }
+
+  rclcpp::Node::SharedPtr node;
+  rclcpp::Node::SharedPtr clock_node;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_publisher;
+  std::unique_ptr<MockFallbackHandler> handler;
+  std::unique_ptr<go2_state_manager::FallbackService> service;
+};
+
+TEST_F(SimTimeFallbackServiceTest, FrozenSimulationDoesNotTimeOutTheSensors)
+{
+  ASSERT_TRUE(advance_sim_time_to(SIM_START_SECONDS));
+  service->on_raw_odometry();
+  service->on_imu();
+
+  // Wall time runs well past the timeout while the sim clock stands still.
+  rclcpp::sleep_for(WALL_TIME_PAST_TIMEOUT);
+  service->check_health();
+
+  EXPECT_FALSE(service->is_robot_communication_lost());
+  EXPECT_FALSE(handler->error_reported);
+}
+
+TEST_F(SimTimeFallbackServiceTest, SilentSensorsTimeOutOnceSimTimeAdvances)
+{
+  ASSERT_TRUE(advance_sim_time_to(SIM_START_SECONDS));
+  service->on_raw_odometry();
+  service->on_imu();
+
+  ASSERT_TRUE(advance_sim_time_to(SIM_START_SECONDS + 2 * SIM_ODOM_TIMEOUT_SECONDS));
+  service->check_health();
+
+  EXPECT_TRUE(service->is_robot_communication_lost());
+  EXPECT_TRUE(handler->error_reported);
+}
+
+TEST_F(SimTimeFallbackServiceTest, SamplesBeforeTheFirstClockAreIgnored)
+{
+  // Stamped zero, they would look ten seconds old as soon as the clock arrives.
+  service->on_raw_odometry();
+  service->on_imu();
+  EXPECT_FALSE(service->has_raw_odom_);
+  EXPECT_FALSE(service->has_imu_);
+
+  ASSERT_TRUE(advance_sim_time_to(SIM_START_SECONDS));
+  service->check_health();
+  EXPECT_FALSE(service->is_robot_communication_lost());
 }

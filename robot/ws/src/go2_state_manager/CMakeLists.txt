@@ -93,6 +93,8 @@ install(TARGETS state_manager_component
 if(BUILD_TESTING)
   find_package(ament_cmake_cpplint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_ros REQUIRED)
+  find_package(rosgraph_msgs REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
   find_package(ament_cmake_pep257 REQUIRED)
   find_package(ament_cmake_uncrustify REQUIRED)
@@ -111,7 +113,9 @@ if(BUILD_TESTING)
     go2_nav::go2_nav_robot_frames ${SLAM_TOOLBOX_SERVICES})
   ament_target_dependencies(state_manager_testable ${STATE_MANAGER_DEPENDENCIES})
 
-  ament_add_gtest(test_state_manager
+  # The ROS tests get a domain of their own: they publish /clock and robot topics, which
+  # would otherwise reach a simulation running on the same machine, and vice versa.
+  ament_add_ros_isolated_gtest(test_state_manager
     test/test_battery.cpp
     test/test_fall.cpp
     test/test_fallback.cpp
@@ -128,8 +132,9 @@ if(BUILD_TESTING)
     TIMEOUT 300
   )
   target_link_libraries(test_state_manager state_manager_testable)
+  ament_target_dependencies(test_state_manager rosgraph_msgs)
 
-  ament_add_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
+  ament_add_ros_isolated_gtest(test_patrol_mapping test/test_patrol_mapping.cpp TIMEOUT 120)
   target_link_libraries(test_patrol_mapping state_manager_testable)
 
   ament_add_gtest(test_state_manager_math
