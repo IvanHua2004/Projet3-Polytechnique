@@ -1,6 +1,7 @@
 import { DatePipe, DecimalPipe, KeyValuePipe, UpperCasePipe } from '@angular/common';
 import { Component, Resource, computed, inject, input } from '@angular/core';
 import { PatrolGallery } from '@app/components/patrol-gallery/patrol-gallery';
+import { SemanticMarker } from '@app/components/semantic-marker/semantic-marker';
 import { FULL_PERCENT } from '@app/constants/const/map.const';
 import {
   BACKEND_UNREACHABLE_MESSAGE,
@@ -31,10 +32,11 @@ import { MissionStatus } from '@app/constants/types/mission-status.type';
 import { SafetyCause } from '@app/constants/types/safety-cause.type';
 import { MissionHistoryService } from '@app/services/mission-history.service';
 import { formatDuration } from '@app/utils/duration';
+import { isInsideMap, toMapPercent } from '@app/utils/map-geometry';
 
 @Component({
   selector: 'app-mission-detail',
-  imports: [DatePipe, DecimalPipe, KeyValuePipe, PatrolGallery, UpperCasePipe],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, PatrolGallery, SemanticMarker, UpperCasePipe],
   templateUrl: './mission-detail.html',
   styleUrl: './mission-detail.scss',
 })
@@ -79,6 +81,17 @@ export class MissionDetail {
   protected readonly savedMap = computed(() => {
     const map = this.map();
     return map.hasValue() ? map.value() : undefined;
+  });
+
+  // The objects of interest drawn on the final map where they were found, as on the live map (R.F.17).
+  protected readonly semanticMarkers = computed(() => {
+    const map = this.savedMap();
+    if (!map) {
+      return [];
+    }
+    return this.semanticEntries()
+      .map((entry) => ({ ...entry, point: toMapPercent(map, entry.object.x, entry.object.y) }))
+      .filter((marker) => isInsideMap(marker.point));
   });
 
   protected readonly formatDuration = formatDuration;

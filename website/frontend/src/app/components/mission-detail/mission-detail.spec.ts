@@ -15,6 +15,14 @@ const MAP_RESOLUTION = 0.05;
 const MAP_ORIGIN_X = -6.1;
 const MAP_ORIGIN_Y = -5.1;
 const MISSION_DURATION = 125;
+// A 10 m by 5 m map from the origin, so its centre is at (5, 2.5).
+const WIDE_MAP_WIDTH = 200;
+const WIDE_MAP_HEIGHT = 100;
+const WIDE_MAP_CENTRE_X = 5;
+const WIDE_MAP_CENTRE_Y = 2.5;
+const OFF_MAP_X = 40;
+const CONFIDENCE = 0.9;
+const CENTRE_PERCENT = '50%';
 
 const MISSION_LOG: MissionLog = {
   id: 2,
@@ -35,6 +43,33 @@ const SAVED_MAP: MapUpdate = {
   origin: { x: MAP_ORIGIN_X, y: MAP_ORIGIN_Y },
 };
 
+const WIDE_MAP: MapUpdate = {
+  image: 'data:image/png;base64,iVBORw0KGgo=',
+  width: WIDE_MAP_WIDTH,
+  height: WIDE_MAP_HEIGHT,
+  resolution: MAP_RESOLUTION,
+  origin: { x: 0, y: 0 },
+};
+
+const FOUND_OBJECTS = [
+  {
+    id: 'go2_1:hazard:1',
+    category: 'hazard' as const,
+    x: WIDE_MAP_CENTRE_X,
+    y: WIDE_MAP_CENTRE_Y,
+    confidence: CONFIDENCE,
+    detectedBy: 'go2_1',
+  },
+  {
+    id: 'go2_2:hazard:2',
+    category: 'hazard' as const,
+    x: OFF_MAP_X,
+    y: WIDE_MAP_CENTRE_Y,
+    confidence: CONFIDENCE,
+    detectedBy: 'go2_2',
+  },
+];
+
 describe('MissionDetail', () => {
   let fixture: ComponentFixture<MissionDetail>;
 
@@ -45,8 +80,8 @@ describe('MissionDetail', () => {
     fixture = TestBed.createComponent(MissionDetail);
   });
 
-  function render(mapValue: MapUpdate | null): void {
-    const log = TestBed.runInInjectionContext(() => rxResource({ stream: () => of(MISSION_LOG) }));
+  function render(mapValue: MapUpdate | null, logValue: MissionLog = MISSION_LOG): void {
+    const log = TestBed.runInInjectionContext(() => rxResource({ stream: () => of(logValue) }));
     const map = TestBed.runInInjectionContext(() => rxResource({ stream: () => of(mapValue) }));
     fixture.componentRef.setInput('log', log);
     fixture.componentRef.setInput('map', map);
@@ -80,5 +115,25 @@ describe('MissionDetail', () => {
 
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelectorAll('.export-btn').length).toBe(0);
+  });
+
+  it('should draw the objects of interest where they were found on the final map', async () => {
+    render(WIDE_MAP, { ...MISSION_LOG, semanticObjects: FOUND_OBJECTS });
+    await fixture.whenStable();
+
+    const markers = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+      '.mission-map-frame .marker',
+    );
+    expect(markers.length).toBe(1);
+    expect(markers[0].style.left).toBe(CENTRE_PERCENT);
+    expect(markers[0].style.top).toBe(CENTRE_PERCENT);
+    expect(markers[0].getAttribute('aria-label')).toBe('Extincteur');
+  });
+
+  it('should draw no object of interest when the mission has no saved map', async () => {
+    render(null, { ...MISSION_LOG, semanticObjects: FOUND_OBJECTS });
+    await fixture.whenStable();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.marker')).toBeNull();
   });
 });
