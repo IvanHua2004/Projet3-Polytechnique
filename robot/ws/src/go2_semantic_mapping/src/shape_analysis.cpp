@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <vector>
 
 #include <opencv2/core.hpp>
 
@@ -45,6 +46,20 @@ double band_width(const cv::Mat & band)
   return static_cast<double>(cv::countNonZero(band)) / band.rows;
 }
 
+double gap_share(const cv::Mat & mask)
+{
+  std::vector<bool> covered(mask.rows);
+  for (int row = 0; row < mask.rows; ++row) {
+    covered[row] = cv::countNonZero(mask.row(row)) >= MIN_ROW_COVERAGE * mask.cols;
+  }
+  const auto first = std::find(covered.begin(), covered.end(), true);
+  if (first == covered.end()) {
+    return 0.0;
+  }
+  const auto last = std::find(covered.rbegin(), covered.rend(), true).base();
+  return static_cast<double>(std::count(first, last, false)) / mask.rows;
+}
+
 }  // namespace
 
 std::vector<std::vector<int>> group_pieces(const std::vector<cv::Rect> & boxes)
@@ -76,7 +91,7 @@ std::vector<std::vector<int>> group_pieces(const std::vector<cv::Rect> & boxes)
 ShapeMeasures measure_shape(const cv::Mat & mask)
 {
   if (mask.empty() || mask.cols == 0 || mask.rows == 0) {
-    return {0.0, 0.0, 0.0};
+    return {0.0, 0.0, 0.0, 0.0};
   }
   const int band = std::max(1, mask.rows / TAPER_BAND_DIVISOR);
   const double top = band_width(mask.rowRange(0, band));
@@ -85,6 +100,7 @@ ShapeMeasures measure_shape(const cv::Mat & mask)
     static_cast<double>(mask.rows) / mask.cols,
     top / std::max(1.0, bottom),
     static_cast<double>(cv::countNonZero(mask)) / (mask.rows * mask.cols),
+    gap_share(mask),
   };
 }
 
@@ -92,7 +108,7 @@ bool matches_shape(const ShapeMeasures & measures, const ShapeRule & rule)
 {
   return measures.aspect >= rule.min_aspect && measures.aspect <= rule.max_aspect &&
          measures.taper >= rule.min_taper && measures.taper <= rule.max_taper &&
-         measures.fill >= rule.min_fill;
+         measures.fill >= rule.min_fill && measures.gaps <= rule.max_gaps;
 }
 
 bool touches_border(const cv::Rect & box, const cv::Size & image)

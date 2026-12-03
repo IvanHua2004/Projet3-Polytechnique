@@ -27,6 +27,7 @@ struct ShapeRule
   double min_taper;
   double max_taper;
   double min_fill;
+  double max_gaps;
 };
 
 // Real dimensions of every model of a category, in metres. The detector checks
@@ -65,10 +66,13 @@ inline constexpr int EXTINGUISHER_MIN_VALUE = 15;
 inline constexpr int CONE_MIN_VALUE = 40;
 inline constexpr int CARDBOARD_MIN_VALUE = 30;
 
-inline constexpr ShapeRule EXTINGUISHER_SHAPE{1.5, 4.5, 0.4, 1.7, 0.5};
-inline constexpr ShapeRule CONE_SHAPE{1.2, 4.5, 0.0, 0.65, 0.0};
-// Up to 2.0 so a cube or a tall box seen face on still counts.
-inline constexpr ShapeRule CARDBOARD_SHAPE{0.1, 2.0, 0.6, 1.7, 0.7};
+inline constexpr ShapeRule EXTINGUISHER_SHAPE{1.5, 4.5, 0.4, 1.7, 0.5, 1.0};
+inline constexpr ShapeRule CONE_SHAPE{1.2, 4.5, 0.0, 0.65, 0.0, 1.0};
+// Up to 2.0 so a cube or a tall box seen face on still counts. A box is
+// its colour from top to bottom: go2_sim_world's traffic_barrel renders in
+// the cardboard hue with a box's silhouette, and only its two white bands,
+// 0.2 of its 0.95 m, tell it apart.
+inline constexpr ShapeRule CARDBOARD_SHAPE{0.1, 2.0, 0.6, 1.7, 0.7, 0.05};
 
 // go2_sim_world models: extinguishers 0.43 and 0.60 m tall, cones 0.76 and
 // 1.09 m, boxes from a 0.45 m cube to 1.0 x 0.8 x 0.6 m and 0.6 x 0.5 x 0.9 m.
@@ -96,6 +100,10 @@ inline constexpr double MERGE_SIDE_GAP_RATIO = 0.5;
 inline constexpr double MERGE_STACK_GAP_RATIO = 1.5;
 inline constexpr double MERGE_MIN_OVERLAP_RATIO = 0.5;
 inline constexpr int TAPER_BAND_DIVISOR = 4;
+// Below this share of the blob's width a row counts as a gap, if the blob
+// continues above and below it. The perspective edges of a box's top face
+// thin out at the top and bottom only.
+inline constexpr double MIN_ROW_COVERAGE = 0.25;
 
 // 2 px clears single-pixel specks but keeps the tip of a cone 4 m away, a few
 // pixels wide at 320 px: a 3 px opening erased it and the cone looked shorter.

@@ -22,8 +22,9 @@ l'échelle. Tous les modèles ont l'origine au sol et une collision primitive
 
 Les **distracteurs** ont la couleur d'une catégorie sur une autre forme. Ils ne
 doivent jamais être signalés : `chair_wood` (bois, teinte du carton),
-`chair_red` (rouge extincteur), `traffic_barrel` (orange et blanc comme le
-cône, mais cylindrique) et `trash_bin` (bleu, forme d'extincteur).
+`chair_red` (rouge extincteur), `traffic_barrel` (orange et blanc, que
+Gazebo rend dans la teinte du carton, avec la silhouette d'une boîte) et
+`trash_bin` (bleu, forme d'extincteur).
 
 Chaque monde généré (`generate_world.py`) tire un modèle par catégorie et deux
 distracteurs. On peut en ajouter d'autres depuis l'interface (voir plus bas).
@@ -53,6 +54,11 @@ Le nœud `semantic_detector` traite une image sur deux de la caméra à 5 Hz
 2. **Forme** (`shape_analysis.cpp`) : rapport hauteur/largeur, rétrécissement
    vers le haut (`taper`) et remplissage. Un cône s'affine, un baril ne
    s'affine pas. Une chaise ne remplit pas son cadre, une boîte le remplit.
+   Une boîte a sa couleur de haut en bas : entre la première et la dernière
+   ligne couverte, les lignes couvertes sur moins de 25 % de la largeur du
+   blob ne doivent pas dépasser 5 % de sa hauteur (`gaps`). Les deux bandes
+   blanches du baril en font 0,2 et l'écartent. Le cône et l'extincteur n'ont
+   pas cette limite, puisque le cône a lui aussi des bandes blanches.
    Les blobs coupés par le bord de l'image sont ignorés.
    - **Texture** : les objets d'intérêt sont des maillages texturés, alors
      qu'un obstacle ajouté depuis le site est d'une seule couleur, au choix de

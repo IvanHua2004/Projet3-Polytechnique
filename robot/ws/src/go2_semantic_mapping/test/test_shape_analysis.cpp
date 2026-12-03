@@ -77,6 +77,30 @@ TEST(ShapeAnalysis, MeasuresATriangleNarrowingUpwards)
   EXPECT_NEAR(measures.fill, 0.5, 2 * TOLERANCE);
 }
 
+TEST(ShapeAnalysis, MeasuresTheEmptyBandsAcrossAnObject)
+{
+  cv::Mat striped = filled(40, 100);
+  striped.rowRange(30, 40).setTo(0);
+  striped.rowRange(60, 70).setTo(0);
+
+  EXPECT_NEAR(measure_shape(striped).gaps, 0.2, TOLERANCE);
+  EXPECT_NEAR(measure_shape(filled(40, 100)).gaps, 0.0, TOLERANCE);
+  EXPECT_NEAR(measure_shape(triangle(100, 200)).gaps, 0.0, TOLERANCE);
+}
+
+TEST(ShapeAnalysis, OnlyTheCardboardRejectsAStripedSilhouette)
+{
+  cv::Mat striped_box = filled(100, 90);
+  cv::Mat striped_cone = triangle(100, 250);
+  striped_box.rowRange(30, 38).setTo(0);
+  striped_cone.rowRange(70, 100).setTo(0);
+  striped_cone.rowRange(140, 170).setTo(0);
+
+  EXPECT_FALSE(matches_shape(measure_shape(striped_box), CARDBOARD_SHAPE));
+  EXPECT_TRUE(matches_shape(measure_shape(filled(100, 90)), CARDBOARD_SHAPE));
+  EXPECT_TRUE(matches_shape(measure_shape(striped_cone), CONE_SHAPE));
+}
+
 TEST(ShapeAnalysis, EachObjectAcceptsItsOwnSilhouetteOnly)
 {
   const auto tall_rectangle = measure_shape(filled(40, 110));

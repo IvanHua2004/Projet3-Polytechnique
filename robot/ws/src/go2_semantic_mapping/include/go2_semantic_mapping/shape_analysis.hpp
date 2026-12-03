@@ -15,6 +15,7 @@ struct ShapeMeasures
   double aspect;
   double taper;
   double fill;
+  double gaps;
 };
 
 std::vector<std::vector<int>> group_pieces(const std::vector<cv::Rect> & boxes);

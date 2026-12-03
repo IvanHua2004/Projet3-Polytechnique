@@ -183,6 +183,21 @@ TEST(ColorSegmenter, RejectsTheRightColourWithTheWrongShape)
   EXPECT_TRUE(detect(image).empty());
 }
 
+// go2_sim_world's traffic_barrel: Gazebo renders its orange in the cardboard
+// hue, and seen from the side a cylinder has a box's silhouette.
+TEST(ColorSegmenter, IgnoresABarrelStripedInTheCardboardHue)
+{
+  cv::Mat barrel = wall_image();
+  paint(barrel, cv::Rect(276, 150, 88, 168), CARDBOARD_BROWN);
+  paint(barrel, cv::Rect(276, 194, 88, 18), CONE_STRIPE_WHITE);
+  paint(barrel, cv::Rect(276, 247, 88, 18), CONE_STRIPE_WHITE);
+  cv::Mat tall_box = wall_image();
+  paint(tall_box, cv::Rect(276, 150, 88, 168), CARDBOARD_BROWN);
+
+  EXPECT_TRUE(detect(barrel).empty());
+  EXPECT_EQ(categories_of(detect(tall_box)), std::set<Category>{Category::Crate});
+}
+
 TEST(ColorSegmenter, IgnoresObjectsCutByTheImageBorder)
 {
   cv::Mat image = wall_image();
