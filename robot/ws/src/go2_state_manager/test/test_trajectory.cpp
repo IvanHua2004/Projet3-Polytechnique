@@ -96,6 +96,23 @@ TEST_F(StateManagerTest, AbortedWaypointBlocksTrajectoryOnceRetriesAreSpent)
   EXPECT_EQ(manager->trajectory_->message_, "Le point 1 est inaccessible");
 }
 
+TEST_F(StateManagerTest, AbortedWaypointIsSentAgainAfterADelayNotAtOnce)
+{
+  manager->trajectory_->config_.abort_limit = 1;
+  start_trajectory_without_nav2(*manager, {waypoint(1.0, 0.0), waypoint(2.0, 0.0)});
+  const uint64_t sequence = manager->trajectory_->goal_sequence_;
+
+  manager->trajectory_->result(rclcpp_action::ResultCode::ABORTED);
+
+  EXPECT_EQ(manager->trajectory_->goal_sequence_, sequence);
+  ASSERT_NE(manager->trajectory_->step_timer_, nullptr);
+  EXPECT_FALSE(manager->trajectory_->step_timer_->is_canceled());
+  EXPECT_EQ(manager->trajectory_->abort_count_, 1);
+  EXPECT_EQ(manager->trajectory_->index_, 0u);
+  EXPECT_EQ(manager->state_machine_.state_, go2_msgs::msg::RobotState::NAVIGATING);
+  EXPECT_EQ(manager->trajectory_->status_, go2_msgs::msg::TrajectoryStatus::RUNNING);
+}
+
 TEST_F(StateManagerTest, StopMissionClearsBlockedTrajectory)
 {
   manager->trajectory_->config_.abort_limit = 0;

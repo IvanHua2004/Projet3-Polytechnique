@@ -149,9 +149,12 @@ void TrajectoryFollower::result(rclcpp_action::ResultCode code)
   } else if (retry) {
     ++abort_count_;
     RCLCPP_WARN(
-      node_.get_logger(), "Waypoint %zu aborted, sending it again (%d/%d)",
-      index_ + 1, abort_count_, config_.abort_limit);
-    send_goal();
+      node_.get_logger(), "Waypoint %zu aborted, sending it again in %d s (%d/%d)",
+      index_ + 1, static_cast<int>(timing::RTH_ABORT_RETRY_DELAY.count()), abort_count_,
+      config_.abort_limit);
+    // Resent at once, the goal hits the same late map -> odom transform and a patrol gives up on
+    // every checkpoint within a quarter second.
+    resend_goal_after(timing::RTH_ABORT_RETRY_DELAY);
   } else if (code == rclcpp_action::ResultCode::CANCELED) {
     end(
       TrajectoryStatus::CANCELED,
