@@ -309,11 +309,21 @@
     </div>
     @if (map().hasValue()) {
       @if (savedMap(); as savedMap) {
-        <img
-          class="mission-map-image"
-          [src]="savedMap.image"
-          alt="Carte des zones explorées à la fin de la mission"
-        />
+        <div class="mission-map-frame" [style.--map-ratio]="savedMap.width / savedMap.height">
+          <img
+            class="mission-map-image"
+            [src]="savedMap.image"
+            alt="Carte des zones explorées à la fin de la mission"
+          />
+          @for (marker of semanticMarkers(); track marker.object.id) {
+            <app-semantic-marker
+              [object]="marker.object"
+              [meta]="marker.meta"
+              [left]="marker.point.left"
+              [top]="marker.point.top"
+            />
+          }
+        </div>
         <p class="map-meta">
           {{ savedMap.width }} × {{ savedMap.height }} px · {{ savedMap.resolution }} m/px
         </p>

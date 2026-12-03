@@ -321,11 +321,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+// Sized to the map's own proportions, so the markers placed in percent land on their cell.
+.mission-map-frame {
+  --map-max-height: min(36rem, 58dvh);
+
+  position: relative;
+  width: min(100%, var(--map-max-height) * var(--map-ratio));
+  aspect-ratio: var(--map-ratio);
+  margin-inline: auto;
+}
+
 .mission-map-image {
   display: block;
   width: 100%;
-  max-height: min(36rem, 58dvh);
-  object-fit: contain;
+  height: 100%;
   // One pixel per cell: smoothing would blur the walls.
   image-rendering: pixelated;
   border-radius: 8px;
