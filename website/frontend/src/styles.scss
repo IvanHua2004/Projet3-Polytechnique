@@ -13,8 +13,11 @@
   /* Robot statuses each need their own hue: the map legend lists them all. */
   --yellow: #facc15;
   --violet: #a78bfa;
+  --purple: rgb(136, 0, 255);
   --pink: #f472b6;
   --orange: #f97316;
+  --teal: #14b8a6;
+  --purple: rgb(136, 0, 255);
   --text: #e6f7fb;
   --text-muted: #9db3bd;
 }
@@ -25,14 +28,21 @@
   box-sizing: border-box;
 }
 
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
 html {
   /* Single scale lever: every rem-based size in the app (and anything
      that inherits an unset font-size) grows proportionally from here.
-     Scales fluidly with the viewport instead of jumping at fixed
-     breakpoints: 16px at a 13" laptop (~1280px), 20px at a 16" laptop
-     (~1920px), up to 32px on a 4K display (3840px). Below ~770px it holds
-     at 14px so phones and tablets keep readable text. */
-  font-size: clamp(14px, 8px + 0.625vw, 32px);
+     Targets 16px at 1920x1080 (100% zoom) so full-HD monitors fit the
+     dashboard, map, and controls comfortably without feeling zoomed in,
+     holding at 14px on smaller screens and scaling up smoothly toward 4K. */
+  font-size: clamp(14px, min(10px + 0.3125vw, 10px + 0.625vh), 28px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -41,9 +51,11 @@ html,
 body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -51,27 +63,145 @@ body {
 /* Notched phones in landscape: keep content clear of the camera cutout and
    rounded corners (pairs with viewport-fit=cover in index.html). */
 body {
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+app-root {
+  display: block;
+  height: 100%;
+}
+
+/* Every routed page: its content fills the screen when it fits and scrolls
+   when it does not. Its blocks may grow but must never shrink below their
+   content (flex: 1 0 ...), or they overlap on short screens. */
+router-outlet + * {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-block: min(6rem, 18dvh);
+  scrollbar-width: thin;
+  scrollbar-color: var(--cyan-dim) transparent;
+}
+
+router-outlet + *::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+
+router-outlet + *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+router-outlet + *::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+router-outlet + *::-webkit-scrollbar-thumb:hover {
+  background: var(--cyan-dim);
+}
+
+@media (pointer: coarse) {
+  button,
+  input[type='number'],
+  input[type='text'],
+  input[type='color'] {
+    min-height: 44px;
+  }
+
+  /* iOS zooms the page in on focus below 16px. */
+  input[type='number'],
+  input[type='text'] {
+    font-size: max(16px, 1em) !important;
+  }
 }
 
 /* Shared status color utilities: reused by the robot list, the robot detail
    view, and anywhere else that needs to color something by robot status. */
-.status-not-ready { color: var(--yellow); }
-.status-online { color: var(--green); }
-.status-starting { color: var(--violet); }
-.status-mission { color: var(--blue); }
-.status-returning { color: rgb(136, 0, 255); }
-.status-maintenance { color: var(--amber); }
-.status-offline { color: var(--red); }
-.status-identifying { color: var(--pink); }
-.status-error { color: var(--orange); }
+.status-not-ready {
+  --status-color: var(--yellow);
+  color: var(--status-color);
+}
+.status-online {
+  --status-color: var(--green);
+  color: var(--status-color);
+}
+.status-starting {
+  --status-color: var(--violet);
+  color: var(--status-color);
+}
+.status-mission {
+  --status-color: var(--blue);
+  color: var(--status-color);
+}
+.status-returning {
+  --status-color: var(--purple);
+  color: var(--status-color);
+}
+.status-moving {
+  --status-color: var(--teal);
+  color: var(--status-color);
+}
+.status-maintenance {
+  --status-color: var(--amber);
+  color: var(--status-color);
+}
+.status-offline {
+  --status-color: var(--red);
+  color: var(--status-color);
+}
+.status-identifying {
+  --status-color: var(--pink);
+  color: var(--status-color);
+}
+.status-error {
+  --status-color: var(--orange);
+  color: var(--status-color);
+}
 
-.status-not-ready-bg { background: var(--yellow); }
-.status-online-bg { background: var(--green); }
-.status-starting-bg { background: var(--violet); }
-.status-mission-bg { background: var(--blue); }
-.status-returning-bg { background: rgb(136, 0, 255); }
-.status-maintenance-bg { background: var(--amber); }
-.status-offline-bg { background: var(--red); }
-.status-identifying-bg { background: var(--pink); }
-.status-error-bg { background: var(--orange); }
+.status-inProgress {
+  color: var(--cyan);
+}
+.status-finished {
+  color: var(--green);
+}
+.status-failed {
+  color: var(--red);
+}
+.status-interrupted {
+  color: var(--amber);
+}
+
+.status-not-ready-bg {
+  background: var(--yellow);
+}
+.status-online-bg {
+  background: var(--green);
+}
+.status-starting-bg {
+  background: var(--violet);
+}
+.status-mission-bg {
+  background: var(--blue);
+}
+.status-returning-bg {
+  background: var(--purple);
+}
+.status-moving-bg {
+  background: var(--teal);
+}
+.status-maintenance-bg {
+  background: var(--amber);
+}
+.status-offline-bg {
+  background: var(--red);
+}
+.status-identifying-bg {
+  background: var(--pink);
+}
+.status-error-bg {
+  background: var(--orange);
+}

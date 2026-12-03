@@ -1,0 +1,29 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 320
+---
+%% Réseau : protocoles, ports et interfaces d'écoute de chaque lien.
+%% Seul le port 8080 est nécessaire à un autre appareil : nginx relaie /api/ et /socket.io/.
+%% Un seul sous-graphe : des sous-graphes reliés entre eux s'empilent au rendu.
+flowchart TB
+  NAVS["Navigateurs, réseau local de l'Agence"]
+
+  subgraph POSTE["Poste de la station"]
+    NGINX["frontend, réseau Docker du projet<br/>nginx :80, publié sur 0.0.0.0:8080"]
+    FLASK["backend, réseau Docker du projet<br/>Flask, Socket.IO :5050, publié sur 0.0.0.0:5050"]
+    OLLAMA["ollama, réseau Docker du projet<br/>:11434, publié sur 127.0.0.1"]
+    ROSB["rosbridge, réseau de l'hôte<br/>:9090 sur toutes les interfaces<br/>liste blanche"]
+    DDS["Noeuds ROS 2, réseau de l'hôte<br/>DDS en UDP sur 127.0.0.1, domaine 42"]
+    GZ["Gazebo, réseau de l'hôte<br/>gz-transport sur 127.0.0.1"]
+  end
+
+  GO2["Go2 X n° 1 et 2<br/>Wi-Fi de l'Agence"]
+
+  NAVS -->|"HTTP et WebSocket"| NGINX
+  NGINX -->|"/api/ et /socket.io/"| FLASK
+  FLASK -->|"HTTP /api/chat"| OLLAMA
+  FLASK <-->|"WebSocket JSON, passerelle Docker:9090<br/>ou ROSBRIDGE_HOST"| ROSB
+  ROSB <-->|"DDS"| DDS
+  DDS <-->|"ponts ros_gz"| GZ
+  DDS <-->|"SDK Unitree"| GO2

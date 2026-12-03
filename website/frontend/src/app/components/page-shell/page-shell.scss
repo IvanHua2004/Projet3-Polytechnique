@@ -5,19 +5,19 @@
 .content {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-width: 0;
   width: 100%;
-  max-width: 87.5rem;
+  max-width: 112rem;
   margin: 0 auto;
-  padding: clamp(1.25rem, 4vw, 3rem);
+  padding: clamp(0.6rem, 1.2vw, 0.9rem) clamp(1rem, 2.5vw, 1.75rem) clamp(0.75rem, 1.6vw, 1.1rem);
 }
 
 .content h1 {
   flex-shrink: 0;
   color: var(--cyan);
-  font-size: clamp(1.35rem, 4.5vw, 1.7rem);
-  margin: 0 0 1.5rem;
+  font-size: clamp(1.15rem, 2vw, 1.35rem);
+  margin: 0 0 0.6rem;
 }
 
 .back-btn {

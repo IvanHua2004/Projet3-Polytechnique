@@ -1,0 +1,8 @@
+# ResetSimulation.srv
+# The world the simulation relaunches on: "random", a new random world (R.C.3),
+# or "tunnels", the course's tunnels.sdf, with its hills and the drop off its
+# gallery. Empty means "random".
+string world
+---
+bool success
+string message

@@ -320,11 +320,12 @@ What each package actually wires up today:
 | `go2_nav` | yes | yes | yes | gtest, and pytest for `slam.launch.py` |
 | `go2_sim_tools` | no Python | yes | yes | gtest |
 | `go2_sim_world` | yes | yes | no C++ | pytest |
-| `go2_self_exploration` | **no**, despite its launch file | yes | yes | gtest |
-| `go2_controller` | no Python | yes | **no**, despite being C++ | none |
+| `go2_self_exploration` | yes | yes | yes | gtest |
+| `go2_controller` | no Python | yes | yes | gtest |
+| `go2_semantic_mapping` | no Python | yes | yes | gtest |
+| `go2_state_manager` | no Python | yes | yes | gtest |
 
-The two gaps in bold are worth closing. Turning cpplint on for `go2_controller`
-also commits it to copyright headers, which it does not have yet: cpplint
+A C++ package that turns cpplint on also commits to copyright headers: cpplint
 carries its own `legal/copyright` rule, so every `.hpp` and `.cpp` needs a first
 line like
 

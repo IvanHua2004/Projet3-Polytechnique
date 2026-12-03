@@ -2,20 +2,27 @@
 sequenceDiagram
   participant BE as Station au sol
   participant RB as rosbridge
-  participant MM as mission_manager
+  participant SM as state_manager
   participant NAV as Nav2
   participant PF as Plateforme
 
   loop chaque seconde
-    BE-)RB: battement sur /heartbeat
-    RB-)MM: battement
+    BE-)RB: /go2_N/heartbeat, std_msgs/Empty
+    RB-)SM: battement
   end
   Note over BE: serveur arrêté, essai de R.F.24
-  MM->>MM: délai dépassé sans battement
-  MM->>NAV: retour à la base, séquence dédiée
-  Note over MM: RETURNING reste publié et sera lu à la reconnexion
+  SM->>SM: contrôle toutes les 500 ms : aucun battement depuis 3 s
+  alt mission en cours et fallback_behavior return_to_base
+    SM->>NAV: retour à la base, séquence dédiée
+    SM-)RB: robot_state RETURNING, lu à la reconnexion
+  else safe_stop, ou retour impossible
+    SM->>PF: cmd_vel nul
+    SM-)RB: robot_state IDLE
+  end
+  Note over BE,RB: sans robot_state depuis 3 s, la station affiche le robot OFFLINE
 
-  PF--xMM: télémétrie interrompue
-  MM->>NAV: annule tous les buts
-  MM-)RB: robot_state ERROR
-  Note over MM,PF: sans lien, le robot ne peut que s'arrêter
+  PF--xSM: odom/raw ou imu/data muets depuis 2 s
+  SM->>NAV: arrête le comportement actif et le retour, leurs buts sont annulés
+  SM->>PF: cmd_vel nul
+  SM-)RB: robot_state ERROR, « Communication loss with robot »
+  Note over SM,PF: sans lien, le robot ne peut que s'arrêter, il redevient prêt quand les mesures reviennent

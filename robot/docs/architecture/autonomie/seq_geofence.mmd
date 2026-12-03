@@ -1,0 +1,33 @@
+%% Zone de sécurité appliquée à toute la flotte, ou à aucun robot (R.F.19).
+sequenceDiagram
+  actor OP as Opérateur
+  participant BE as Station au sol
+  participant SM as state_manager
+  participant GL as GeofenceLayer
+  participant EXP as frontier_explorer_node
+  participant NAV as Nav2
+
+  OP->>BE: trace un rectangle, PUT /api/geofence
+  BE->>BE: au moins 4 m² et 1,5 m de côté,<br/>refus pendant un retour à la base
+  par chaque robot, par rosbridge
+    BE->>SM: /go2_N/set_geofence, validate_only
+    SM-->>BE: acceptable ou raison du refus
+  end
+  alt un robot refuse
+    BE-->>OP: 409, aucune zone appliquée
+  else tous acceptent
+    par chaque robot
+      BE->>SM: /go2_N/set_geofence
+      SM-)GL: go2_N/geofence, PolygonStamped mémorisé
+      SM-)EXP: go2_N/geofence
+    end
+    BE->>BE: data/geofence.json, geofence_update vers l'interface
+    GL->>GL: extérieur infranchissable une fois le robot dedans
+    EXP->>EXP: ignore les frontières hors de la zone
+    opt robot déjà hors de la zone
+      SM-)BE: robot_state NAVIGATING
+      SM->>NAV: navigate_to_pose vers le point d'entrée commun
+      NAV-->>SM: dans la zone
+    end
+  end
+  Note over BE,SM: un robot qui revient en ligne reçoit à nouveau la zone

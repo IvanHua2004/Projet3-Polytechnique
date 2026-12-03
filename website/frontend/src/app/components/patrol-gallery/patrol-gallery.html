@@ -1,0 +1,60 @@
+<section class="gallery" aria-label="Photos de la patrouille">
+  <div class="gallery-header">
+    <h2 class="panel-title">Photos des points de contrôle</h2>
+    @if (snapshots().length > 0) {
+      <button
+        type="button"
+        class="gallery-toggle"
+        [attr.aria-pressed]="everyLap()"
+        (click)="toggleEveryLap()"
+      >
+        {{
+          everyLap()
+            ? 'Dernière photo de chaque point'
+            : 'Toutes les photos (' + snapshots().length + ')'
+        }}
+      </button>
+    }
+  </div>
+
+  @for (gallery of galleries(); track gallery.robot) {
+    <section class="robot-gallery">
+      <h3 class="robot-gallery-title">{{ gallery.robot }}</h3>
+      <ul class="snapshot-grid">
+        @for (snapshot of gallery.snapshots; track snapshot.id) {
+          <li class="snapshot">
+            @if (snapshot.image) {
+              <a [href]="snapshot.image" target="_blank" rel="noopener">
+                <img
+                  class="snapshot-image"
+                  [src]="snapshot.image"
+                  loading="lazy"
+                  [alt]="
+                    gallery.robot +
+                    ', point ' +
+                    (snapshot.checkpoint + 1) +
+                    ', tour ' +
+                    snapshot.lap
+                  "
+                />
+              </a>
+            } @else {
+              <div class="snapshot-missing">Aucune image de la caméra</div>
+            }
+            <div class="snapshot-caption">
+              <span class="snapshot-checkpoint"
+                >Point {{ snapshot.checkpoint + 1 }}/{{ snapshot.checkpointCount }}</span
+              >
+              <span class="snapshot-lap">Tour {{ snapshot.lap }}</span>
+              <time [attr.datetime]="snapshot.at">{{ snapshot.at | date: timeFormat }}</time>
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+  } @empty {
+    <p class="message">
+      Aucune photo pour l'instant : chaque robot en prend une à chaque point de contrôle.
+    </p>
+  }
+</section>

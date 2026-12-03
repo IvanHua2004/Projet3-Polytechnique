@@ -23,9 +23,11 @@ past that lives in [`docs/`](docs/):
 
 | Guide | Read it when |
 |---|---|
-| [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `node_controller`, adding a mission algorithm |
-| [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, health checks, the settings navigation depends on |
-| [mapping.md](docs/mapping.md) | building and saving a map, and how slam_toolbox works |
+| [web-bridge.md](docs/web-bridge.md) | the dashboard buttons, rosbridge, `state_manager`, `node_controller`, adding a mission algorithm |
+| [nav2-settings.md](docs/nav2-settings.md) | why each Nav2 setting has its value, with the measurements |
+| [semantic-map.md](docs/semantic-map.md) | semantic object categories, camera detection, and 2D map projection |
+| [navigation.md](docs/navigation.md) | sending Nav2 goals, exploration, cliff guard, geofencing, health checks, the settings navigation depends on |
+| [mapping.md](docs/mapping.md) | building and saving a map, lidar odometry, map merging, and how slam_toolbox works |
 | [random-worlds.md](docs/random-worlds.md) | generating random test worlds (R.C.3) |
 | [multi-robot.md](docs/multi-robot.md) | running several namespaced robots in one world |
 | [development.md](docs/development.md) | creating packages, building, naming, linters, unit tests, architecture diagrams, vendored code |
@@ -61,12 +63,19 @@ cd robot
   else
     printf 'COMPOSE_FILE=docker-compose.yml\n'
   fi; } > .env
-ln -sf robot/.env ../.env
+if command -v nvidia-smi > /dev/null && nvidia-smi -L > /dev/null 2>&1 &&
+   command -v nvidia-ctk > /dev/null; then
+  sed '/^COMPOSE_FILE=/s|$|:website/docker-compose.nvidia.yml|' .env > ../.env
+else
+  cp .env ../.env
+fi
 ```
 
-The link gives the whole system, started from the repository root, the same
-settings. Docker Compose reads `.env` automatically, so this is a one-off, and
-it is why none of the commands in this file need `-f` flags. Do not skip it.
+The second `.env`, at the repository root, gives the whole system the same
+settings, plus the website's language model on an NVIDIA GPU when there is one.
+Docker Compose reads `.env` automatically, so this is a one-off, and it is why
+none of the commands in this file need `-f` flags. Do not skip it. Rerun the
+whole snippet after changing GPU, rather than editing one of the two files.
 Three things depend on it:
 
 - `UID` and `GID`. Bash does not set `GID` at all and makes `UID` readonly, so
@@ -74,8 +83,11 @@ Three things depend on it:
   falls back to uid 1000, which is wrong for anyone whose account is not 1000
   and leaves root-owned files in `ws/build` and `ws/install`. If that already
   happened: `sudo chown -R $USER:$USER ws`.
-- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU. The snippet
-  detects this for you.
+- `COMPOSE_FILE`. Selects hardware rendering when you have a GPU, and, in the
+  root `.env`, an NVIDIA GPU for the website's language model when you have one
+  and the NVIDIA Container Toolkit (`nvidia-ctk`). The snippet detects both for
+  you. Without them, the model runs on the CPU, at about a minute per plan; see
+  [website/docker-compose.nvidia.yml](../website/docker-compose.nvidia.yml).
 - `RENDER_GID` and `VIDEO_GID`. `/dev/dri/renderD128` is owned by `root:render`
   with mode 660, so mounting the device is not enough on its own; the container
   user has to be in that group. These ids differ between machines. Get them
@@ -133,6 +145,20 @@ Launch arguments go through `LAUNCH_ARGS`. The website lists the robots named in
 ```bash
 LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up
 LAUNCH_ARGS="gui:=false rviz:=false" docker compose up -d   # no Gazebo or RViz window
+```
+
+To run the whole system in the course's tunnels world (see [Running](#running)),
+starting the robots in its flat north-west room:
+
+```bash
+docker compose down
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d
+```
+
+If the website is already running, recreate only the robot container:
+
+```bash
+LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up -d --force-recreate robot
 ```
 
 | Variable | Default | Meaning |
@@ -212,6 +238,26 @@ instances that ignore Ctrl-C, which is why this is the reliable way to stop.
 Ctrl-C in your terminals first is optional. Use `docker compose restart robot`
 instead when you want a clean slate but intend to keep working.
 
+To restart only the simulation, keeping the container and your open terminals:
+
+```bash
+docker compose run --rm reset
+```
+
+It kills every launch and node in the robot container (SIGTERM, then SIGKILL
+for anything that ignores it, Gazebo included). It works from `robot/` and from
+the repo root:
+
+- In the full system (`docker compose up -d` at the root), it relaunches the
+  exploration on its own. Follow it with `docker compose logs -f robot`.
+  It relaunches with the `LAUNCH_ARGS` the container was created with, so it
+  cannot switch worlds. The dashboard's **Réinitialiser la simulation** can,
+  between a new random world and `tunnels.sdf` (see
+  [random-worlds.md](docs/random-worlds.md)). For any other world, recreate the robot container with
+  new `LAUNCH_ARGS`, as in [The whole system in one command](#the-whole-system-in-one-command).
+- In the dev container, your shells stay at a prompt; relaunch by hand in
+  terminal 1.
+
 Nothing is lost either way. Your source, and `build`, `install` and `log`, live
 on the host and are only bind-mounted in.
 
@@ -254,11 +300,12 @@ pgrep -c -f "gz sim"        # expect 1 while running, 0 when stopped
 pgrep -af "ros2 launch"     # expect one line, not several
 ```
 
-The reliable fix is to restart the container, which clears every stray process
-at once:
+The reliable fix is to clear every stray process at once, either without
+restarting the container or by restarting it:
 
 ```bash
-docker compose restart robot
+docker compose run --rm reset     # keeps the container and your shells
+docker compose restart robot      # full restart
 ```
 
 Your shells stay usable, but anything they were running is gone, so relaunch in
@@ -303,7 +350,10 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 |---|---|---|
 | `num_robots` | `2` | Robots, named `go2_1`, `go2_2`, ... |
 | `robot_spacing` | `2.5` | Metres between spawns along x, from (0, 0) |
-| `nav_stagger_sec` | `15` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
+| `startup_stagger_sec` | `0.0` | Seconds between spawning consecutive robots |
+| `nav_startup_delay_sec` | `15.0` | Seconds between spawning a robot and starting its SLAM/Nav2 stack |
+| `nav_stagger_sec` | `15.0` | Seconds between the robots' SLAM/Nav2 stacks. Started together, they overload the machine and one Nav2 can stay inactive |
+| `disable_camera` | `false` | Leave out the RGB camera, which the semantic map and patrols (R.F.29) use, to spare Gazebo |
 
 `sim.launch.py` also takes:
 
@@ -312,17 +362,23 @@ Random worlds ([random-worlds.md](docs/random-worlds.md)):
 | `namespace` | *empty* | Put the robot under `/go2_1` and so on. Empty reproduces the un-namespaced graph exactly |
 | `web_bridge` | `true` | Start rosbridge and `node_controller` for the website. See [web-bridge.md](docs/web-bridge.md) |
 | `rosbridge_port` | `9090` | Port rosbridge listens on |
-| `disable_d455` | `true` | Leave out the RealSense depth camera |
+| `disable_camera` | `false` | Leave out the mono/RGB camera |
+| `disable_d455` | `false` | Leave out the RealSense depth camera, and with it the stop short of a drop |
 | `disable_lidar_l1` | `true` | Leave out the 4D Lidar L1 |
 | `disable_velodyne_lidar` | `false` | Leave out the Velodyne. SLAM needs it |
 | `initial_battery_percent` | `100.0` | Battery percentage when each simulated robot starts |
 | `lock_battery_percent` | `false` | Keep the battery fixed at `initial_battery_percent` |
 
+At or below the threshold, a robot exploring or following a trajectory returns
+home. So does an idle robot away from its base, such as one whose exploration
+ended where it was, once: if the operator stops that walk, it stays put until
+the battery is above the threshold again.
+
 To test the low-battery return-home threshold without waiting for the battery
 model to drain, start the simulation at or below the default 30% threshold:
 
 ```bash
-ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30
+ros2 launch go2_bringup sim.launch.py initial_battery_percent:=30.0
 ```
 
 To keep the value fixed for the entire run, add
@@ -349,6 +405,16 @@ boundary between free and unknown space never closes. It is still reachable:
 ```bash
 ros2 launch go2_bringup sim.launch.py \
   world:=$(ros2 pkg prefix --share unitree_go2_description)/worlds/default.sdf
+```
+
+`tunnels.sdf` is the course's world
+([source](https://github.com/lajoiepy/inf3995-simulation)): corridors, hills
+and a ramp up to a gallery. Start the robots in its flat north-west room:
+
+```bash
+ros2 launch go2_bringup exploration.launch.py \
+  world:=$(ros2 pkg prefix --share go2_sim_world)/worlds/tunnels.sdf \
+  world_init_x:=-8.8 world_init_y:=14.4
 ```
 
 ### Driving the robot
@@ -443,9 +509,9 @@ toolbar's box, sphere and cylinder are not followed, and a robot can push them.
 | | `map_world` | Frontier exploration |
 |---|---|---|
 | Purpose | test tool | the mission (R.F.4) |
-| Knows the world | yes, reads the `.sdf` | no, follows frontiers in its own map |
+| Knows the world | yes, reads the `.sdf` | no, follows frontiers on the merged `/map` |
 | Robots | one, simulation only | one or more, simulation or real |
-| Output | a saved reference map | a live map per robot |
+| Output | a saved reference map | a live SLAM map per robot (`/go2_N/map`), merged onto `/map` by `map_merger` |
 
 `compare_maps` scores an exploration against the `map_world` reference. With
 one robot, the same seed gives the same world:
@@ -581,9 +647,11 @@ already caused real failures.
 
 The transform tree is `map` to `odom` to `base_footprint` to `base_link`. Once a
 namespace is in play under SLAM, each robot gets its own map frame:
-`map` to `go2_1/map` to `go2_1/odom` and so on. `odom` to
+`map` to `go2_1/map` to `go2_1/odom` and so on, while `map_merger` combines
+their `/go2_N/map` grids onto the shared `/map`. `odom` to
 `base_footprint` comes from two `robot_localization` EKF nodes started by
-`robot.launch.py`. `map` to `odom` is owned by slam_toolbox while mapping and
+`robot.launch.py`, fused with `rko_lio` lidar-inertial odometry when the
+Velodyne is enabled. `map` to `odom` is owned by slam_toolbox while mapping and
 by AMCL while navigating, so the simulator's own static publisher for that edge
 has to be switched off. `slam.launch.py` and `nav.launch.py` do that by passing
 `publish_map_odom_tf:=false`. If you write a launch file that starts the
@@ -592,19 +660,26 @@ between two publishers and SLAM will look like it is drifting.
 
 The Velodyne is a 3D lidar publishing `PointCloud2` on
 `/velodyne_points/points`, but slam_toolbox and the Nav2 costmaps consume
-`LaserScan`. `go2_nav/launch/scan_converter.launch.py` flattens one into the
-other on `/scan`. Its height band in `config/pointcloud_to_laserscan.yaml` is
-the setting most likely to need tuning: too low and the ground reads as a wall
-of obstacles, too high and low obstacles are missed.
+`LaserScan` (plus a ground-filtered 3D cloud). `go2_nav/launch/scan_converter.launch.py`
+runs `ground_filter` first to strip sloped ground on hills, then flattens the
+obstacle cloud into `/scan` via `pointcloud_to_laserscan` (and splits out peer
+robots via `robot_scan_filter` in multi-robot runs). Its height band in
+`config/pointcloud_to_laserscan.yaml` is the setting most likely to need tuning:
+too low and the ground reads as a wall of obstacles, too high and low obstacles
+are missed.
 
 Velocity commands reach the robot as
 `controller_server` to `/cmd_vel_nav` to `velocity_smoother` to
-`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel`, which CHAMP
-subscribes to. Every link in that chain has to be configured or the robot sits
-still while Nav2 reports a perfectly good plan. Under a namespace every one of
-those is prefixed, `/go2_1/cmd_vel` and so on, and the remap that feeds CHAMP
-is relative for exactly that reason.
+`/cmd_vel_smoothed` to `collision_monitor` to `/cmd_vel` to `cliff_guard` to
+`/cmd_vel_safe`, which CHAMP subscribes to. Every link in that chain has to be
+configured or the robot sits still while Nav2 reports a perfectly good plan.
+Under a namespace every one of those is prefixed, `/go2_1/cmd_vel` and so on,
+and the remap that feeds CHAMP is relative for exactly that reason.
+
+`cliff_guard` stops any command that heads for a drop; see
+[navigation.md](docs/navigation.md#stopping-short-of-a-drop).
 
 A mission algorithm that navigates sends goals to Nav2 rather than velocities
 to `/cmd_vel`, so Nav2 stays the only thing driving the robot. The frontier
-explorer works that way, and `node_controller` cancels its goals on stop.
+explorer works that way, and `state_manager` stops the active behavior and
+publishes zero velocity on stop or return-to-home.

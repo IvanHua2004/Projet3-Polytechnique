@@ -39,6 +39,7 @@ def test_record_state_returns_the_state_only_when_it_changes(client, clock):
         "state": RobotState.EXPLORING,
         "battery": 79.0,
         "distanceToHome": None,
+        "reason": "",
     }
 
 
@@ -59,6 +60,18 @@ def test_a_silent_robot_is_marked_offline_once(client, clock):
     assert client.mark_silent_robots_offline() == ["go2_1"]
     assert client.robots()[0] == {"id": "go2_1", "state": RobotState.OFFLINE, "battery": None, 'distanceToHome': None}
     assert client.mark_silent_robots_offline() == []
+
+
+def test_a_robot_counts_as_offline_for_the_time_since_its_last_message(client, clock):
+    client.record_state("go2_1", IDLE_MESSAGE)
+    clock[0] += 30
+    client.mark_silent_robots_offline()
+
+    assert client.robots_offline_for(60) == []
+    clock[0] += 31
+    assert client.robots_offline_for(60) == ["go2_1"]
+    client.record_state("go2_1", IDLE_MESSAGE)
+    assert client.robots_offline_for(60) == []
 
 
 def test_an_offline_robot_comes_back_on_its_next_message(client, clock):
@@ -107,8 +120,53 @@ def test_a_robot_marked_offline_loses_its_position(client, clock):
     assert client.positions() == []
 
 
+def test_the_last_reported_mission_distance_is_kept(client, clock):
+    assert client.mission_distance("go2_1") is None
+
+    client.record_state("go2_1", {**EXPLORING_MESSAGE, "mission_distance": 3.5})
+    client.record_state("go2_1", {**IDLE_MESSAGE, "mission_distance": 8.25})
+
+    assert client.mission_distance("go2_1") == 8.25
+    assert client.mission_distance("go2_2") is None
+
+
 def test_record_battery_reports_battery_changes(client):
     assert client.record_battery("go2_1", {"battery_percent": 95.42}) == 95.4
     assert client.record_battery("go2_1", {"battery_percent": 95.41}) is None
     assert client.record_battery("go2_1", {"battery_percent": 95.28}) == 95.3
     assert client.record_battery("go2_1", {}) is None
+
+
+def test_send_heartbeat_returns_false_when_ros_not_connected(client):
+    class FakeRos:
+        is_connected = False
+
+    client._ros = FakeRos()
+    assert client.send_heartbeat("go2_1") is False
+    assert client.send_heartbeats() == []
+
+
+def test_send_heartbeat_publishes_when_connected(client, monkeypatch):
+    published = []
+
+    class FakeRos:
+        is_connected = True
+
+    class FakeTopic:
+
+        def __init__(self, robot_id):
+            self.robot_id = robot_id
+
+        def publish(self, msg):
+            published.append(self.robot_id)
+
+    client._ros = FakeRos()
+    for robot_id in client.robot_ids:
+        client._robots[robot_id] = client._robots[robot_id]._replace(heartbeat=FakeTopic(robot_id))
+
+    assert client.send_heartbeat("go2_1") is True
+    assert published == ["go2_1"]
+
+    sent = client.send_heartbeats()
+    assert sent == ["go2_1", "go2_2"]
+    assert published == ["go2_1", "go2_1", "go2_2"]

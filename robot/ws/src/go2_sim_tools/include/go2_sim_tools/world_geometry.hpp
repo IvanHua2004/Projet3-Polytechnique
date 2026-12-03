@@ -47,16 +47,33 @@ bool overlaps(const Shape & shape, const Shape & other, double pad = 0.0);
 bool is_wall(const Shape & shape);
 
 
+// The obstacles on the floor and the box that bounds them, centred on
+// (center_x, center_y) and reaching half_x and half_y either side.
 struct World
 {
   std::string name;
   std::vector<Shape> shapes;
   double half_x{0.0};
   double half_y{0.0};
+  double center_x{0.0};
+  double center_y{0.0};
 };
 
+// Collisions whose top is no higher than this are floor, walked on.
+constexpr double FLOOR_TOP = 0.05;
+// Collisions whose underside is higher than this are a roof, walked under: a
+// standing Go2 is about 0.4 m tall to the top of its lidar.
+constexpr double OVERHEAD = 0.6;
 
+
+// Boxes and cylinders that stand on the floor and reach the robot's height, one for each
+// collision, named after its model, or after the collision when the model has several.
 World read_world(const std::string & path);
+
+// How far a model on GZ_SIM_RESOURCE_PATH reaches from its origin on the
+// floor, by its box and cylinder collisions; nothing for an unknown model, or
+// one with no such collision.
+std::optional<double> model_reach(const std::string & model);
 
 
 class Floor

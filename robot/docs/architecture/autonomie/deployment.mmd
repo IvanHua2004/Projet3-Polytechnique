@@ -1,23 +1,29 @@
-%% Déploiement : machines, conteneurs, ports et réseau.
-flowchart LR
-  subgraph AGENCE["Réseau de l'Agence"]
-    direction LR
-    CLIENTS["Navigateurs<br/>ordinateur, tablette,<br/>téléphone"]
+---
+config:
+  flowchart:
+    wrappingWidth: 280
+---
+%% Déploiement de la couche d'autonomie : où elle s'exécute et comment elle joint la station
+%% et la plateforme. La vue complète des conteneurs est dans global/deployment.mmd.
+flowchart TB
+  CLIENTS["Navigateurs<br/>ordinateur, tablette, téléphone"]
 
-    subgraph POSTE["Poste de la station au sol, Linux"]
-      direction LR
-      WEB["docker compose website<br/>frontend 8080<br/>backend 5050"]
-      subgraph ROBOT["docker compose robot<br/>réseau hôte"]
-        direction TB
-        AUT["rosbridge 9090<br/>autonomie<br/>go2_1/, go2_2/"]
-        GZ["Gazebo<br/>si platform:=sim"]
-      end
+  subgraph POSTE["Poste de la station, Linux"]
+    WEB["Station au sol<br/>frontend 8080, backend 5050,<br/>ollama 11434"]
+
+    subgraph ROBOT["Conteneur robot, réseau hôte"]
+      RB["rosbridge 9090"]
+      AUT["Autonomie<br/>go2_1/, go2_2/"]
+      SH["map_merger"]
+      GZ["Gazebo, ponts, CHAMP<br/>simulation seulement"]
     end
-
-    GO2["Go2 X n° 1 et 2<br/>SDK Unitree<br/>si platform:=real"]
   end
 
-  CLIENTS --> WEB
-  WEB --> AUT
-  AUT --> GZ
-  AUT --> GO2
+  GO2["Go2 X n° 1 et 2<br/>SDK Unitree, réseau de l'Agence"]
+
+  CLIENTS -->|"HTTP 8080"| WEB
+  WEB -->|"WebSocket 9090"| RB
+  RB --> AUT
+  RB --> SH
+  AUT -->|"DDS local"| GZ
+  AUT -->|"SDK Unitree"| GO2

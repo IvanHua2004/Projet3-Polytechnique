@@ -17,6 +17,16 @@ ros2 launch go2_bringup sim.launch.py randomize:=true
 ros2 launch go2_bringup sim.launch.py randomize:=true
 ```
 
+**From the dashboard.** **Réinitialiser la simulation**, next to **Lancer la
+mission** on the Robots page, relaunches
+the full system (`docker compose up`) without restarting the container, on the
+map the operator picks: **Nouvelle carte aléatoire**, a new random world, or
+**Collines et dénivelé**, `tunnels.sdf` with the robots at its entrance
+(-8.8, 14.4). Either way it drops `seed:=`, `world:=`, `world_init_x:=` and
+`world_init_y:=` from `LAUNCH_ARGS`, since a spawn belongs to the world it was
+chosen for. It needs rosbridge up; otherwise use `docker compose run --rm
+reset`, which keeps the launch arguments.
+
 **With mapping and Nav2.** `slam.launch.py` is random by default; `world:=`
 maps a fixed file:
 
@@ -151,8 +161,20 @@ median and 8 at worst.
 `base_footprint`. An obstacle must reach about 0.8 m to be seen; below 0.30 m it
 is solid but invisible, and the robot walks into something absent from the map.
 Flat and convex faces give a steady return, while a sphere or a cone gives the
-lidar a narrow arc that changes width with range, which SLAM smears. Meshes
-would serve, but the only ones here are robot parts and the Fuel cache is empty.
+lidar a narrow arc that changes width with range, which SLAM smears. The
+obstacles stay boxes and cylinders for that reason.
+
+## Objects of interest and look-alikes
+
+Each world also holds what the semantic map has to find
+([semantic-map.md](semantic-map.md)): one extinguisher, one cone and one
+cardboard box, each model drawn from its category's variants in `ARTIFACTS`,
+plus `DISTRACTOR_COUNT` (2) look-alikes drawn from `DISTRACTORS`, a pool of two
+chairs, a traffic barrel and a bin: the colours of the objects of interest on
+other shapes. They
+are `<include>`s of `go2_sim_world/models`, static, kept 0.3 m from the walls
+and a corridor's width from everything else. Their collisions are boxes and
+cylinders, so `go2_sim_tools` reads them as obstacles like the rest.
 
 Everything is static: a 15 kg robot shifts anything that is not, which would
 invalidate the no-contact measurement R.F.5 needs. Obstacles that move belong to

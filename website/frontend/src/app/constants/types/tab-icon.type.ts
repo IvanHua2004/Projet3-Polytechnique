@@ -3,4 +3,6 @@ export enum TabIcon {
   Target = 'target',
   History = 'history',
   Map = 'map',
+  Chart = 'chart',
+  Camera = 'camera',
 }

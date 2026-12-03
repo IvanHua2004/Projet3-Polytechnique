@@ -2,22 +2,28 @@
 sequenceDiagram
   participant BE as Station au sol
   participant RB as rosbridge
-  participant MM as mission_manager
-  participant NC as node_controller
+  participant SM as state_manager
+  participant EXP as frontier_explorer_node
   participant NAV as Nav2
 
   alt demande de l'opérateur
-    BE->>RB: /go2_N/return_home
-    RB->>MM: ReturnHome
+    BE->>BE: retire la zone de sécurité de tous les robots
+    BE->>RB: /go2_N/return_home, chaque robot pas encore en retour
+    RB->>SM: ReturnHome
   else batterie sous le seuil, 30 % par défaut
-    MM->>MM: seuil franchi
-  else station perdue
-    MM->>MM: aucun battement pendant le délai
+    SM->>SM: seuil franchi, vérifié toutes les 500 ms
+  else station perdue, fallback_behavior return_to_base
+    SM->>SM: aucun battement depuis 3 s, mission en cours
   end
-  MM->>NC: arrête l'algorithme
-  NC-->>MM: algorithme arrêté
-  MM->>NAV: annule le but en cours
-  MM->>NAV: navigate_to_pose vers la pose de départ
-  MM-)RB: robot_state RETURNING
-  NAV-->>MM: base atteinte
-  MM-)RB: robot_state IDLE
+  alt déjà à moins de 1 m de la base
+    SM-)RB: robot_state IDLE
+  else
+    SM-)RB: robot_state RETURNING
+    SM->>EXP: exploration/stop, attend la réponse
+    SM->>SM: 600 ms pour que Nav2 libère le but
+    SM->>NAV: navigate_to_pose vers la pose de départ, dans map
+    NAV-->>SM: abandon : nouvel essai après 3 s tant que le robot progresse
+    NAV-->>SM: base atteinte, à moins de 1 m
+    SM-)RB: robot_state IDLE
+  end
+  Note over BE,SM: dès qu'un robot passe à RETURNING, la station renvoie toute la flotte à la base

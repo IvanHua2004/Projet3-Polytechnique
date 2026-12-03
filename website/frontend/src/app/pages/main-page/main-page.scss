@@ -1,13 +1,6 @@
-:host {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  /* the title glow extends past .hero-intro; never let it cause a sideways scroll */
-  overflow-x: clip;
-}
-
 .hero {
-  flex: 1;
+  flex: 1 0 auto;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -29,7 +22,7 @@
 }
 
 .hero-intro::before {
-  content: "";
+  content: '';
   position: absolute;
   inset: -3rem clamp(-8rem, -10vw, -1rem);
   background: radial-gradient(ellipse at center, var(--cyan-dim) 0%, transparent 70%);
@@ -46,7 +39,7 @@
 }
 
 .hero-intro h1::after {
-  content: "";
+  content: '';
   display: block;
   width: 4.5rem;
   height: 0.1875rem;
@@ -67,7 +60,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-template-columns: repeat(3, minmax(min(100%, 16rem), 1fr));
   align-items: stretch;
   gap: clamp(1rem, 3vw, 2rem);
   width: 100%;
@@ -83,7 +76,10 @@
   padding: clamp(1.25rem, 3vw, 2rem);
   color: inherit;
   text-decoration: none;
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 @media (hover: hover) {

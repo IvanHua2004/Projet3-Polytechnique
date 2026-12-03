@@ -15,6 +15,7 @@ find_package(tf2_ros REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(go2_msgs REQUIRED)
+find_package(go2_nav REQUIRED)
 
 # Frontier Explorer library
 add_library(frontier_explorer
@@ -29,6 +30,9 @@ target_include_directories(frontier_explorer PUBLIC
 
 ament_target_dependencies(frontier_explorer
         nav_msgs
+)
+target_link_libraries(frontier_explorer
+        go2_nav::go2_nav_geofence
 )
 
 
@@ -47,6 +51,7 @@ add_library(frontier_explorer_node_lib
 
 target_link_libraries(frontier_explorer_node_lib
         frontier_explorer
+        go2_nav::go2_nav_robot_frames
 )
 
 ament_target_dependencies(frontier_explorer_node_lib
@@ -85,13 +90,17 @@ if(BUILD_TESTING)
   # The linters are invoked explicitly rather than through ament_lint_auto,
   # because two of them need an argument and ament_lint_auto cannot pass one.
   find_package(ament_cmake_cpplint REQUIRED)
+  find_package(ament_cmake_flake8 REQUIRED)
   find_package(ament_cmake_lint_cmake REQUIRED)
+  find_package(ament_cmake_pep257 REQUIRED)
   find_package(ament_cmake_uncrustify REQUIRED)
   find_package(ament_cmake_xmllint REQUIRED)
   find_package(ament_cmake_gtest REQUIRED)
 
   ament_cpplint()
+  ament_flake8(CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../ament_flake8.ini")
   ament_lint_cmake()
+  ament_pep257(--add-ignore D213)
   ament_uncrustify()
   ament_xmllint()
 

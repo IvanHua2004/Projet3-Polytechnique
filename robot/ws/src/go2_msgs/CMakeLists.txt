@@ -2,22 +2,34 @@ cmake_minimum_required(VERSION 3.8)
 project(go2_msgs)
 
 find_package(ament_cmake REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExplorationGoal.msg"
   "msg/RobotState.msg"
+  "msg/SafetyAlert.msg"
   "msg/ExplorationStatus.msg"
+  "msg/TrajectoryStatus.msg"
+  "msg/PatrolSnapshot.msg"
+  "msg/SemanticObject.msg"
+  "msg/SemanticObjectArray.msg"
   "srv/SelfIdentify.srv"
   "srv/StartMission.srv"
   "srv/StopMission.srv"
   "srv/ReturnHome.srv"
+  "srv/SetBatteryThreshold.srv"
   "srv/StartExploration.srv"
   "srv/StopExploration.srv"
   "srv/SpawnObstacle.srv"
   "srv/RemoveObstacle.srv"
-  DEPENDENCIES geometry_msgs
+  "srv/FollowTrajectory.srv"
+  "srv/SetGeofence.srv"
+  "srv/StartPatrol.srv"
+  "srv/ResetSimulation.srv"
+  DEPENDENCIES builtin_interfaces geometry_msgs sensor_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

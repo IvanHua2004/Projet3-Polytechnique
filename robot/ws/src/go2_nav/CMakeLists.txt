@@ -7,6 +7,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(go2_msgs REQUIRED)
 find_package(nav2_behaviors REQUIRED)
 find_package(nav2_core REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
@@ -33,6 +34,45 @@ target_link_libraries(robot_scan_filter
   rclcpp::rclcpp
   tf2::tf2
   tf2_ros::tf2_ros
+  ${sensor_msgs_TARGETS}
+)
+
+# The ground told from what stands on it in the Velodyne's cloud. Free of ROS,
+# so it is unit tested.
+add_library(go2_nav_ground_filter STATIC src/ground_filter.cpp)
+target_include_directories(go2_nav_ground_filter PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+# Ahead of pointcloud_to_laserscan on every robot, started by
+# launch/scan_converter.launch.py.
+add_executable(ground_filter src/ground_filter_node.cpp)
+target_link_libraries(ground_filter
+  go2_nav_ground_filter
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+)
+
+# Drops found in the depth camera's cloud, and which commands head for one.
+# Free of ROS, so it is unit tested.
+add_library(go2_nav_cliff STATIC src/cliff_detector.cpp src/cliff_guard.cpp)
+target_include_directories(go2_nav_cliff PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+# Between every velocity command and the gait, started by go2_bringup's
+# robot.launch.py on every robot that has its depth camera.
+add_executable(cliff_guard src/cliff_guard_node.cpp)
+target_link_libraries(cliff_guard
+  go2_nav_cliff
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${go2_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
 )
 
@@ -84,12 +124,81 @@ target_link_libraries(go2_nav_escape
 )
 pluginlib_export_plugin_description_file(nav2_core behavior_plugins.xml)
 
-install(TARGETS map_merger robot_scan_filter
+# cliff_guard's edges in both costmaps, loaded by Nav2's costmaps.
+add_library(go2_nav_cliff_layer SHARED src/cliff_layer.cpp)
+target_include_directories(go2_nav_cliff_layer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_cliff_layer
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${sensor_msgs_TARGETS}
+)
+
+# The operator's safety zone as plane geometry (R.F.19), and how far toward a goal off a
+# robot's own map Nav2 can go. Free of ROS, so it is
+# unit tested; exported, as the state manager and the explorer use it too.
+add_library(go2_nav_geofence STATIC src/geofence.cpp src/map_reach.cpp)
+target_include_directories(go2_nav_geofence PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+set_target_properties(go2_nav_geofence PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The robots in TF and the step toward a goal on a robot's own map, shared by the state manager
+# and the explorer.
+add_library(go2_nav_robot_frames STATIC src/robot_frames.cpp)
+target_include_directories(go2_nav_robot_frames PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+target_link_libraries(go2_nav_robot_frames PUBLIC
+  go2_nav_geofence
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+)
+set_target_properties(go2_nav_robot_frames PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Outside the safety zone made lethal in both costmaps, loaded by Nav2's costmaps.
+add_library(go2_nav_geofence_layer SHARED src/geofence_layer.cpp)
+target_include_directories(go2_nav_geofence_layer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_link_libraries(go2_nav_geofence_layer
+  go2_nav_geofence
+  nav2_costmap_2d::nav2_costmap_2d_core
+  nav2_util::nav2_util_core
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  tf2::tf2
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+)
+pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
+
+install(TARGETS cliff_guard ground_filter map_merger robot_scan_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
-install(TARGETS go2_nav_escape
+install(TARGETS go2_nav_escape go2_nav_cliff_layer go2_nav_geofence_layer
   LIBRARY DESTINATION lib
 )
+install(TARGETS go2_nav_geofence go2_nav_robot_frames
+  EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+)
+install(FILES include/go2_nav/geofence.hpp include/go2_nav/map_reach.hpp
+  include/go2_nav/robot_frames.hpp
+  DESTINATION include/${PROJECT_NAME}/go2_nav
+)
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(geometry_msgs nav_msgs rclcpp tf2 tf2_ros)
 
 install(DIRECTORY behavior_trees config launch maps
   DESTINATION share/${PROJECT_NAME}
@@ -109,6 +218,30 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_map_merge test/test_map_merge.cpp)
   target_link_libraries(test_map_merge go2_nav_map_merge)
+
+  ament_add_gtest(test_cliff_detector test/test_cliff_detector.cpp)
+  target_link_libraries(test_cliff_detector go2_nav_cliff)
+
+  ament_add_gtest(test_cliff_guard test/test_cliff_guard.cpp)
+  target_link_libraries(test_cliff_guard go2_nav_cliff)
+
+  ament_add_gtest(test_cliff_layer test/test_cliff_layer.cpp)
+  target_link_libraries(test_cliff_layer go2_nav_cliff_layer)
+
+  ament_add_gtest(test_geofence test/test_geofence.cpp)
+  target_link_libraries(test_geofence go2_nav_geofence)
+
+  ament_add_gtest(test_map_reach test/test_map_reach.cpp)
+  target_link_libraries(test_map_reach go2_nav_geofence)
+
+  ament_add_gtest(test_robot_frames test/test_robot_frames.cpp)
+  target_link_libraries(test_robot_frames go2_nav_robot_frames)
+
+  ament_add_gtest(test_geofence_layer test/test_geofence_layer.cpp)
+  target_link_libraries(test_geofence_layer go2_nav_geofence_layer)
+
+  ament_add_gtest(test_ground_filter test/test_ground_filter.cpp)
+  target_link_libraries(test_ground_filter go2_nav_ground_filter)
 
   ament_add_gtest(test_scan_filter test/test_scan_filter.cpp)
   target_link_libraries(test_scan_filter go2_nav_scan_filter)

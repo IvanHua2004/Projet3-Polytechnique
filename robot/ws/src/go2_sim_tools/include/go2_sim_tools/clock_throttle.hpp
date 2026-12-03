@@ -1,8 +1,5 @@
 // Copyright 2026 INF3995-102
-//
-// Which of Gazebo's clock ticks clock_relay passes on to ROS: the first, then
-// the first of each period of simulated time, and any tick that goes back in
-// time (a world reset).
+// Which of Gazebo's clock ticks clock_relay passes on to ROS.
 #pragma once
 
 #include <cstdint>

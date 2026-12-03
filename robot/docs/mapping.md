@@ -75,7 +75,15 @@ do_loop_closing: true
 loop_search_maximum_distance: 3.0       # only look for loops within 3 m
 loop_match_minimum_chain_size: 10       # ten consistent scans, not one
 loop_match_minimum_response_fine: 0.45  # 45% agreement minimum
+loop_search_space_dimension: 2.0        # match within 1 m of where odometry says
 ```
+
+The last one matters most in our worlds. Parallel corridors look the same to a
+2D scan, and random worlds put them 1.4 m apart at the closest. With an 8 m
+window a closure could match the corridor next door and move the robot there
+for good: on the merged map it then stands in the other robot's version of the
+neighbouring corridor. A 2 m window cannot reach it, and the lidar odometry
+drifts about 1% of the distance walked, well inside 1 m.
 
 **The occupancy grid is a by-product**, rebuilt from the graph every
 `map_update_interval` (2.0 s here, so `/map` publishes at 0.5 Hz). For each
@@ -125,18 +133,18 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
 ```bash
-# one robot (slam.launch.py): its map is on /map
+# one robot (slam.launch.py), or the merged fleet map in exploration.launch.py: /map
 ros2 run nav2_map_server map_saver_cli -f src/go2_nav/maps/my_map --ros-args -p save_map_timeout:=10.0
 
-# exploration.launch.py: every robot is namespaced, go2_1 even when alone, so
-# there is no /map, one map per robot
+# exploration.launch.py: each robot also publishes its own SLAM map under /go2_N/map,
+# while map_merger combines them onto /map
 ros2 run nav2_map_server map_saver_cli -t /go2_1/map -f /home/ws/trials/maps/go2_1 --ros-args -p save_map_timeout:=10.0
 ros2 run nav2_map_server map_saver_cli -t /go2_2/map -f /home/ws/trials/maps/go2_2 --ros-args -p save_map_timeout:=10.0
 ```
 
 | Argument | Meaning |
 |---|---|
-| `-t /go2_1/map` | The map topic, `map` by default. With two robots there is no `/map`, only one per namespace |
+| `-t /go2_1/map` | The map topic, `map` by default. In `exploration.launch.py`, `/map` is `map_merger`'s merged fleet map and `/go2_N/map` is robot `N`'s individual SLAM grid |
 | `-f <path>` | Where to write, without extension, relative to the current directory: `<path>.pgm` (the image) and `<path>.yaml` (resolution, origin, thresholds) |
 | `--ros-args -p save_map_timeout:=10.0` | Seconds to wait for the map, 2 by default. In a two-robot simulation a new process takes longer than that to find the map's publisher |
 | `--fmt png` | Image format, `pgm` by default |
@@ -192,3 +200,17 @@ Two things to look for, both of which are normal:
   went there. A map only fills in where the robot has actually been, which is the
   whole point of R.F.4.
 
+
+## Lidar odometry
+
+SLAM follows odometry along a corridor, where a 2D scan cannot measure
+progress. CHAMP's leg odometry gave 0.65 to 1.05 of the distance walked,
+depending on speed and terrain, so the maps of two robots drifted apart and
+the merged map showed the same tunnel twice, or 5 m off at the far end of
+`tunnels.sdf`.
+
+`robot.launch.py` therefore runs `rko_lio` (lidar and IMU) on every robot with
+a Velodyne, and `footprint_to_odom_ekf` takes x, y and yaw from it, with the
+legs' velocities in between scans. Measured on 13 November 2026 against
+Gazebo's ground truth: 0.99 to 1.01 of the distance on twelve Nav2 legs, and
+the merged map of the whole 86 m network within about 0.5 m of the walls.

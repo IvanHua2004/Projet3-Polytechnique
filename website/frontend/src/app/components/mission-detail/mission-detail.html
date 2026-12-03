@@ -1,0 +1,339 @@
+<div class="mission-log">
+  <div class="mission-events">
+    @if (entry(); as entry) {
+      <ul class="mission-summary">
+        <li>
+          <span class="tile-label">Statut</span>
+          <span [class]="'tile-value status-' + entry.status">{{ statusLabel[entry.status] }}</span>
+        </li>
+        @if (entry.duration !== null) {
+          <li>
+            <span class="tile-label">Durée</span>
+            <span class="tile-value">{{ formatDuration(entry.duration) }}</span>
+          </li>
+        }
+        @if (entry.robots.length > 0) {
+          <li>
+            <span class="tile-label">Robots</span>
+            <span class="tile-value">{{ entry.robots.join(', ') }}</span>
+          </li>
+        }
+      </ul>
+
+      @if (hasDistances(entry.distances)) {
+        <h2 class="panel-title">Distance par robot</h2>
+        <ul class="distance-list">
+          @for (distance of entry.distances | keyvalue; track distance.key) {
+            <li>
+              <span class="event-robot">{{ distance.key }}</span>
+              <span class="distance-bar" aria-hidden="true">
+                <span
+                  class="distance-fill"
+                  [style.width.%]="distanceShare(entry.distances, distance.value)"
+                ></span>
+              </span>
+              <span class="distance-value">{{ distance.value | number: distanceFormat }} m</span>
+            </li>
+          }
+        </ul>
+      }
+
+      <h2 class="panel-title">Objets d'intérêt</h2>
+      @if (semanticEntries().length > 0) {
+        <ul class="semantic-list">
+          @for (item of semanticEntries(); track item.object.id) {
+            <li>
+              <span class="semantic-badge" [style.background]="item.meta.color">{{
+                item.meta.badge
+              }}</span>
+              <span class="semantic-name">{{ item.meta.label }}</span>
+              <span class="semantic-position">
+                {{ item.object.x | number: distanceFormat }},
+                {{ item.object.y | number: distanceFormat }} m
+              </span>
+              <span class="semantic-robots">{{ item.object.detectedBy }}</span>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="message">Aucun objet d'intérêt enregistré pour cette mission.</p>
+      }
+
+      <div class="journal-header">
+        <h2 class="panel-title" id="journal-title">Journal des événements</h2>
+        <div class="journal-views" role="group" aria-label="Niveau de détail du journal">
+          @for (view of journalViews; track view) {
+            <button
+              type="button"
+              class="journal-view"
+              [attr.aria-pressed]="journalView() === view"
+              (click)="showJournal(view)"
+            >
+              {{ journalViewLabel[view] }}
+            </button>
+          }
+        </div>
+      </div>
+      @if (journalView() === everySecond) {
+        <div class="debug-toolbar">
+          <div class="robot-filter" role="group" aria-label="Robot affiché">
+            <button
+              type="button"
+              class="robot-chip"
+              [attr.aria-pressed]="debugRobot() === null"
+              (click)="debugRobot.set(null)"
+            >
+              Tous
+            </button>
+            @for (timeline of timelines(); track timeline.robot) {
+              <button
+                type="button"
+                class="robot-chip"
+                [attr.aria-pressed]="debugRobot() === timeline.robot"
+                (click)="debugRobot.set(timeline.robot)"
+              >
+                {{ timeline.robot }}
+              </button>
+            }
+          </div>
+          <div class="map-actions">
+            @if (isRunning(entry.status)) {
+              <span class="live-badge">En direct</span>
+            }
+            <a
+              class="debug-btn"
+              [href]="debugLogUrl(entry.id)"
+              [attr.download]="debugLogFileName(entry.id)"
+            >
+              Exporter .json
+            </a>
+          </div>
+        </div>
+        <p class="debug-legend">
+          Un relevé par robot chaque seconde.
+          <span class="legend-transition">Repère cyan</span> : l'état du robot change.
+          <span class="legend-silent">En italique</span> : le robot ne répondait plus.
+        </p>
+        @if (debugLog.hasValue()) {
+          @if (debugRows().length > 0) {
+            <div
+              #debugTableWrap
+              class="debug-table-wrap"
+              tabindex="0"
+              aria-labelledby="journal-title"
+            >
+              <table class="debug-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Heure</th>
+                    @if (debugRobot() === null) {
+                      <th scope="col">Robot</th>
+                    }
+                    <th scope="col">État</th>
+                    <th scope="col">Batterie</th>
+                    <th scope="col">Pose (m · cap)</th>
+                    <th scope="col">Parcouru</th>
+                    <th scope="col">Base</th>
+                    <th scope="col">Pente</th>
+                    <th scope="col">Trajet</th>
+                    <th scope="col">Remarque</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of debugRows(); track $index) {
+                    <tr
+                      [class.is-silent]="isSilent(row.sample)"
+                      [class.is-transition]="row.transition"
+                    >
+                      <td>
+                        <time [attr.datetime]="row.sample.at">{{
+                          row.sample.at | date: debugTimeFormat
+                        }}</time>
+                      </td>
+                      @if (debugRobot() === null) {
+                        <td>{{ row.sample.robot }}</td>
+                      }
+                      <td [class]="eventClass(row.sample.state)">
+                        @if (row.transition) {
+                          <span class="sr-only">Nouvel état : </span>
+                        }
+                        <span class="debug-state">{{ eventLabel(row.sample.state) }}</span>
+                      </td>
+                      <td>
+                        @if (row.sample.battery !== null) {
+                          {{ row.sample.battery | number: batteryFormat }} %
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.position; as position) {
+                          {{ position.x | number: positionFormat }},
+                          {{ position.y | number: positionFormat }} ·
+                          {{ degrees(position.yaw) | number: headingFormat }}°
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.missionDistance !== null) {
+                          {{ row.sample.missionDistance | number: distanceFormat }} m
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.distanceToHome !== null) {
+                          {{ row.sample.distanceToHome | number: distanceFormat }} m
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>{{ slopeLabel(row.sample) }}</td>
+                      <td>{{ trajectoryLabel(row.sample) }}</td>
+                      <td>
+                        {{ row.sample.reason }}
+                        @if (isSilent(row.sample)) {
+                          Silencieux depuis {{ row.sample.silentFor | number: batteryFormat }} s
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="message">
+              {{
+                debugRobot() === null
+                  ? 'Aucun relevé enregistré pour cette mission.'
+                  : 'Aucun relevé de ' + debugRobot() + ' pour cette mission.'
+              }}
+            </p>
+          }
+        } @else if (debugLog.error()) {
+          <p class="message message-error">{{ unreachableMessage }}</p>
+        } @else {
+          <p class="message loading">Chargement des relevés…</p>
+        }
+      } @else if (entry.events.length > 0) {
+        <div class="event-columns">
+          @for (timeline of timelines(); track timeline.robot) {
+            <section class="event-column">
+              <h3 class="event-robot">{{ timeline.robot }}</h3>
+              <ol class="event-log">
+                @for (event of timeline.events; track $index; let last = $last) {
+                  <li
+                    [class]="'event ' + eventClass(event.event)"
+                    [class.is-current]="last"
+                    [class.is-live]="last && isRunning(entry.status)"
+                  >
+                    <time class="event-time" [attr.datetime]="event.at">{{
+                      event.at | date: eventTimeFormat
+                    }}</time>
+                    <span [class]="'event-state ' + eventClass(event.event)">{{
+                      eventLabel(event.event) | uppercase
+                    }}</span>
+                    @if (eventDetail(event); as detail) {
+                      <span class="event-detail">{{ detail | uppercase }}</span>
+                    }
+                  </li>
+                } @empty {
+                  <li class="message">Aucun événement pour ce robot.</li>
+                }
+              </ol>
+            </section>
+          }
+        </div>
+      } @else {
+        <ol class="event-log">
+          <li class="message">Aucun événement enregistré pour cette mission.</li>
+        </ol>
+      }
+    } @else if (log().error()) {
+      <p class="message message-error">{{ unreachableMessage }}</p>
+    } @else {
+      <p class="message loading">Chargement…</p>
+    }
+  </div>
+
+  @if (entry()?.kind === patrolKind) {
+    <div class="mission-snapshots">
+      @if (patrolSnapshots(); as snapshots) {
+        <app-patrol-gallery [snapshots]="snapshots" />
+      } @else if (snapshots()?.error()) {
+        <p class="message message-error">{{ unreachableMessage }}</p>
+      } @else {
+        <p class="message loading">Chargement des photos…</p>
+      }
+    </div>
+  }
+
+  <figure class="mission-map">
+    <div class="map-header">
+      <figcaption class="panel-title">Carte finale</figcaption>
+      @if (savedMap(); as savedMap) {
+        @if (entry(); as entry) {
+          <div class="map-actions">
+            <a
+              class="export-btn"
+              [href]="pngUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.png'"
+            >
+              Exporter .png
+            </a>
+            <a
+              class="export-btn"
+              [href]="jpgUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.jpg'"
+            >
+              Exporter .jpg
+            </a>
+            <a
+              class="export-btn"
+              [href]="pgmUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.pgm'"
+            >
+              Exporter .pgm
+            </a>
+            <a
+              class="export-btn"
+              [href]="yamlUrl(entry.id)"
+              [attr.download]="'mission_' + entry.id + '.yaml'"
+            >
+              Exporter .yaml
+            </a>
+          </div>
+        }
+      }
+    </div>
+    @if (map().hasValue()) {
+      @if (savedMap(); as savedMap) {
+        <div class="mission-map-frame" [style.--map-ratio]="savedMap.width / savedMap.height">
+          <img
+            class="mission-map-image"
+            [src]="savedMap.image"
+            alt="Carte des zones explorées à la fin de la mission"
+          />
+          @for (marker of semanticMarkers(); track marker.object.id) {
+            <app-semantic-marker
+              [object]="marker.object"
+              [meta]="marker.meta"
+              [left]="marker.point.left"
+              [top]="marker.point.top"
+            />
+          }
+        </div>
+        <p class="map-meta">
+          {{ savedMap.width }} × {{ savedMap.height }} px · {{ savedMap.resolution }} m/px
+        </p>
+      } @else {
+        <p class="message map-empty">Aucune carte enregistrée pour cette mission.</p>
+      }
+    } @else if (map().error()) {
+      <p class="message message-error">{{ unreachableMessage }}</p>
+    } @else {
+      <p class="message loading">Chargement de la carte…</p>
+    }
+  </figure>
+</div>
