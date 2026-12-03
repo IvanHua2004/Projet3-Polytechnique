@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ApiEndpoint } from '@app/constants/const/api.const';
+import { SimulationWorld } from '@app/constants/types/simulation-world.type';
 import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { PatrolService } from '@app/services/patrol.service';
@@ -29,19 +30,26 @@ describe('SimulationService', () => {
   afterEach(() => http.verify());
 
   it('should ask the backend for a reset once, however many times it is clicked', () => {
-    service.reset();
-    service.reset();
+    service.reset(SimulationWorld.Random);
+    service.reset(SimulationWorld.Random);
 
     const request = http.expectOne(URL);
     expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ world: SimulationWorld.Random });
     expect(service.sending()).toBe(true);
     request.flush({ accepted: true, message: 'Réinitialisation lancée' });
     expect(service.sending()).toBe(false);
     expect(service.lastResult()).toEqual({ ok: true, message: 'Réinitialisation lancée' });
   });
 
+  it('should ask for the world chosen', () => {
+    service.reset(SimulationWorld.Tunnels);
+
+    expect(http.expectOne(URL).request.body).toEqual({ world: SimulationWorld.Tunnels });
+  });
+
   it('should say why a reset was refused', () => {
-    service.reset();
+    service.reset(SimulationWorld.Random);
     http
       .expectOne(URL)
       .flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
@@ -50,7 +58,7 @@ describe('SimulationService', () => {
   });
 
   it('should say when the server does not answer', () => {
-    service.reset();
+    service.reset(SimulationWorld.Random);
     http.expectOne(URL).error(new ProgressEvent('error'));
 
     expect(service.lastResult()).toEqual({ ok: false, message: 'Le serveur ne répond pas' });

@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { catchError, map, of } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
+import { SimulationWorld } from '@app/constants/types/simulation-world.type';
 import { GeofenceService } from '@app/services/geofence.service';
 import { MapDataService } from '@app/services/map-data.service';
 import { PatrolService } from '@app/services/patrol.service';
@@ -30,14 +31,14 @@ export class SimulationService {
   // Changes each time an old simulation is gone, whoever asked for it.
   readonly resets = this.resetCount.asReadonly();
 
-  reset(): void {
+  reset(world: SimulationWorld): void {
     if (this.busy()) {
       return;
     }
     this.busy.set(true);
     this.outcome.set(null);
     this.http
-      .post<{ message: string }>(`${environment.apiUrl}${ApiEndpoint.SimulationReset}`, {})
+      .post<{ message: string }>(`${environment.apiUrl}${ApiEndpoint.SimulationReset}`, { world })
       .pipe(
         map(({ message }): SimulationResult => ({ ok: true, message })),
         catchError((error: HttpErrorResponse) => {

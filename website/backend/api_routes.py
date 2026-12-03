@@ -75,6 +75,7 @@ from schemas import (
     CommandPlanSchema,
     GeofenceSchema,
     PatrolSchema,
+    SimulationResetSchema,
     TrajectorySchema,
     is_number,
     parse_mission_ids,
@@ -550,7 +551,11 @@ def stop_patrol() -> JsonResponse:
 def reset_simulation() -> JsonResponse:
     global _battery_threshold
     try:
-        accepted, message = simulation.reset()
+        world = SimulationResetSchema.model_validate(request.get_json(silent=True) or {}).world
+    except ValidationError as error:
+        return jsonify(accepted=False, message=validation_message(error)), BAD_REQUEST_CODE
+    try:
+        accepted, message = simulation.reset(world)
         status_code = OK_CODE if accepted else MISSION_REFUSED_CODE
     except RobotUnavailable as error:
         accepted, message, status_code = False, str(error), ROBOT_UNAVAILABLE_CODE

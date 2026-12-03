@@ -83,7 +83,7 @@ Autres façons de lancer :
 | un seul robot | `LAUNCH_ARGS="num_robots:=1" ROBOT_IDS=go2_1 docker compose up` |
 | ne pas ouvrir les fenêtres Gazebo et RViz | `LAUNCH_ARGS="gui:=false rviz:=false" docker compose up` |
 | le monde de tunnels et de pentes du cours | `LAUNCH_ARGS="world:=/home/ws/src/go2_sim_world/worlds/tunnels.sdf world_init_x:=-8.8 world_init_y:=14.4" docker compose up` |
-| relancer la simulation sur un nouveau monde | bouton **Réinitialiser la simulation** de la page **Robots**, ou `docker compose run --rm reset` |
+| relancer la simulation sur un nouveau monde | bouton **Réinitialiser la simulation** de la page **Robots** (nouvelle carte aléatoire, ou collines et dénivelé), ou `docker compose run --rm reset` |
 
 En cas de problème au lancement, voir [`robot/docs/troubleshooting.md`](robot/docs/troubleshooting.md).
 

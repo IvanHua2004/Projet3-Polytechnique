@@ -3,11 +3,14 @@
 # Keeps PID 1 (docker-init), the container's main process (its oldest child;
 # killing it stops the container) and shells, so open `exec` terminals survive.
 # The dashboard's button runs it inside the container, with --random to relaunch
-# on a new random world.
+# on a new random world, or --tunnels on the course's world of hills and a drop.
 set -u
 
 relaunch=USR2
-[ "${1:-}" = --random ] && relaunch=RTMIN
+case "${1:-}" in
+  --random) relaunch=RTMIN ;;
+  --tunnels) relaunch=RTMIN+1 ;;
+esac
 
 main=$(ps -o pid= --ppid 1 --sort=start_time | head -n 1 | tr -d ' ')
 

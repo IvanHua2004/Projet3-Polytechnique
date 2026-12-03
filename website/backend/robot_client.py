@@ -38,7 +38,7 @@ from constants.trajectory import (
     TrajectoryMode,
     TrajectoryStatus,
 )
-from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE
+from constants.simulation import RESET_SIMULATION_SERVICE, RESET_SIMULATION_TYPE, SimulationWorld
 from constants.slope import SLOPE_NAMES, Slope
 from constants.safety_alert import ALERT_MESSAGE_TYPE, ALERT_TOPIC, CAUSE_NAMES, SafetyCause
 from constants.server import (
@@ -472,8 +472,8 @@ class RobotClient:
         response = self._request(self._remove_obstacle, {"name": name}, OBSTACLE_SERVICE_TIMEOUT_SEC)
         return response["success"], response["message"]
 
-    def reset_simulation(self) -> tuple[bool, str]:
-        return self._call(self._reset_simulation, {}, SERVICE_TIMEOUT_SEC)
+    def reset_simulation(self, world: SimulationWorld) -> tuple[bool, str]:
+        return self._call(self._reset_simulation, {"world": str(world)}, SERVICE_TIMEOUT_SEC)
 
     def _interface(self, robot_id):
         return _RobotInterface(
