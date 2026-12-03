@@ -285,7 +285,7 @@ To ensure safe and predictable operation, the autonomy layer (`go2_state_manager
 
 1. **Ground Station ↔ Autonomy Layer**:
    - The web server backend broadcasts a periodic heartbeat on `/{robot_id}/heartbeat` (1 Hz) while alive.
-   - If no heartbeat is received for `heartbeat_timeout_seconds` (default: 3.0 s) during an active mission (`EXPLORING`, `NAVIGATING`, or `STARTING`), the robot declares ground station communication loss.
+   - If no heartbeat is received for `heartbeat_timeout_seconds` (default: 8.0 s) during an active mission (`EXPLORING`, `NAVIGATING`, or `STARTING`), the robot declares ground station communication loss.
    - It automatically and observably executes the configured `fallback_behavior` (default: `return_to_base`, or `safe_stop`):
      - **`return_to_base`**: halts current exploration, triggers `return_home()`, navigates back to base via Nav2 avoiding obstacles, and safely halts in `IDLE` upon arrival within tolerance. If return to base is aborted or cannot run, it immediately falls back to a safe stop.
      - **`safe_stop`**: immediately cancels all navigation goals, sends zero `cmd_vel` velocity, brings body posture to neutral, and transitions to `IDLE`.

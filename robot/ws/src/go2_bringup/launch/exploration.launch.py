@@ -332,7 +332,7 @@ def generate_launch_description():
             description="Fallback behavior on communication loss: return_to_base or safe_stop.",
         ),
         DeclareLaunchArgument(
-            "heartbeat_timeout_seconds", default_value="3.0",
+            "heartbeat_timeout_seconds", default_value="8.0",
             description="Timeout in seconds before ground station communication is declared lost.",
         ),
         DeclareLaunchArgument(
