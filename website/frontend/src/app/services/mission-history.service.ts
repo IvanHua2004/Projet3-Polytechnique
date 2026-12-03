@@ -1,7 +1,9 @@
 import { HttpClient, HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, catchError, map, of, throwError } from 'rxjs';
+import { Observable, Subject, catchError, map, of, throwError } from 'rxjs';
 import { ApiEndpoint } from '@app/constants/const/api.const';
+import { DEBUG_LOG_PATH, ROBOT_QUERY_PARAM } from '@app/constants/const/mission.const';
+import { DebugLog, DebugLogUpdate } from '@app/constants/interfaces/debug-log.interface';
 import { MapUpdate } from '@app/constants/interfaces/map-update.interface';
 import { SNAPSHOTS_PATH } from '@app/constants/const/patrol.const';
 import { PatrolSnapshot } from '@app/constants/interfaces/patrol.interface';
@@ -19,9 +21,16 @@ export class MissionHistoryService {
   private readonly changeCount = signal(0);
 
   readonly changes = this.changeCount.asReadonly();
+  // Each round of the 1 Hz log (R.C.1), as the socket brings it: a stream, so that no round is skipped.
+  private readonly debugRounds = new Subject<DebugLogUpdate[]>();
+  readonly debugLogUpdates = this.debugRounds.asObservable();
 
   notifyChanged(): void {
     this.changeCount.update((count) => count + 1);
+  }
+
+  addDebugRounds(rounds: DebugLogUpdate[]): void {
+    this.debugRounds.next(rounds);
   }
 
   list(
@@ -83,6 +92,17 @@ export class MissionHistoryService {
 
   logs(id: number): Observable<MissionLog> {
     return this.http.get<MissionLog>(`${environment.apiUrl}${ApiEndpoint.Missions}/${id}/logs`);
+  }
+
+  // Every robot's state, battery and pose each second of the mission (R.C.1), on demand only.
+  debugLog(id: number): Observable<DebugLog> {
+    return this.http.get<DebugLog>(this.debugLogUrl(id));
+  }
+
+  // With a robot, only its reports: what an export of one robot's view downloads.
+  debugLogUrl(id: number, robot: string | null = null): string {
+    const url = `${environment.apiUrl}${ApiEndpoint.Missions}/${id}/${DEBUG_LOG_PATH}`;
+    return robot === null ? url : `${url}?${ROBOT_QUERY_PARAM}=${encodeURIComponent(robot)}`;
   }
 
   // The photos a patrol's robots took at their checkpoints (R.F.29).

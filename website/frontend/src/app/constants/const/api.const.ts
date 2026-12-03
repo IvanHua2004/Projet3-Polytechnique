@@ -13,6 +13,7 @@ export enum SocketEvent {
   SlopeUpdate = 'slope_update',
   SemanticObjectsUpdate = 'semantic_objects_update',
   SimulationReset = 'simulation_reset',
+  DebugLogUpdate = 'debug_log_update',
 }
 
 export enum ApiEndpoint {
