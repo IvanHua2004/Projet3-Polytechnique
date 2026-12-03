@@ -23,6 +23,7 @@ from constants.http_status import (
     SERVER_ERROR_CODE,
 )
 from constants.mission import (
+    DEBUG_LOG_PERIOD_SEC,
     DEFAULT_ALGORITHM_ID,
     DEFAULT_BATTERY_THRESHOLD,
     DEFAULT_MISSION_SORT,
@@ -323,6 +324,15 @@ def get_mission_logs(mission_id: int) -> RouteResponse:
     if mission is None:
         return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
     return jsonify(mission)
+
+
+@api.route("/api/missions/<int:mission_id>/debug-log", methods=["GET"])
+def get_mission_debug_log(mission_id: int) -> RouteResponse:
+    """The mission's 1 Hz debug log (R.C.1), on demand only: ?robot= keeps one robot's samples."""
+    samples = mission_logger.debug_log(mission_id, request.args.get("robot"))
+    if samples is None:
+        return jsonify(status=MissionStatus.ERROR, message=f"Mission inconnue : {mission_id}"), NOT_FOUND_CODE
+    return jsonify(id=mission_id, periodSec=DEBUG_LOG_PERIOD_SEC, samples=samples)
 
 
 @api.route("/api/missions/<int:mission_id>/snapshots", methods=["GET"])
