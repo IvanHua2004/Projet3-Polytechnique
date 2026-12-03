@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "go2_state_manager/pose_math.hpp"
+#include "go2_state_manager/status_line.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 
 namespace go2_state_manager
@@ -301,7 +302,29 @@ void StateManager::publish_state(bool from_timer)
   publisher_->publish(message);
   if (from_timer) {
     trajectory_->publish_status();
+    log_status(message, home_dist);
   }
+}
+
+void StateManager::log_status(
+  const RobotState & message,
+  const std::optional<double> & home_distance)
+{
+  // Built at each tick, but only every other one goes out: the timer runs at 2 Hz.
+  std::optional<TrajectoryProgress> progress;
+  if (trajectory_->running()) {
+    progress = TrajectoryProgress{trajectory_->index() + 1, trajectory_->waypoints().size()};
+  }
+  std::optional<geometry_msgs::msg::Pose> pose;
+  if (base_->has_odom()) {
+    pose = message.pose;
+  }
+  const StatusSnapshot status{
+    robot_id_, message.state, message.battery_percent, battery_monitor_.low_threshold(), pose,
+    message.mission_distance, home_distance, slope_detector_.slope(), progress,
+    fallback_service_ && fallback_service_->is_ground_station_lost(), message.reason};
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), timing::STATUS_LOG_THROTTLE_MS, "%s", status_line(status).c_str());
 }
 
 void StateManager::odom_callback(const nav_msgs::msg::Odometry::SharedPtr message)

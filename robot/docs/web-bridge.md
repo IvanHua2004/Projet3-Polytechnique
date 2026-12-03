@@ -146,6 +146,22 @@ there had its Nav2 abort its own bringup, which leaves the servers up but
 inactive, or its controller spawner fail: relaunch, as in
 [troubleshooting.md](troubleshooting.md).
 
+## Debug log (R.C.1)
+
+Every second, `state_manager_node` logs one line at `INFO` with what it
+publishes on `robot_state` and what only the robot knows (`src/status_line.cpp`,
+throttled to `STATUS_LOG_THROTTLE_MS` on the node's clock):
+
+```text
+[go2_1] EXPLORING | battery 87.3 % (returns at 30.0 %) | odom x=1.23 y=-0.46 yaw=1.57 rad | travelled 12.35 m | home 4.20 m | slope FLAT | ground station OK
+```
+
+The pose is the odometry's: `node_controller` turns it into the map frame for
+the backend. `waypoint i/n` appears during a manual trajectory or a patrol, and
+`reason:` in `ERROR`. State transitions are logged by name too
+(`State transition: EXPLORING -> IDLE`). The backend keeps its own 1 Hz log, in
+the map frame, saved with each mission: see `website/docs/api-contract.md`.
+
 ## Identify (R.F.1)
 
 The dashboard's **Identifier** button makes the robot wiggle its body side to
