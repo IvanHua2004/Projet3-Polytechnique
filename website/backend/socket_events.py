@@ -5,6 +5,7 @@ import logging
 from flask_socketio import emit
 
 from constants.geofence import RESEND_ATTEMPTS, RESEND_PERIOD_SEC
+from constants.mission import DEBUG_LOG_PERIOD_SEC, DEBUG_LOGGER_NAME
 from constants.robot_state import RobotState
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.server import HEARTBEAT_PERIOD_SEC, OFFLINE_CHECK_PERIOD_SEC, POSITIONS_PERIOD_SEC
@@ -23,10 +24,13 @@ from extensions import (
 )
 from robot_client import RobotUnavailable
 
+from debug_log import describe
 from map_image import map_update
 from patrol_snapshots import snapshot_view, to_jpeg
 
 logger = logging.getLogger(__name__)
+# A logger of its own, so its line a second per robot can be silenced or filtered apart from the rest.
+debug_logger = logging.getLogger(DEBUG_LOGGER_NAME)
 
 latest_map = None
 
@@ -191,3 +195,20 @@ def broadcast_ground_station_heartbeats():
         except Exception as error:
             logger.debug("Error broadcasting ground station heartbeats: %s", error)
         socketio.sleep(HEARTBEAT_PERIOD_SEC)
+
+
+def log_fleet_status():
+    """Background task: the 1 Hz debug log (R.C.1), in the backend's output, its missions and live on the pages."""
+    while True:
+        try:
+            reports = robot_client.status_reports()
+            for report in reports:
+                debug_logger.info(describe(report))
+            saved = mission_logger.record_status(reports)
+            if saved:
+                socketio.emit(SocketEvent.DEBUG_LOG_UPDATE,
+                              [{"missionId": mission_id, "samples": samples} for mission_id, samples in saved.items()])
+        except Exception:
+            # One bad round must not end the log for the rest of the backend's life.
+            logger.exception("Debug log round failed")
+        socketio.sleep(DEBUG_LOG_PERIOD_SEC)

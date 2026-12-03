@@ -59,8 +59,164 @@
         <p class="message">Aucun objet d'intérêt enregistré pour cette mission.</p>
       }
 
-      <h2 class="panel-title">Journal des événements</h2>
-      @if (entry.events.length > 0) {
+      <div class="journal-header">
+        <h2 class="panel-title" id="journal-title">Journal des événements</h2>
+        <div class="journal-views" role="group" aria-label="Niveau de détail du journal">
+          @for (view of journalViews; track view) {
+            <button
+              type="button"
+              class="journal-view"
+              [attr.aria-pressed]="journalView() === view"
+              (click)="showJournal(view)"
+            >
+              {{ journalViewLabel[view] }}
+            </button>
+          }
+        </div>
+      </div>
+      @if (journalView() === everySecond) {
+        <div class="debug-toolbar">
+          <div class="robot-filter" role="group" aria-label="Robot affiché">
+            <button
+              type="button"
+              class="robot-chip"
+              [attr.aria-pressed]="debugRobot() === null"
+              (click)="debugRobot.set(null)"
+            >
+              Tous
+            </button>
+            @for (timeline of timelines(); track timeline.robot) {
+              <button
+                type="button"
+                class="robot-chip"
+                [attr.aria-pressed]="debugRobot() === timeline.robot"
+                (click)="debugRobot.set(timeline.robot)"
+              >
+                {{ timeline.robot }}
+              </button>
+            }
+          </div>
+          <div class="map-actions">
+            @if (isRunning(entry.status)) {
+              <span class="live-badge">En direct</span>
+            }
+            <a
+              class="debug-btn"
+              [href]="debugLogUrl(entry.id)"
+              [attr.download]="debugLogFileName(entry.id)"
+            >
+              Exporter .json
+            </a>
+          </div>
+        </div>
+        <p class="debug-legend">
+          Un relevé par robot chaque seconde.
+          <span class="legend-transition">Repère cyan</span> : l'état du robot change.
+          <span class="legend-silent">En italique</span> : le robot ne répondait plus.
+        </p>
+        @if (debugLog.hasValue()) {
+          @if (debugRows().length > 0) {
+            <div
+              #debugTableWrap
+              class="debug-table-wrap"
+              tabindex="0"
+              aria-labelledby="journal-title"
+            >
+              <table class="debug-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Heure</th>
+                    @if (debugRobot() === null) {
+                      <th scope="col">Robot</th>
+                    }
+                    <th scope="col">État</th>
+                    <th scope="col">Batterie</th>
+                    <th scope="col">Pose (m · cap)</th>
+                    <th scope="col">Parcouru</th>
+                    <th scope="col">Base</th>
+                    <th scope="col">Pente</th>
+                    <th scope="col">Trajet</th>
+                    <th scope="col">Remarque</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of debugRows(); track $index) {
+                    <tr
+                      [class.is-silent]="isSilent(row.sample)"
+                      [class.is-transition]="row.transition"
+                    >
+                      <td>
+                        <time [attr.datetime]="row.sample.at">{{
+                          row.sample.at | date: debugTimeFormat
+                        }}</time>
+                      </td>
+                      @if (debugRobot() === null) {
+                        <td>{{ row.sample.robot }}</td>
+                      }
+                      <td [class]="eventClass(row.sample.state)">
+                        @if (row.transition) {
+                          <span class="sr-only">Nouvel état : </span>
+                        }
+                        <span class="debug-state">{{ eventLabel(row.sample.state) }}</span>
+                      </td>
+                      <td>
+                        @if (row.sample.battery !== null) {
+                          {{ row.sample.battery | number: batteryFormat }} %
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.position; as position) {
+                          {{ position.x | number: positionFormat }},
+                          {{ position.y | number: positionFormat }} ·
+                          {{ degrees(position.yaw) | number: headingFormat }}°
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.missionDistance !== null) {
+                          {{ row.sample.missionDistance | number: distanceFormat }} m
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        @if (row.sample.distanceToHome !== null) {
+                          {{ row.sample.distanceToHome | number: distanceFormat }} m
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>{{ slopeLabel(row.sample) }}</td>
+                      <td>{{ trajectoryLabel(row.sample) }}</td>
+                      <td>
+                        {{ row.sample.reason }}
+                        @if (isSilent(row.sample)) {
+                          Silencieux depuis {{ row.sample.silentFor | number: batteryFormat }} s
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="message">
+              {{
+                debugRobot() === null
+                  ? 'Aucun relevé enregistré pour cette mission.'
+                  : 'Aucun relevé de ' + debugRobot() + ' pour cette mission.'
+              }}
+            </p>
+          }
+        } @else if (debugLog.error()) {
+          <p class="message message-error">{{ unreachableMessage }}</p>
+        } @else {
+          <p class="message loading">Chargement des relevés…</p>
+        }
+      } @else if (entry.events.length > 0) {
         <div class="event-columns">
           @for (timeline of timelines(); track timeline.robot) {
             <section class="event-column">

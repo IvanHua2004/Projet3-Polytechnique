@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "go2_state_manager/ros_types.hpp"
+#include "go2_state_manager/status_line.hpp"
 #include "rclcpp/logging.hpp"
 
 namespace go2_state_manager
@@ -49,16 +50,16 @@ void StateMachine::transition_to(uint8_t next_state, const std::string & reason)
   error_reason_ = next_state == RobotState::ERROR ? reason : "";
   if (next_state == RobotState::ERROR) {
     RCLCPP_ERROR(
-      logger_, "State transition: %u -> %u (reason: %s)",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
+      logger_, "State transition: %s -> %s (reason: %s)",
+      state_name(state_), state_name(next_state), reason.c_str());
   } else if (!reason.empty()) {
     RCLCPP_INFO(
-      logger_, "State transition: %u -> %u (reason: %s)",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state), reason.c_str());
+      logger_, "State transition: %s -> %s (reason: %s)",
+      state_name(state_), state_name(next_state), reason.c_str());
   } else {
     RCLCPP_INFO(
-      logger_, "State transition: %u -> %u",
-      static_cast<unsigned>(state_), static_cast<unsigned>(next_state));
+      logger_, "State transition: %s -> %s",
+      state_name(state_), state_name(next_state));
   }
   state_ = next_state;
   if (on_changed_) {

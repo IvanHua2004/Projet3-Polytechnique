@@ -1,6 +1,7 @@
 # Stores each mission and the robot state events it went through in a TinyDB database
 
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -12,6 +13,7 @@ from tinydb.table import Document
 from tinydb.operations import add
 
 from constants.mission import (
+    DEBUG_LOG_FOLDER,
     DEFAULT_MISSION_SORT,
     MIN_STEP_M,
     MISSION_DB_PATH,
@@ -25,11 +27,12 @@ from constants.mission_record_status import MissionRecordStatus
 from constants.safety_alert import ALERT_EVENT_PREFIX
 from constants.robot_state import MISSION_END_STATES, RobotState
 from constants.trajectory import TRAJECTORY_BLOCKED_EVENT
+from debug_log import DebugLogStore
 
 
-def _now():
+def _now(timespec="seconds"):
     # With its offset, so the dashboard can show it in local time: the backend's container runs in UTC.
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec=timespec)
 
 
 def _total(distances):
@@ -73,6 +76,8 @@ class MissionLogger:
 
     def __init__(self, db_path=MISSION_DB_PATH):
         self._missions = TinyDB(db_path, create_dirs=True, indent=2).table(MISSIONS_TABLE)
+        # Next to the database, which a test puts in a folder of its own.
+        self._debug_logs = DebugLogStore(os.path.join(os.path.dirname(db_path), DEBUG_LOG_FOLDER))
         # Several missions can run at once, such as explorations started on different robots.
         self._open_missions = {}
         # Robots report their first states just before their answer to the start: start() copies them from here.
@@ -98,6 +103,8 @@ class MissionLogger:
             document["snapshots"] = []
         with self._lock:
             mission_id = self._missions.insert(document)
+            # TinyDB gives the id of the last mission again once it is deleted: none of its log may stay.
+            self._debug_logs.remove(mission_id)
             for open_mission in self._open_missions.values():
                 open_mission["robots"].difference_update(robot_ids)
             for previous_id in [key for key, value in self._open_missions.items() if not value["robots"]]:
@@ -172,6 +179,31 @@ class MissionLogger:
         sample = {"robot": robot_id, "at": _now(), "battery": round(float(odometer["battery"]), 1),
                   "distance": round(odometer["distance"], 2)}
         self._missions.update(add("telemetry", [sample]), doc_ids=[mission_id])
+
+    def record_status(self, reports):
+        """Save one round of the 1 Hz debug log (R.C.1): each robot's report goes with its running mission.
+
+        A report is a robot's status as RobotClient.status_reports() gives it. Returns the samples saved, by
+        mission id, for the pages showing those missions' logs live.
+        """
+        at = _now("milliseconds")
+        with self._lock:
+            by_mission = {}
+            for report in reports:
+                mission_id = self._mission_of(report["robot"])
+                if mission_id is not None:
+                    by_mission.setdefault(mission_id, []).append({"at": at, **report})
+            for mission_id, samples in by_mission.items():
+                self._debug_logs.append(mission_id, samples)
+        return by_mission
+
+    def debug_log(self, mission_id, robot_id=None):
+        """Return a mission's 1 Hz debug log, oldest first, of one robot or all; None if there is no such mission."""
+        with self._lock:
+            if self._document(mission_id) is None:
+                return None
+            samples = self._debug_logs.read(mission_id)
+        return samples if robot_id is None else [sample for sample in samples if sample["robot"] == robot_id]
 
     def update_map(self, latest_map):
         """Keep the last map the robots sent: a mission saves it when it ends."""
@@ -356,6 +388,7 @@ class MissionLogger:
             if self._document(mission_id) is None:
                 return MissionDeletion.MISSING
             self._missions.remove(doc_ids=[mission_id])
+            self._debug_logs.remove(mission_id)
             return MissionDeletion.DELETED
 
     def delete_finished(self, mission_ids: Iterable[int] | None = None) -> int:
@@ -369,6 +402,8 @@ class MissionLogger:
                     if document is not None and document.doc_id not in self._open_missions]
             if over:
                 self._missions.remove(doc_ids=over)
+                for mission_id in over:
+                    self._debug_logs.remove(mission_id)
             return len(over)
 
     def mission_map(self, mission_id):

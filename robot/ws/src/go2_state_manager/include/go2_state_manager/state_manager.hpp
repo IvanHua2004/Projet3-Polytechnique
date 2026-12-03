@@ -73,6 +73,7 @@ STATE_MANAGER_INTERNALS:
   std::string wrong_robot_message(const std::string & requested_robot_id) const;
   void on_leaving_state(uint8_t state, const std::string & reason);
   void publish_state(bool from_timer = false);
+  void log_status(const RobotState & message, const std::optional<double> & home_distance);
   void nav_status_callback(const action_msgs::msg::GoalStatusArray::SharedPtr message);
 
   void update_battery(bool from_timer);

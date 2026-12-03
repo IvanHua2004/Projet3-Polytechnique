@@ -154,6 +154,8 @@ inline constexpr double FALL_CONFIRM_SECONDS = 0.5;
 inline constexpr double CLIFF_GRACE_SECONDS = 2.0;
 inline constexpr milliseconds IDENTIFY_FRAME_PERIOD{20};
 inline constexpr int RETURNING_LOG_THROTTLE_MS = 2000;
+// The 1 Hz debug line (R.C.1): state, battery, pose and distances, every second.
+inline constexpr int STATUS_LOG_THROTTLE_MS = 1000;
 inline constexpr int TF_FALLBACK_LOG_THROTTLE_MS = 5000;
 }  // namespace timing
 

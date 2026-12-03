@@ -11,6 +11,7 @@ import { SemanticObject } from '@app/constants/interfaces/semantic-object.interf
 import { BatteryUpdate } from '@app/constants/interfaces/battery-update.interface';
 import { SlopeUpdate } from '@app/constants/interfaces/slope-update.interface';
 import { CommandProgress } from '@app/constants/interfaces/command.interface';
+import { DebugLogUpdate } from '@app/constants/interfaces/debug-log.interface';
 import { CommandService } from '@app/services/command.service';
 import { GeofenceUpdate } from '@app/constants/interfaces/geofence.interface';
 import { StateUpdate } from '@app/constants/interfaces/state-update.interface';
@@ -53,6 +54,8 @@ export class RobotSocketService {
       this.robotData.reload();
       this.safetyAlerts.catchUp();
       this.patrolData.reload();
+      // The open mission's log and its 1 Hz readings, which missed the rounds sent meanwhile.
+      this.missionHistory.notifyChanged();
     });
 
     this.socket.on(SocketEvent.StateUpdate, (update: StateUpdate) => {
@@ -97,5 +100,8 @@ export class RobotSocketService {
       this.semanticObjectData.set(objects ?? []),
     );
     this.socket.on(SocketEvent.SimulationReset, () => this.simulation.forgetWorld());
+    this.socket.on(SocketEvent.DebugLogUpdate, (rounds: DebugLogUpdate[]) =>
+      this.missionHistory.addDebugRounds(rounds),
+    );
   }
 }
