@@ -69,6 +69,9 @@ private:
   };
 
   static constexpr int EMPTY_GOALS_BEFORE_DONE = 10;
+  // Checks in a row, one a second, that find the map explored before the fleet stops: a map
+  // merged from a robot whose SLAM just jumped can look explored for a moment.
+  static constexpr int EXPLORED_CHECKS_BEFORE_DONE = 5;
   // Two drops closer than this are the same one (m).
   static constexpr double SAME_DROP_RADIUS = 1.0;
   static constexpr int MAX_CONSECUTIVE_GOAL_FAILURES = 10;
@@ -101,6 +104,10 @@ private:
   rclcpp::Publisher<ExplorationGoal>::SharedPtr goal_announcer_;
   rclcpp::Subscription<ExplorationGoal>::SharedPtr goal_announcements_;
   rclcpp::Subscription<go2_msgs::msg::SafetyAlert>::SharedPtr cliff_stops_;
+  // The first robot to find the merged map explored stops the others, which would otherwise
+  // each decide on their own, seconds or a goal's walk apart.
+  rclcpp::Publisher<go2_msgs::msg::ExplorationStatus>::SharedPtr completion_announcer_;
+  rclcpp::Subscription<go2_msgs::msg::ExplorationStatus>::SharedPtr completion_announcements_;
   // Drops shared between robots: position is the edge, yaw points over it.
   rclcpp::Publisher<geometry_msgs::msg::Pose>::SharedPtr drop_announcer_;
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr drop_announcements_;
@@ -122,6 +129,7 @@ private:
   bool exploration_finished_{false};
   bool exploration_active_{false};
   int consecutive_empty_goals_{0};
+  int consecutive_explored_maps_{0};
   int consecutive_goal_failures_{0};
   bool goal_active_{false};
   bool giving_way_{false};
@@ -150,13 +158,24 @@ private:
   void publishCurrentState();
   void setStatus(uint8_t status);
   void finishExploration();
+  // Cancels the goal under way, whose result is then ignored.
+  void dropGoal();
   void mapCallback(const nav_msgs::msg::OccupancyGrid::SharedPtr msg);
   void explorationLoop();
   // other_goals_skipped: whether other robots' goals were in the search that found nothing.
   void handleNoGoal(
     const robot_utils::Point2D & robot_position,
     const std::vector<robot_utils::Point2D> & banned_positions, bool other_goals_skipped = true);
-  void purgeExpiredBans();
+  // The goals still banned, the expired ones purged.
+  std::vector<robot_utils::Point2D> bannedPositions();
+  // While a goal is under way, the same search as handleNoGoal's: once it finds nothing
+  // EMPTY_GOALS_BEFORE_DONE times in a row, the map is fully explored and the robot stops
+  // rather than walk on to a frontier another robot has already seen (R.F.4).
+  void stopIfFullyExplored();
+  // Whether the merged map has been found explored EXPLORED_CHECKS_BEFORE_DONE times in a row,
+  // and the whole fleet told to stop.
+  bool stopIfMapExplored();
+  void onCompletionAnnounced(const go2_msgs::msg::ExplorationStatus & completion);
   void announceGoal();
   void onGoalAnnounced(const ExplorationGoal & announcement);
   bool isRecent(const AnnouncedGoal & goal);
@@ -169,7 +188,8 @@ private:
   bool getRobotPose(geometry_msgs::msg::Pose & robot_pose);
   bool getRobotPosition(robot_utils::Point2D & robot_position);
   void sendGoal(const geometry_msgs::msg::PoseStamped & pose, bool entry = false);
-  void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle);
+  // sequence: the goal's, so that one accepted after it was dropped is cancelled at once.
+  void goalResponseCallback(GoalHandleNavigateToPose::SharedPtr goal_handle, uint64_t sequence);
   void feedbackCallback(
     GoalHandleNavigateToPose::SharedPtr,
     const std::shared_ptr<const NavigateToPose::Feedback> feedback);

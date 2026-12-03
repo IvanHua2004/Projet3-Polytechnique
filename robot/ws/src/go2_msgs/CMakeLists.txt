@@ -28,6 +28,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/FollowTrajectory.srv"
   "srv/SetGeofence.srv"
   "srv/StartPatrol.srv"
+  "srv/ResetSimulation.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs sensor_msgs
 )
 

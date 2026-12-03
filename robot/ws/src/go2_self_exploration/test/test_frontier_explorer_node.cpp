@@ -1,9 +1,11 @@
 // Copyright 2026 INF3995-102
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -162,6 +164,63 @@ protected:
   void abandoning() {node->abandoning_ = true;}
   void givingWayNow() {node->giving_way_ = true;}
   bool isAbandoning() const {return node->abandoning_;}
+  bool goalActive() const {return node->goal_active_;}
+  void entryGoal() {node->goal_is_entry_ = true;}
+
+  // Where the explorer looks the robot up, as handleNoGoal's callers place it.
+  void placeRobot(robot_utils::Point2D robot)
+  {
+    geometry_msgs::msg::TransformStamped placed;
+    placed.header.frame_id = "map";
+    placed.child_frame_id = node->robot_frame_;
+    placed.transform.translation.x = robot.x;
+    placed.transform.translation.y = robot.y;
+    placed.transform.rotation.w = 1.0;
+    node->tf_buffer_.setTransform(placed, "test", true);
+  }
+
+  static constexpr int checksBeforeExplored()
+  {
+    return FrontierExplorerNode::EXPLORED_CHECKS_BEFORE_DONE;
+  }
+  bool checkMapExplored() {return node->stopIfMapExplored();}
+  void start()
+  {
+    node->startExploration(
+      std::make_shared<StartExploration::Request>(),
+      std::make_shared<StartExploration::Response>());
+  }
+  void announceCompletion(const std::string & robot_id)
+  {
+    ExplorationStatus completion;
+    completion.robot_id = robot_id;
+    completion.status = ExplorationStatus::SUCCEEDED;
+    node->onCompletionAnnounced(completion);
+  }
+  // Nav2's answer to the goal numbered sequence, rejected.
+  void rejectGoal(uint64_t sequence) {node->goalResponseCallback(nullptr, sequence);}
+  uint64_t goalSequence() const {return node->goal_sequence_;}
+  bool completionHasListener() const
+  {
+    return node->completion_announcer_->get_subscription_count() > 0;
+  }
+  // The merged map, side cells square, never seen.
+  void setUnseenMap(uint32_t side)
+  {
+    auto map = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+    map->info.width = side;
+    map->info.height = side;
+    map->info.resolution = 0.05F;
+    map->data.assign(static_cast<std::size_t>(side) * side, -1);
+    node->latest_map_ = map;
+  }
+
+  void checkFullyExplored(int times)
+  {
+    for (int i = 0; i < times; ++i) {
+      node->stopIfFullyExplored();
+    }
+  }
 
   std::shared_ptr<FrontierExplorerNode> node;
 };
@@ -456,4 +515,128 @@ TEST_F(FrontierExplorerNodeTest, GivingWayClearsAGoalBeingGivenUp)
   finishGoal({5.0, 1.0}, rclcpp_action::ResultCode::CANCELED);
   EXPECT_EQ(bans(), 0u);
   EXPECT_FALSE(isAbandoning());
+}
+
+TEST_F(FrontierExplorerNodeTest, StopsOnTheWayOnceTheMapIsFullyExplored)
+{
+  node->startExploration(
+    std::make_shared<StartExploration::Request>(), std::make_shared<StartExploration::Response>());
+  setMap(false);
+  placeRobot({1.0, 1.0});
+  goalUnderWay({5.0, 1.0}, 5.0);
+
+  // As many searches as without a goal: a map caught half merged does not end the mission.
+  checkFullyExplored(goalsBeforeDone() - 1);
+  EXPECT_TRUE(goalActive());
+  EXPECT_FALSE(node->is_exploration_finished());
+
+  checkFullyExplored(1);
+  EXPECT_FALSE(goalActive());
+  EXPECT_TRUE(node->is_exploration_finished());
+  EXPECT_FALSE(node->is_exploration_active());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::SUCCEEDED);
+}
+
+TEST_F(FrontierExplorerNodeTest, KeepsItsGoalWhileAFrontierIsLeft)
+{
+  setMap(true);
+  placeRobot({1.0, 1.0});
+  goalUnderWay({5.0, 1.0}, 5.0);
+  checkFullyExplored(goalsBeforeDone() * 2);
+  EXPECT_TRUE(goalActive());
+  EXPECT_FALSE(node->is_exploration_finished());
+  EXPECT_EQ(emptyGoals(), 0);
+}
+
+TEST_F(FrontierExplorerNodeTest, KeepsAnEntryGoalOnAFullyExploredMap)
+{
+  setMap(false);
+  placeRobot({1.0, 1.0});
+  goalUnderWay({5.0, 1.0}, 5.0);
+  entryGoal();
+  checkFullyExplored(goalsBeforeDone());
+  EXPECT_TRUE(goalActive());
+  EXPECT_FALSE(node->is_exploration_finished());
+}
+
+TEST_F(FrontierExplorerNodeTest, StopsTheFleetOnceTheMapIsExplored)
+{
+  auto listener = std::make_shared<rclcpp::Node>("completion_listener");
+  std::vector<ExplorationStatus> announced;
+  auto subscription = listener->create_subscription<ExplorationStatus>(
+    "/exploration_complete", 10,
+    [&announced](const ExplorationStatus & completion) {announced.push_back(completion);});
+  start();
+  setMap(false);
+  goalUnderWay({5.0, 1.0}, 5.0);
+
+  for (int check = 1; check < checksBeforeExplored(); ++check) {
+    EXPECT_FALSE(checkMapExplored());
+  }
+  EXPECT_TRUE(goalActive());
+
+  // Nothing is kept for a listener discovered late.
+  const auto matched_by = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!completionHasListener() && std::chrono::steady_clock::now() < matched_by) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  EXPECT_TRUE(checkMapExplored());
+  EXPECT_FALSE(goalActive());
+  EXPECT_TRUE(node->is_exploration_finished());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::SUCCEEDED);
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(listener);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (announced.empty() && std::chrono::steady_clock::now() < deadline) {
+    executor.spin_some(std::chrono::milliseconds(50));
+  }
+  ASSERT_EQ(announced.size(), 1u);
+  EXPECT_EQ(announced.front().robot_id, "go2_1");
+}
+
+TEST_F(FrontierExplorerNodeTest, AMapExploredOnlyForAMomentDoesNotStop)
+{
+  start();
+  setMap(false);
+  for (int check = 1; check < checksBeforeExplored(); ++check) {
+    checkMapExplored();
+  }
+  // The other robot's SLAM jumps, and the merged map has a large unseen area again.
+  setUnseenMap(60);
+  EXPECT_FALSE(checkMapExplored());
+  setMap(false);
+  EXPECT_FALSE(checkMapExplored());
+  EXPECT_FALSE(node->is_exploration_finished());
+}
+
+TEST_F(FrontierExplorerNodeTest, StopsWhenAnotherRobotFindsTheMapExplored)
+{
+  start();
+  goalUnderWay({5.0, 1.0}, 5.0);
+  announceCompletion("go2_2");
+  EXPECT_FALSE(goalActive());
+  EXPECT_TRUE(node->is_exploration_finished());
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::SUCCEEDED);
+}
+
+TEST_F(FrontierExplorerNodeTest, IgnoresItsOwnCompletionAndAnyWhenNotExploring)
+{
+  announceCompletion("go2_2");
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::IDLE);
+  start();
+  announceCompletion("go2_1");
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::RUNNING);
+}
+
+TEST_F(FrontierExplorerNodeTest, TheAnswerToADroppedGoalChangesNothing)
+{
+  start();
+  goalUnderWay({5.0, 1.0}, 5.0);
+  const uint64_t dropped = goalSequence();
+  node->stopExploration(
+    std::make_shared<StopExploration::Request>(), std::make_shared<StopExploration::Response>());
+  rejectGoal(dropped);
+  EXPECT_EQ(failures(), 0);
+  EXPECT_EQ(node->get_current_status(), ExplorationStatus::CANCELED);
 }

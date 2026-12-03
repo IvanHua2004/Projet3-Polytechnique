@@ -40,12 +40,49 @@ public:
   // clear the frontier, and reaching it again will not either (m).
   static constexpr double VISITED_GOAL_RADIUS = 1.0;
 
+  // An unknown pocket seen only through gaps no wider than this, however many, is the inside
+  // of a wall or an obstacle seen through the lidar's leaks, not a way into anything (m).
+  static constexpr double LEAK_WIDTH = 0.5;
+  // An enclosed pocket smaller than this is the shadow of an obstacle (m²).
+  static constexpr double SMALL_POCKET_AREA = 0.5;
+  // An enclosed pocket with less of its border free than this is the inside of a wall or an
+  // obstacle, whatever its size.
+  static constexpr double WALLED_FREE_SHARE = 0.1;
+
   // Edge of a drop, and the unit vector pointing over it.
   struct Drop
   {
     robot_utils::Point2D edge;
     robot_utils::Point2D over;
   };
+
+  // How much of the map is explored, in cells.
+  struct Coverage
+  {
+    std::size_t known_cells{0};
+    // Unknown cells in pockets the robots could still see into.
+    std::size_t unexplored_cells{0};
+
+    bool complete() const {return known_cells > 0 && unexplored_cells == 0;}
+    double ratio() const
+    {
+      const auto total = known_cells + unexplored_cells;
+      return total == 0 ? 0.0 : static_cast<double>(known_cells) / static_cast<double>(total);
+    }
+  };
+
+  // Frontiers never quite run out: the inside of walls and obstacles stays unknown, seen
+  // through the lidar's gaps, and so do the small shadows behind obstacles. Those pockets of
+  // unknown cells are not counted as unexplored; a pocket on the map's edge, which goes on
+  // past it, always is unless it is a leak: the inside of a wall joining the outer walls
+  // reaches the edge too. Nor is a pocket whose openings are all within VISITED_GOAL_RADIUS of
+  // a goal already reached, but for less than a leak's width: a robot stood there and still
+  // could not see in, so it is a solid face the map drew free. With a safety zone (map frame),
+  // only the cells inside it count. O(width * height).
+  Coverage coverage(
+    const nav_msgs::msg::OccupancyGrid & map,
+    const std::optional<go2_nav::Geofence> & zone = std::nullopt,
+    const std::vector<robot_utils::Point2D> & reached_goals = {}) const;
 
   bool isFrontierCell(
     const nav_msgs::msg::OccupancyGrid & grid,

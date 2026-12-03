@@ -340,7 +340,7 @@ Forwards obstacle placement and removal to `obstacle_bridge` (`/spawn_obstacle`,
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/simulation/reset` | Relaunch the simulation on a new random world, in the same container, through the robot's `/reset_simulation` (`std_srvs/srv/Trigger`). `200` accepted, `409` refused (already resetting, or a launch not under `sim_supervisor.sh`), `503` unreachable → `{ accepted, message }` |
+| `POST` | `/api/simulation/reset` | Body `{ world? }`: `"random"` (default) relaunches the simulation on a new random world (R.C.3), `"tunnels"` on the course's `tunnels.sdf`, with its hills and the drop off its gallery. In the same container, through the robot's `/reset_simulation` (`go2_msgs/srv/ResetSimulation`). `200` accepted, `400` unknown world, `409` refused (already resetting, or a launch not under `sim_supervisor.sh`), `503` unreachable → `{ accepted, message }` |
 
 Running missions are closed as interrupted, with their map, and the battery threshold goes back to its default. Once the old simulation is gone, the live map, obstacles, semantic objects, trajectories and safety zone are forgotten and `simulation_reset` is sent.
 

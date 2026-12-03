@@ -251,7 +251,9 @@ the repo root:
 - In the full system (`docker compose up -d` at the root), it relaunches the
   exploration on its own. Follow it with `docker compose logs -f robot`.
   It relaunches with the `LAUNCH_ARGS` the container was created with, so it
-  cannot switch worlds. To change the world, recreate the robot container with
+  cannot switch worlds. The dashboard's **Réinitialiser la simulation** can,
+  between a new random world and `tunnels.sdf` (see
+  [random-worlds.md](docs/random-worlds.md)). For any other world, recreate the robot container with
   new `LAUNCH_ARGS`, as in [The whole system in one command](#the-whole-system-in-one-command).
 - In the dev container, your shells stay at a prompt; relaunch by hand in
   terminal 1.

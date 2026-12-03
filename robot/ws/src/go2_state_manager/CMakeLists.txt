@@ -125,6 +125,7 @@ if(BUILD_TESTING)
     test/test_odometry.cpp
     test/test_patrol.cpp
     test/test_return_home.cpp
+    test/test_slam_activation.cpp
     test/test_slope.cpp
     test/test_state_machine.cpp
     test/test_trajectory.cpp

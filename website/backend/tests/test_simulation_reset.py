@@ -4,9 +4,10 @@ import api_routes
 import extensions
 import simulation
 import socket_events
-from constants.http_status import MISSION_REFUSED_CODE, OK_CODE, ROBOT_UNAVAILABLE_CODE
+from constants.http_status import BAD_REQUEST_CODE, MISSION_REFUSED_CODE, OK_CODE, ROBOT_UNAVAILABLE_CODE
 from constants.mission import DEFAULT_BATTERY_THRESHOLD
 from constants.mission_record_status import MissionRecordStatus
+from constants.simulation import SimulationWorld
 from constants.socket_event import SocketEvent
 from robot_client import RobotUnavailable
 
@@ -36,7 +37,43 @@ def old_world(monkeypatch):
 
 
 def answer(monkeypatch, accepted, message="ok"):
-    monkeypatch.setattr(extensions.robot_client, "reset_simulation", lambda: (accepted, message))
+    worlds = []
+
+    def reset_simulation(world):
+        worlds.append(world)
+        return accepted, message
+
+    monkeypatch.setattr(extensions.robot_client, "reset_simulation", reset_simulation)
+    return worlds
+
+
+def test_a_reset_without_a_world_relaunches_on_a_new_random_one(client, monkeypatch):
+    worlds = answer(monkeypatch, True)
+
+    client.post("/api/simulation/reset")
+
+    assert worlds == [SimulationWorld.RANDOM]
+
+
+def test_a_reset_can_relaunch_on_the_tunnels_world(client, monkeypatch):
+    worlds = answer(monkeypatch, True)
+
+    response = client.post("/api/simulation/reset", json={"world": "tunnels"})
+
+    assert response.status_code == OK_CODE
+    assert worlds == [SimulationWorld.TUNNELS]
+
+
+def test_an_unknown_world_answers_400_and_asks_nothing(client, monkeypatch, old_world):
+    worlds = answer(monkeypatch, True)
+
+    response = client.post("/api/simulation/reset", json={"world": "moon"})
+    simulation.on_disconnect()
+
+    assert response.status_code == BAD_REQUEST_CODE
+    assert response.get_json()["accepted"] is False
+    assert worlds == []
+    assert extensions.geofence.zone == ZONE
 
 
 def test_an_accepted_reset_answers_200_and_interrupts_the_running_mission(client, monkeypatch, emitted):
@@ -133,7 +170,7 @@ def test_a_refused_reset_answers_409_with_the_reason_and_changes_nothing(client,
 
 
 def test_an_unreachable_simulation_answers_503_and_changes_nothing(client, monkeypatch, old_world):
-    def unreachable():
+    def unreachable(_world):
         raise RobotUnavailable("injoignable")
 
     monkeypatch.setattr(extensions.robot_client, "reset_simulation", unreachable)

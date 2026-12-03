@@ -64,6 +64,8 @@ inline constexpr const char * DIRECT_SET_BATTERY_THRESHOLD = "set_battery_thresh
 inline constexpr const char * FOLLOW_TRAJECTORY = "follow_trajectory";
 inline constexpr const char * SET_GEOFENCE = "set_geofence";
 inline constexpr const char * START_PATROL = "start_patrol";
+inline constexpr const char * SLAM_GET_STATE = "slam_toolbox/get_state";
+inline constexpr const char * SLAM_CHANGE_STATE = "slam_toolbox/change_state";
 inline constexpr const char * LIST_CONTROLLERS = "controller_manager/list_controllers";
 inline constexpr const char * TRIGGER_FALLBACK = "trigger_fallback";
 }  // namespace services
@@ -71,7 +73,6 @@ inline constexpr const char * TRIGGER_FALLBACK = "trigger_fallback";
 namespace lifecycle_managers
 {
 inline constexpr const char * NAV2 = "lifecycle_manager_navigation";
-inline constexpr const char * SLAM = "lifecycle_manager_slam";
 }  // namespace lifecycle_managers
 
 namespace actions
@@ -119,6 +120,10 @@ inline constexpr double NAV2_SERVICE_GRACE_SEC = 60.0;
 // A Nav2 that aborted its bringup is started again after this long (s), this many times.
 inline constexpr double NAV2_RESTART_DELAY_SEC = 5.0;
 inline constexpr int NAV2_RESTART_LIMIT = 5;
+// A SLAM node left unconfigured or inactive this long (s) is taken past by hand. Its lifecycle
+// manager takes about 10 s to start configuring it on a loaded machine, and goes from
+// configured to active in one call.
+inline constexpr double SLAM_STUCK_SEC = 20.0;
 }  // namespace defaults
 
 namespace timing
@@ -133,6 +138,9 @@ inline constexpr seconds NAV2_RESTART_TIMEOUT{90};
 // How long a restart waits for the lifecycle services of the nodes it returns to unconfigured.
 inline constexpr seconds LIFECYCLE_DISCOVERY_TIMEOUT{5};
 inline constexpr milliseconds LIFECYCLE_DISCOVERY_PERIOD{100};
+inline constexpr seconds SLAM_CHECK_PERIOD{1};
+// slam_toolbox's configure takes seconds under load, and it answers nothing meanwhile.
+inline constexpr seconds SLAM_REQUEST_TIMEOUT{30};
 inline constexpr seconds CONTROLLER_CHECK_PERIOD{1};
 inline constexpr seconds CONTROLLER_CHECK_TIMEOUT{5};
 inline constexpr seconds BEHAVIOR_SERVICE_WAIT{1};

@@ -235,7 +235,9 @@ void StateManager::exploration_status_callback(
   if (message->status == go2_msgs::msg::ExplorationStatus::SUCCEEDED ||
     message->status == go2_msgs::msg::ExplorationStatus::CANCELED)
   {
-    base_->set_navigation_active(false);
+    // The explorer cancels the goal it may still have been walking to when the map turns out
+    // fully explored: stop the legs as a stop from the station does (R.F.4).
+    base_->halt();
     missions_->clear();
     state_machine_.transition_to(RobotState::IDLE);
   } else if (message->status == go2_msgs::msg::ExplorationStatus::FAILED) {

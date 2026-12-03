@@ -19,10 +19,13 @@ ros2 launch go2_bringup sim.launch.py randomize:=true
 
 **From the dashboard.** **Réinitialiser la simulation**, next to **Lancer la
 mission** on the Robots page, relaunches
-the full system (`docker compose up`) on a new random world without restarting
-the container, whatever `seed:=` or `world:=` is in `LAUNCH_ARGS`. It needs
-rosbridge up; otherwise use `docker compose run --rm reset`, which keeps the
-launch arguments.
+the full system (`docker compose up`) without restarting the container, on the
+map the operator picks: **Nouvelle carte aléatoire**, a new random world, or
+**Collines et dénivelé**, `tunnels.sdf` with the robots at its entrance
+(-8.8, 14.4). Either way it drops `seed:=`, `world:=`, `world_init_x:=` and
+`world_init_y:=` from `LAUNCH_ARGS`, since a spawn belongs to the world it was
+chosen for. It needs rosbridge up; otherwise use `docker compose run --rm
+reset`, which keeps the launch arguments.
 
 **With mapping and Nav2.** `slam.launch.py` is random by default; `world:=`
 maps a fixed file:

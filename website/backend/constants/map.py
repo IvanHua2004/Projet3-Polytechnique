@@ -1,6 +1,7 @@
 MAP_TOPIC = "/map"
 MAP_MESSAGE_TYPE = "nav_msgs/msg/OccupancyGrid"
-MAP_THROTTLE_MS = 2000
+# map_merger publishes /map every second: a longer throttle only made the dashboard's map lag.
+MAP_THROTTLE_MS = 1000
 
 OCCUPIED_THRESHOLD = 65
 

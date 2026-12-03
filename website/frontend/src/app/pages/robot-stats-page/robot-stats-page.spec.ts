@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiEndpoint } from '@app/constants/const/api.const';
+import { SimulationWorld } from '@app/constants/types/simulation-world.type';
 import { RobotSocketService } from '@app/services/robot-socket.service';
 import { SimulationService } from '@app/services/simulation.service';
 import { environment } from '@environments/environment';
@@ -76,17 +77,27 @@ describe('RobotStatsPage simulation reset', () => {
     await open('IDLE');
     await click('.reset-btn');
 
-    expect(text('.reset-confirm')).toContain('nouvelle carte aléatoire');
+    expect(text('.reset-confirm')).toContain('Sur quelle carte');
     http.expectNone(RESET_URL);
 
-    await click('.reset-confirm-btn');
-    http.expectOne(RESET_URL).flush({ accepted: true, message: 'Lancée' });
+    await click('.reset-random-btn');
+    const request = http.expectOne(RESET_URL);
+    expect(request.request.body).toEqual({ world: SimulationWorld.Random });
+    request.flush({ accepted: true, message: 'Lancée' });
     await fixture.whenStable();
     expect(page().querySelector('.reset-confirm')).toBeNull();
     expect(text('.reset-result')).toContain('Lancée');
 
     await click('.reset-dismiss');
     expect(page().querySelector('.reset-result')).toBeNull();
+  });
+
+  it('should reset on the hills and drop map when chosen', async () => {
+    await open('IDLE');
+    await click('.reset-btn');
+    await click('.reset-tunnels-btn');
+
+    expect(http.expectOne(RESET_URL).request.body).toEqual({ world: SimulationWorld.Tunnels });
   });
 
   it('should leave the simulation alone when cancelled', async () => {
@@ -109,7 +120,7 @@ describe('RobotStatsPage simulation reset', () => {
   it('should show why a reset was refused', async () => {
     await open('IDLE');
     await click('.reset-btn');
-    await click('.reset-confirm-btn');
+    await click('.reset-random-btn');
     http
       .expectOne(RESET_URL)
       .flush({ message: 'déjà en cours' }, { status: 409, statusText: 'Conflict' });
