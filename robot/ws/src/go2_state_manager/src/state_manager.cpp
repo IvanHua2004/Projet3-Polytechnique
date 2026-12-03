@@ -178,7 +178,6 @@ void StateManager::create_interfaces()
   start_patrol_service_ = create_service<go2_msgs::srv::StartPatrol>(
     robot_prefix + services::START_PATROL,
     std::bind(&StateManager::start_patrol_callback, this, _1, _2));
-  mapping_ = std::make_unique<MappingPauser>(*this, [this]() {return patrol_->running();});
   fallback_service_ = std::make_unique<FallbackService>(*this, robot_id_, *this);
 
   // 500 ms is exactly 2 Hz, twice the requested minimum of 1 Hz.
@@ -191,7 +190,6 @@ void StateManager::create_interfaces()
       return_home_on_low_battery();
       enter_geofence_if_outside();
       reaim_geofence_entry();
-      mapping_->sync();
     });
   exploration_status_subscription_ = create_subscription<go2_msgs::msg::ExplorationStatus>(
     topics::EXPLORATION_STATUS, QUEUE_DEPTH,
